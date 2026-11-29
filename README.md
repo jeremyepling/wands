@@ -194,6 +194,14 @@ Building Wands respects claimed/protected chunks. Players cannot use wands to bu
 
 ---
 
+## Agent skills for Building Wands
+
+Start with the contribution and build guides in the active branch. Install the shared skills through the [Minecraft workspace setup](https://github.com/jeremyepling/minecraft-workspace/blob/main/README.md).
+
+- Use [minecraft-upstream-contribution](https://github.com/jeremyepling/minecraft-workspace/blob/main/workspace/skills/minecraft-upstream-contribution/SKILL.md) for a focused contribution. Verify the actual upstream base and keep the patch scoped to the behavior under review.
+- Use [minecraft-item-custody](https://github.com/jeremyepling/minecraft-workspace/blob/main/workspace/skills/minecraft-item-custody/SKILL.md) for construction material, copy and paste, recovery, or undo accounting. Use [minecraft-mod-compatibility](https://github.com/jeremyepling/minecraft-workspace/blob/main/workspace/skills/minecraft-mod-compatibility/SKILL.md) to check claim providers and other mod interactions on the reported releases.
+- Use [minecraft-mod-playtest](https://github.com/jeremyepling/minecraft-workspace/blob/main/workspace/skills/minecraft-mod-playtest/SKILL.md) for a focused gameplay check. Use [minecraft-wands-deep-playtest](https://github.com/jeremyepling/minecraft-workspace/blob/main/workspace/skills/minecraft-wands-deep-playtest/SKILL.md) when a comprehensive cross-version gameplay and compatibility matrix is explicitly requested.
+
 ## Configuration
 
 ### Server config (`wands.json`)
