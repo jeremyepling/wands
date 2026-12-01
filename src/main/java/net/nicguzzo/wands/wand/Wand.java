@@ -1246,12 +1246,17 @@ public class Wand {
         *///?}
     }
 
+    public boolean skipsEmptyPasteTarget(BlockState existing) {
+        return replace && !target_air && existing.isAir();
+    }
+
     boolean place_block(BlockPos block_pos, BlockState state, BlockAccounting pa) {
         boolean placed = false;
         if (state == null) {
             //log("state is null");
             return false;
         }
+        if (mode == Mode.PASTE && skipsEmptyPasteTarget(level.getBlockState(block_pos))) return false;
         Block blk = state.getBlock();
         boolean addingSnow = false;
         if (!destroy && !use && blk instanceof SnowLayerBlock) {
