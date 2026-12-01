@@ -1331,6 +1331,7 @@ public class Wand {
             if (breaksExisting || (use && !has_water_potion)) {
                 SelectedTool selected = selectTool(st, block_pos, true, breaksExisting);
                 _can_destroy = applySelectedTool(selected);
+                if (stop) return false;
                 poweredMining = selected == null ? null : selected.charge();
                 if (digger_item != null) {
                     _tool_would_break = poweredMining == null && tool_would_break(digger_item);
@@ -1706,7 +1707,7 @@ public class Wand {
     }
 
     private SelectedTool selectTool(BlockState state, BlockPos blockPos, boolean checkSpeed, boolean stopOnLowEnergy) {
-        boolean needsEnergy = false;
+        ItemStack underchargedTool = ItemStack.EMPTY;
         boolean needsReplace = replace_mode == 2 && !state.isAir() && !replace_fluid(state);
         boolean mining = destroy || replace || needsReplace;
         for (int i = 0; i < tools.length; i++) {
@@ -1716,7 +1717,10 @@ public class Wand {
                 var check = PoweredMining.prepare(slot.tool, level, blockPos, state, player);
                 switch (check.status()) {
                     case READY -> { return new SelectedTool(slot.tool, i, check.charge()); }
-                    case INSUFFICIENT_ENERGY -> { needsEnergy = true; continue; }
+                    case INSUFFICIENT_ENERGY -> {
+                        if (underchargedTool.isEmpty()) underchargedTool = slot.tool;
+                        continue;
+                    }
                     case INELIGIBLE -> { continue; }
                     case UNRECOGNIZED -> { }
                 }
@@ -1730,7 +1734,11 @@ public class Wand {
                 return new SelectedTool(slot.tool, i, null);
             }
         }
-        if (stopOnLowEnergy && needsEnergy) stop = true;
+        if (stopOnLowEnergy && !underchargedTool.isEmpty()) {
+            Compat.displayClientMessage(player, Compat.translatable("wands.message.tool_low_energy", underchargedTool.getHoverName())
+                    .withStyle(ChatFormatting.RED), false);
+            stop = true;
+        }
         return null;
     }
 
