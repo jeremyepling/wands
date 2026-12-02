@@ -4,6 +4,7 @@ import net.minecraft.core.Direction;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Rotation;
 import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.compat.Compat;
@@ -256,6 +257,12 @@ public class WandProps {
             public int n_clicks() {
                 return 1;
             }
+        }, EXTRUDE {
+            public String toString() { return "wands.modes.extrude"; }
+            public WandMode new_mode() { return new ExtrudeMode(); }
+            public boolean can_target_air() { return false; }
+            public int n_clicks() { return 2; }
+            public boolean supports_pin() { return false; }
         };
 
         public abstract WandMode new_mode();
@@ -382,7 +389,8 @@ public class WandProps {
         ROCK_RADIUS("rock_radius", "rock_radius"),
         ROCK_NOISE("rock_noise", "rock_noise"),
         REACH_DISTANCE("reach_distance", "reach_distance"),
-        REPLACE_MODE("replace_mode", "replace_blocks");
+        REPLACE_MODE("replace_mode", "replace_blocks"),
+        EXTRUDE_HEIGHT("extrude_height", "extrude_height");
 
         private final String nbtKey;
         public final String labelKey;
@@ -431,6 +439,9 @@ public class WandProps {
             REPLACE_MODE.def=1;
             REPLACE_MODE.min=0;
             REPLACE_MODE.max=2;
+            EXTRUDE_HEIGHT.def = 4;
+            EXTRUDE_HEIGHT.min = 1;
+            EXTRUDE_HEIGHT.max = 16;
         }
     }
 
@@ -480,6 +491,7 @@ public class WandProps {
         Map.entry(Value.ROCK_RADIUS, EnumSet.of(Mode.ROCK)),
         Map.entry(Value.ROCK_NOISE, EnumSet.of(Mode.ROCK)),
         Map.entry(Value.REACH_DISTANCE, EnumSet.allOf(Mode.class)),
+        Map.entry(Value.EXTRUDE_HEIGHT, EnumSet.of(Mode.EXTRUDE)),
         Map.entry(Value.REPLACE_MODE, EnumSet.of(Mode.DIRECTION, Mode.ROW_COL, Mode.FILL, Mode.AREA, Mode.GRID, Mode.LINE,
             Mode.CIRCLE, Mode.PASTE, Mode.BOX, Mode.SPHERE, Mode.ROCK))
     );
@@ -498,7 +510,7 @@ public class WandProps {
     // COPY ignores actions entirely, BLAST only supports DESTROY, VEIN doesn't support PLACE
     public static final Map<Action, EnumSet<Mode>> ACTION_MODES = Map.of(
         Action.PLACE, EnumSet.of(Mode.DIRECTION, Mode.ROW_COL, Mode.FILL, Mode.AREA, Mode.GRID, Mode.LINE,
-            Mode.CIRCLE, Mode.PASTE, Mode.BOX, Mode.SPHERE, Mode.ROCK),
+            Mode.CIRCLE, Mode.PASTE, Mode.BOX, Mode.SPHERE, Mode.ROCK, Mode.EXTRUDE),
         Action.REPLACE, EnumSet.of(Mode.DIRECTION, Mode.ROW_COL, Mode.FILL, Mode.AREA, Mode.GRID, Mode.LINE,
             Mode.CIRCLE, Mode.PASTE, Mode.BOX, Mode.VEIN, Mode.SPHERE, Mode.ROCK),
         Action.DESTROY, EnumSet.of(Mode.DIRECTION, Mode.ROW_COL, Mode.FILL, Mode.AREA, Mode.GRID, Mode.LINE,
@@ -712,6 +724,19 @@ public class WandProps {
         return i;
     }
 
+    public static Block extrudeMaterial(ItemStack stack) {
+        return Compat.getBlockById(Compat.getString(Compat.getTags(stack), "extrude_material").orElse(""));
+    }
+
+    public static void rememberExtrudeMaterial(ItemStack stack, Block block) {
+        CompoundTag tag = Compat.getTags(stack);
+        String id = Compat.getBlockId(block);
+        if (!id.isEmpty() && !Compat.getString(tag, "extrude_material").orElse("").equals(id)) {
+            tag.putString("extrude_material", id);
+            Compat.saveCustomData(stack, tag);
+        }
+    }
+
     static public Mode getMode(ItemStack stack) {
         if (!WandUtils.is_wand(stack)) {
             return Mode.DIRECTION;
@@ -882,7 +907,7 @@ public class WandProps {
         if (WandUtils.is_wand(stack)) {
             CompoundTag tag = Compat.getTags(stack);
             int m = Compat.getInt(tag,"action").orElse(0);
-            if (m < actions.length) return actions[m];
+            if (m >= 0 && m < actions.length) return actions[m];
         }
         return Action.PLACE;
     }

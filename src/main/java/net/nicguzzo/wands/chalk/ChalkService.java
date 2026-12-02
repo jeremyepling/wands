@@ -86,6 +86,7 @@ public final class ChalkService {
         Level level = Compat.player_level(player);
         ItemStack held = player.getMainHandItem();
         if (held.getItem() instanceof WandItem item) {
+            if (WandProps.getMode(held) == WandProps.Mode.EXTRUDE) return;
             if (key == WandsMod.WandKeys.CHALK_HEIGHT_UP) {
                 wand.chalkHeight = Math.min(MAX_WALL_HEIGHT, wand.chalkHeight + 1);
             } else if (key == WandsMod.WandKeys.CHALK_HEIGHT_DOWN) {
@@ -104,13 +105,29 @@ public final class ChalkService {
             return;
         }
         if (!(held.getItem() instanceof ChalkItem)) return;
+        switch (key) {
+            case CHALK_COLOR_NEXT, CHALK_COLOR_PREVIOUS -> {
+                int step = key == WandsMod.WandKeys.CHALK_COLOR_NEXT ? 1 : -1;
+                selectColor(player, held, ChalkItem.color(held).cycle(step));
+                return;
+            }
+            case CHALK_COLOR_SAMPLE -> {
+                ChalkLayout layout = layout(player);
+                ChalkTargeting.Segment segment = pointedSegment(level, player, layout);
+                if (segment != null) {
+                    selectColor(player, held, layout.drawings().get(segment.drawing()).edgeColor(segment.edge()));
+                }
+                return;
+            }
+            default -> {}
+        }
 
         String dimension = dimension(level);
         CompoundTag data = guides(wand.player_data);
         if (!data.contains(dimension) && data.size() >= MAX_DIMENSIONS) return;
         ChalkLayout layout = layout(player);
         boolean changed = switch (key) {
-            case CHALK_DRAW -> shift ? layout.finish() : addPoint(level, player, layout, alt);
+            case CHALK_DRAW -> shift ? layout.finish() : addPoint(level, player, layout, alt, ChalkItem.color(held));
             case CHALK_ERASE -> erase(level, player, layout, shift);
             case CLEAR -> layout.finish();
             case UNDO -> layout.undo();
@@ -124,12 +141,17 @@ public final class ChalkService {
         }
     }
 
-    private static boolean addPoint(Level level, ServerPlayer player, ChalkLayout layout, boolean free) {
+    private static void selectColor(ServerPlayer player, ItemStack held, ChalkColor color) {
+        ChalkItem.setColor(held, color);
+        player.inventoryMenu.broadcastChanges();
+    }
+
+    private static boolean addPoint(Level level, ServerPlayer player, ChalkLayout layout, boolean free, ChalkColor color) {
         ChalkTargeting.Target target = ChalkTargeting.pick(level, player, layout, range(), free);
         if (target == null || !target.valid()) return false;
         if (target.snap() == ChalkTargeting.Snap.RESUME) return layout.resume(target.drawing(), target.point());
         boolean stroke = layout.active() != null;
-        boolean changed = layout.applyPoint(target.point());
+        boolean changed = layout.applyPoint(target.point(), color);
         if (changed && stroke && !Compat.is_creative(player)) {
             //?if >=1.21.1 {
             player.getMainHandItem().hurtAndBreak(1, player, EquipmentSlot.MAINHAND);
@@ -140,9 +162,13 @@ public final class ChalkService {
         return changed;
     }
 
+    private static ChalkTargeting.Segment pointedSegment(Level level, ServerPlayer player, ChalkLayout layout) {
+        int range = range();
+        return ChalkTargeting.segmentAt(level, player, layout, ChalkTargeting.clip(level, player, range), range, true);
+    }
+
     private static boolean erase(Level level, ServerPlayer player, ChalkLayout layout, boolean wholeDrawing) {
-        BlockHitResult hit = ChalkTargeting.clip(level, player, range());
-        ChalkTargeting.Segment segment = ChalkTargeting.segmentAt(level, player, layout, hit, range(), true);
+        ChalkTargeting.Segment segment = pointedSegment(level, player, layout);
         return segment != null && (wholeDrawing ? layout.delete(segment.drawing())
                 : layout.erase(segment.drawing(), segment.edge()));
     }

@@ -154,12 +154,14 @@ public class WandsModClient {
     }
 
     static public void render_hud(GuiGraphicsExtractor gui){
+        if (ExtrudeClient.hud(gui)) return;
         WandsModClient.render_wand_info(gui);
         if (!ChalkClient.hud(gui)) ModeInstructionOverlay.render(gui);
     }
 
     public static void client_tick(Minecraft client) {
         ChalkClient.tick(client);
+        ExtrudeClient.tick(client);
         if (client.player == null || client.level == null) {
             ClientRender.resetOnLevelChange(null);
             return;
@@ -249,7 +251,7 @@ public class WandsModClient {
 
                     // New press detected
                     if (!any) any = true;
-                    if (ChalkClient.key(client, key) || holdingChalk) continue;
+                    if (ExtrudeClient.key(client, key) || ChalkClient.key(client, key) || holdingChalk) continue;
 
                     // MENU without shift: open wand settings client-side
                     if (key == WandsMod.WandKeys.MENU && !Compat.hasShiftDown() && holdingWand) {

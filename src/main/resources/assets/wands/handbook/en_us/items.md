@@ -19,9 +19,11 @@ subtitle: Sketch level foundations, paths, and walls directly in the world.
 
 Hold Chalk in your main hand and right-click a surface to start. Right-click to add corners. Aim at the first point and right-click to close the outline. Shift + right-click or {key:clear_wand} finishes an open guide. Aim at either end to resume it. Hold Alt to place without snapping.
 
+Hold Alt and scroll to change the Chalk color. Middle-click an existing edge to sample its color. A new color applies to the next stroke, even in the middle of a drawing.
+
 Left-click a guide to erase an edge. Shift + left-click erases the entire drawing. Use {key:wand_undo} to undo the latest edit.
 
-Equip a wand with the Place action. Aim along a guide to build a line, or aim inside a closed outline to fill it. Use {key:m_dec} and {key:m_inc} while aiming at an edge to set wall height. Hold Ctrl to use the wand’s ordinary selection over a guide. Your wand’s reach and material limits still apply.
+Equip a wand with the Place action. Aim along a guide to build a line, or aim inside a closed outline to fill it. For a wall you can inspect and adjust before building, switch to [Extrude](modes#extrude). Hold Ctrl to use the wand’s ordinary selection over a guide. Your wand’s reach and material limits still apply.
 
 Each committed stroke uses one of Chalk’s 4,096 durability points in Survival. Your private guides stay saved when you switch tools. Only Chalk and compatible building tools show them.
 

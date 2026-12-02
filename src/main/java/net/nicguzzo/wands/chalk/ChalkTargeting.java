@@ -61,7 +61,7 @@ public final class ChalkTargeting {
         }
     }
 
-    private static boolean visible(Level level, Player player, Vec3 point) {
+    public static boolean visible(Level level, Player player, Vec3 point) {
         Vec3 eye = player.getEyePosition();
         Vec3 delta = point.subtract(eye);
         double length = delta.length();
@@ -214,6 +214,47 @@ public final class ChalkTargeting {
             }
         }
         return selected;
+    }
+
+    public static BuildTarget extrudeTarget(Level level, Player player, ChalkLayout layout, double range) {
+        BlockHitResult hit = clip(level, player, range);
+        if (hit == null) return null;
+        Vec3 aim = hit.getLocation();
+        Vec3 centre = Vec3.atCenterOf(hit.getBlockPos());
+        Vec3 eye = player.getEyePosition(), look = player.getLookAngle();
+        BuildTarget result = null;
+        int best = Integer.MAX_VALUE;
+        for (ChalkLayout.Drawing drawing : layout.drawings()) {
+            if (!drawing.nearby(aim.x, aim.z, 0.81)) continue;
+            int floor = drawing.first().getY();
+            boolean onWall = hit.getBlockPos().getY() >= floor && hit.getBlockPos().getY() < floor + 16;
+            double y = onWall ? aim.y : floor + 0.018;
+            if (Math.abs(aim.y - y) > 0.58) continue;
+            for (int edge = 0; edge < drawing.edgeCount(); edge++) {
+                Vec3 a = ChalkGeometry.surface(drawing.points().get(edge));
+                Vec3 b = ChalkGeometry.surface(drawing.edgeEnd(edge));
+                a = new Vec3(a.x, y, a.z);
+                b = new Vec3(b.x, y, b.z);
+                Vec3 projected = new Vec3(aim.x, y, aim.z);
+                Vec3 near = ChalkGeometry.nearest(projected, a, b);
+                if (onWall) {
+                    Vec3 centreOnWall = new Vec3(centre.x, y, centre.z);
+                    if (centreOnWall.distanceToSqr(ChalkGeometry.nearest(centreOnWall, a, b)) > 0.51) continue;
+                }
+                double offGuide = projected.distanceTo(near);
+                Vec3 delta = near.subtract(eye);
+                double offRay = delta.cross(look).length();
+                if (offGuide > (onWall ? 0.72 : 0.35) || offRay > (onWall ? 0.72 : 0.37)
+                        || delta.dot(look) <= 0 || delta.lengthSqr() > range * range) continue;
+                // Quantized scores keep junctions stable. Exact ties retain the first recorded edge.
+                double endpointPenalty = Math.min(a.distanceTo(near), b.distanceTo(near)) < 0.26 ? 0.075 : 0;
+                int score = (int) Math.floor((offRay + 0.45 * offGuide + endpointPenalty) * 24);
+                if (score >= best || (!onWall && !visible(level, player, near))) continue;
+                best = score;
+                result = new BuildTarget(hit, drawing, edge);
+            }
+        }
+        return result;
     }
 
     public static double wandRange(Player player) {

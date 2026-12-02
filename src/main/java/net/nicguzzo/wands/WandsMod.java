@@ -7,6 +7,7 @@ import net.minecraft.world.item.Item;
 //?}
 import net.nicguzzo.wands.compat.RcId;
 import net.nicguzzo.wands.chalk.ChalkService;
+import net.nicguzzo.wands.extrude.ExtrudeService;
 import net.nicguzzo.wands.items.ChalkItem;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -92,7 +93,9 @@ public class WandsMod {
 
     public enum WandKeys {
         MENU, MODE, ACTION, ORIENTATION, UNDO, INVERT, FILL, ROTATE, CONF, M_INC, M_DEC, N_INC, N_DEC, TOGGLE_STAIRSLAB, DIAGONAL_SPREAD, INC_SEL_BLK, PALETTE_MODE, PALETTE_MENU, CLEAR, PIN, CYCLE_PALETTE, BLUEPRINT, HANDBOOK,
-        CHALK_DRAW, CHALK_ERASE, CHALK_BUILD, CHALK_HEIGHT_UP, CHALK_HEIGHT_DOWN
+        CHALK_DRAW, CHALK_ERASE, CHALK_BUILD, CHALK_HEIGHT_UP, CHALK_HEIGHT_DOWN,
+        CHALK_COLOR_NEXT, CHALK_COLOR_PREVIOUS, CHALK_COLOR_SAMPLE,
+        EXTRUDE_LOCK, EXTRUDE_HEIGHT_UP, EXTRUDE_HEIGHT_DOWN, EXTRUDE_CONFIRM, EXTRUDE_CANCEL
     }
 
     /** Client-populated supplier for the wand menu keybind label (safe on dedicated servers). */
@@ -180,6 +183,10 @@ public class WandsMod {
     public static void process_keys(Player player, int key, boolean shift, boolean alt) {
         if (player instanceof ServerPlayer serverPlayer && key >= 0 && key < WandKeys.values().length) {
             WandKeys action = WandKeys.values()[key];
+            if (action.ordinal() >= WandKeys.EXTRUDE_LOCK.ordinal()) {
+                ExtrudeService.handle(serverPlayer, action);
+                return;
+            }
             if (action.ordinal() >= WandKeys.CHALK_DRAW.ordinal()
                     || (player.getMainHandItem().getItem() instanceof ChalkItem
                         && (action == WandKeys.CLEAR || action == WandKeys.UNDO))) {
@@ -344,6 +351,7 @@ public class WandsMod {
                         } else {
                             WandProps.nextMode(main_stack, wand_item.can_blast);
                         }
+                        if (player instanceof ServerPlayer serverPlayer) ExtrudeService.cancelIfChanged(serverPlayer);
                         if (!WandsMod.config.disable_info_messages) {
                             WandProps.Mode newMode = WandProps.getMode(main_stack);
                             if (WandProps.hasMultipleActions(newMode)) {

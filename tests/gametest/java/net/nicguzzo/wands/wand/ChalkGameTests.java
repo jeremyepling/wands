@@ -17,11 +17,13 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
+import net.nicguzzo.wands.chalk.ChalkColor;
 import net.nicguzzo.wands.chalk.ChalkGeometry;
 import net.nicguzzo.wands.chalk.ChalkLayout;
 import net.nicguzzo.wands.chalk.ChalkService;
 import net.nicguzzo.wands.chalk.ChalkTargeting;
 import net.nicguzzo.wands.chalk.ConstructionGuideTool;
+import net.nicguzzo.wands.items.ChalkItem;
 
 public class ChalkGameTests implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
@@ -377,6 +379,97 @@ public class ChalkGameTests implements FabricGameTest {
             }
             WandsMod.config.blocks_per_xp = previousXp;
             PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void chalkColorsSurviveMigrationEraseResumeAndUndo(GameTestHelper test) {
+        BlockPos a = point(1, 1);
+        BlockPos b = point(7, 1);
+        BlockPos c = point(7, 6);
+        BlockPos d = point(1, 6);
+        int[] oldData = {1, -1, 1, 1, 4, 1, 2, 1, 7, 2, 1, 7, 2, 6, 1, 2, 6};
+        var layout = ChalkLayout.load(oldData);
+        var migrated = layout.drawings().getFirst();
+        test.assertTrue(migrated.points().equals(List.of(a, b, c, d)) && migrated.closed(),
+                "A version-one closed drawing should retain its exact points");
+        assertColors(test, migrated, ChalkColor.WHITE, ChalkColor.WHITE, ChalkColor.WHITE, ChalkColor.WHITE);
+
+        test.assertTrue(layout.erase(0, 0) && layout.resume(0, a) && layout.applyPoint(b, ChalkColor.YELLOW),
+                "A migrated drawing can replace an erased white edge with a colored one");
+        assertColors(test, layout.drawings().getFirst(), ChalkColor.WHITE, ChalkColor.WHITE, ChalkColor.WHITE, ChalkColor.YELLOW);
+        BlockPos e = point(12, 3);
+        BlockPos f = point(16, 6);
+        BlockPos g = point(19, 6);
+        test.assertTrue(layout.applyPoint(e, ChalkColor.RED) && layout.applyPoint(f, ChalkColor.LIGHT_BLUE)
+                        && layout.applyPoint(g, ChalkColor.PURPLE), "Mixed-color open drawing should be accepted");
+        var loaded = ChalkLayout.load(layout.save());
+        test.assertTrue(loaded.drawings().equals(layout.drawings()) && loaded.activeIndex() == 1,
+                "The color-aware format should preserve a migrated drawing and an active drawing");
+        test.assertTrue(loaded.finish() && loaded.resume(1, e) && loaded.active().points().equals(List.of(g, f, e)),
+                "Resuming from the first point should reverse the open drawing");
+        assertColors(test, loaded.active(), ChalkColor.PURPLE, ChalkColor.LIGHT_BLUE);
+        test.assertTrue(loaded.erase(1, 0), "Erase the purple segment only");
+        assertColors(test, loaded.active(), ChalkColor.LIGHT_BLUE);
+        test.assertTrue(loaded.undo(), "Undo the erase");
+        assertColors(test, loaded.active(), ChalkColor.PURPLE, ChalkColor.LIGHT_BLUE);
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void chalkServerCyclesAndSamplesWithoutChangingActiveDrawing(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.SURVIVAL);
+        ItemStack chalk = chalkItem();
+        player.setItemInHand(InteractionHand.MAIN_HAND, chalk);
+        var layout = ChalkService.layout(player);
+        BlockPos first = test.absolutePos(new BlockPos(1, 34, 3));
+        BlockPos last = first.east(6);
+        BlockPos sample = first.east(3);
+        BlockPos active = last.south(4);
+        BlockPos continuation = active.east(2);
+        try {
+            level.setBlockAndUpdate(sample.below(), Blocks.STONE.defaultBlockState());
+            level.setBlockAndUpdate(continuation.below(), Blocks.STONE.defaultBlockState());
+            player.setPos(sample.getX() + 0.5, sample.getY(), sample.getZ() - 2.5);
+            test.assertTrue(ChalkItem.color(chalk) == ChalkColor.WHITE, "Fresh Chalk should default to white");
+            press(player, WandsMod.WandKeys.CHALK_COLOR_PREVIOUS);
+            test.assertTrue(ChalkItem.color(chalk) == ChalkColor.PURPLE, "Scrolling back from white should wrap");
+            for (ChalkColor color : ChalkColor.values()) {
+                press(player, WandsMod.WandKeys.CHALK_COLOR_NEXT);
+                test.assertTrue(ChalkItem.color(chalk) == color, "Unexpected next color, expected " + color);
+            }
+
+            layout.applyPoint(first, ChalkColor.YELLOW);
+            layout.applyPoint(last, ChalkColor.YELLOW);
+            layout.finish();
+            layout.applyPoint(active, ChalkColor.RED);
+            aim(player, Vec3.atBottomCenterOf(sample).add(0, -0.002, 0));
+            press(player, WandsMod.WandKeys.CHALK_COLOR_SAMPLE);
+            test.assertTrue(ChalkItem.color(chalk) == ChalkColor.YELLOW && chalk.getDamageValue() == 0,
+                    "Sampling should copy the selected edge's color without using Chalk durability");
+            test.assertTrue(layout.active().points().equals(List.of(active)),
+                    "Sampling another drawing should preserve the active guide");
+            aim(player, Vec3.atBottomCenterOf(continuation).add(0, -0.002, 0));
+            press(player, WandsMod.WandKeys.CHALK_DRAW);
+            test.assertTrue(layout.active().points().equals(List.of(active, continuation)),
+                    "Drawing after sampling should continue the original guide");
+            assertColors(test, layout.active(), ChalkColor.YELLOW);
+            test.assertTrue(chalk.getDamageValue() == 1, "Only the new segment should use Chalk durability");
+            test.succeed();
+        } finally {
+            level.setBlockAndUpdate(sample.below(), Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(continuation.below(), Blocks.AIR.defaultBlockState());
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    private static void assertColors(GameTestHelper test, ChalkLayout.Drawing drawing, ChalkColor... colors) {
+        test.assertTrue(drawing.edgeCount() == colors.length, "Unexpected number of segments");
+        for (int edge = 0; edge < colors.length; edge++) {
+            test.assertTrue(drawing.edgeColor(edge) == colors[edge], "Unexpected color on edge " + edge);
         }
     }
 

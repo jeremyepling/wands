@@ -25,7 +25,7 @@ public final class HandbookData {
 
     public static final Set<String> CANONICAL_MODE_NAMES = Set.of(
             "DIRECTION", "ROW_COL", "FILL", "AREA", "BOX", "GRID", "LINE",
-            "CIRCLE", "SPHERE", "ROCK", "COPY", "PASTE", "VEIN", "BLAST"
+            "CIRCLE", "SPHERE", "ROCK", "COPY", "PASTE", "VEIN", "BLAST", "EXTRUDE"
     );
 
     private static final Map<String, String> KEY_ALIASES;

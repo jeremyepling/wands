@@ -14,6 +14,7 @@ import net.nicguzzo.wands.chalk.ChalkGeometry;
 import net.nicguzzo.wands.chalk.ChalkLayout;
 import net.nicguzzo.wands.chalk.ChalkTargeting;
 import net.nicguzzo.wands.client.ChalkClient;
+import net.nicguzzo.wands.client.ExtrudeClient;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.ChalkItem;
 import net.nicguzzo.wands.utils.Colorf;
@@ -24,9 +25,9 @@ import java.util.List;
 final class ChalkRender {
     private static final double VIEW_RADIUS = 64;
     private static final int WHITE = 0xCEFFF9E8;
-    private static final int PREVIEW = 0xBFFFE2A2;
     private static final int SELECTED = 0xE0B9F6E0;
     private static final int ERASE = 0xE0FFC5A8;
+    private static final int EXTRUDE = 0xE084EAFF;
     private static final Colorf CYAN = new Colorf(0.15f, 0.92f, 1f, 0.96f);
     private static final Colorf GREEN = new Colorf(0.48f, 1f, 0.53f, 0.96f);
     private static final Colorf GRAY = new Colorf(0.57f, 0.66f, 0.67f, 0.68f);
@@ -46,6 +47,10 @@ final class ChalkRender {
         ChalkTargeting.Target target = ChalkClient.target();
         ChalkTargeting.Segment erase = ChalkClient.segment();
         ChalkTargeting.BuildTarget build = ChalkClient.build();
+        ChalkTargeting.Segment extrude = ExtrudeClient.highlightedSegment(layout);
+        boolean locked = extrude != null && ExtrudeClient.isLocked();
+        boolean extrudeRaised = extrude != null && ExtrudeClient.highlightRaised();
+        int preview = editing ? 0xE0000000 | ChalkItem.color(client.player.getMainHandItem()).pigment() : 0;
 
         if (!drawings.isEmpty()) {
             ClientRender.submitGeometry(pose, 3, (stack, consumer) -> {
@@ -57,15 +62,23 @@ final class ChalkRender {
                     for (int edge = 0; edge < drawing.edgeCount(); edge++) {
                         boolean erasing = erase != null && erase.drawing() == i && erase.edge() == edge;
                         boolean building = build != null && build.drawing() == drawing && (build.fill() || build.edge() == edge);
+                        boolean extruding = extrude != null && extrude.drawing() == i && extrude.edge() == edge;
                         Vec3 a = ChalkGeometry.surface(drawing.points().get(edge));
                         Vec3 b = ChalkGeometry.surface(drawing.edgeEnd(edge));
-                        double raised = building && build.hit().getLocation().y > a.y + 0.6 ? 1 : 0;
-                        if (raised > 0) {
-                            line(matrix, consumer, cam, a, b, WHITE, false, 0);
-                            a = a.add(0, raised, 0);
-                            b = b.add(0, raised, 0);
+                        int tint = 0xCE000000 | drawing.edgeColor(edge).pigment();
+                        line(matrix, consumer, cam, a, b, tint, false, 0, 1);
+                        boolean raised = (building && build.hit().getLocation().y > a.y + 0.6)
+                                || (extruding && extrudeRaised);
+                        if (raised) {
+                            a = a.add(0, 1, 0);
+                            b = b.add(0, 1, 0);
+                            line(matrix, consumer, cam, a, b, tint, false, 0, 1);
                         }
-                        line(matrix, consumer, cam, a, b, building ? SELECTED : erasing ? ERASE : WHITE, false, 0);
+                        if (building || erasing || extruding) {
+                            int highlight = building ? SELECTED : erasing ? ERASE : EXTRUDE;
+                            rails(matrix, consumer, cam, a, b, highlight, 0.15, false);
+                            if (extruding && locked) rails(matrix, consumer, cam, a, b, highlight, 0.27, true);
+                        }
                     }
                     if (editing) {
                         for (BlockPos p : drawing.points()) {
@@ -81,7 +94,7 @@ final class ChalkRender {
                 }
                 if (active != null && target != null && target.valid()) {
                     line(matrix, consumer, cam, ChalkGeometry.surface(active.last()),
-                            ChalkGeometry.surface(target.point()), PREVIEW, true, 0.009);
+                            ChalkGeometry.surface(target.point()), preview, true, 0.009, 1);
                 }
             });
         }
@@ -95,8 +108,16 @@ final class ChalkRender {
         }
     }
 
+    private static void rails(Matrix4f matrix, VertexConsumer consumer, Vec3 cam, Vec3 a, Vec3 b,
+                              int tint, double spacing, boolean dashed) {
+        Vec3 direction = b.subtract(a).normalize();
+        Vec3 offset = new Vec3(-direction.z, 0, direction.x).scale(spacing);
+        line(matrix, consumer, cam, a.add(offset), b.add(offset), tint, dashed, 0.014, 0.48);
+        line(matrix, consumer, cam, a.subtract(offset), b.subtract(offset), tint, dashed, 0.014, 0.48);
+    }
+
     private static void line(Matrix4f matrix, VertexConsumer consumer, Vec3 cam, Vec3 a, Vec3 b,
-                             int tint, boolean dashed, double raise) {
+                             int tint, boolean dashed, double raise, double widthScale) {
         Vec3 nearest = ChalkGeometry.nearest(cam, a, b);
         double distance = nearest.distanceTo(cam);
         if (distance > VIEW_RADIUS) return;
@@ -105,7 +126,7 @@ final class ChalkRender {
         if (length < 1.0e-6) return;
         Vec3 dir = delta.scale(1 / length);
         Vec3 flat = new Vec3(-dir.z, 0, dir.x);
-        double width = Math.max(0.042, Math.min(0.071, distance * 0.0016));
+        double width = Math.max(0.042, Math.min(0.071, distance * 0.0016)) * widthScale;
         Vec3 normal = flat.scale(width);
         double cycle = dashed ? 0.72 : 2;
         double markLength = dashed ? 0.45 : 2;

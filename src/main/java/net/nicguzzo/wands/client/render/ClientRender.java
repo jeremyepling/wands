@@ -56,6 +56,9 @@ import net.nicguzzo.wands.compat.RcId;
 import net.nicguzzo.wands.chalk.ChalkTargeting;
 import net.nicguzzo.wands.chalk.ConstructionGuideTool;
 import net.nicguzzo.wands.client.ChalkClient;
+import net.nicguzzo.wands.client.ExtrudeClient;
+import net.nicguzzo.wands.extrude.ExtrudePreview;
+import net.nicguzzo.wands.extrude.ExtrudeSelection;
 import net.nicguzzo.wands.config.WandsConfig;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.utils.Colorf;
@@ -125,6 +128,11 @@ public class ClientRender {
     private static ChalkTargeting.BuildTarget shownGuide;
     private static ItemStack shownGuideWand = ItemStack.EMPTY;
     private static int shownGuideHeight;
+    private static ExtrudeSelection shownExtrusion;
+    private static int shownExtrusionHeight;
+    private static ItemStack shownExtrusionWand = ItemStack.EMPTY;
+    private static final Colorf EXTRUDE_SATISFIED = new Colorf(.27f, .83f, .64f, .40f);
+    private static final Colorf EXTRUDE_OBSTRUCTED = new Colorf(1f, .46f, .22f, .84f);
 
     static public RandomSource random = RandomSource.create();
 
@@ -168,6 +176,8 @@ public class ClientRender {
             }
             shownGuide = null;
             shownGuideWand = ItemStack.EMPTY;
+            shownExtrusion = null;
+            shownExtrusionWand = ItemStack.EMPTY;
             last_pos = null;
             last_side = null;
         }
@@ -197,6 +207,7 @@ public class ClientRender {
         LocalPlayer player = client.player;
         if (player == null)
             return;
+        ExtrudeClient.updateFrame(client);
         if (ConstructionGuideTool.showsGuides(player)) {
             //?if >=26.2 {
             /*ChalkRender.render(client, matrixStack, client.gameRenderer.mainCamera());
@@ -204,7 +215,7 @@ public class ClientRender {
             ChalkRender.render(client, matrixStack, client.gameRenderer.getMainCamera());
             //?}
         }
-        if((wand.destroy||wand.replace) && WandsMod.config.disable_destroy_replace){
+        if (!ExtrudeClient.equipped(client) && (wand.destroy||wand.replace) && WandsMod.config.disable_destroy_replace){
             return;
         }
         if (client.options.getCameraType() != CameraType.FIRST_PERSON) {
@@ -245,6 +256,16 @@ public class ClientRender {
 
             mirroraxis=WandProps.getVal(player.getMainHandItem(), WandProps.Value.MIRRORAXIS);
 
+            if (ExtrudeClient.equipped(client)) {
+                renderExtrusion(player, stack, matrixStack);
+                return;
+            }
+            if (shownExtrusion != null) {
+                shownExtrusion = null;
+                shownExtrusionWand = ItemStack.EMPTY;
+                wand.force_render = true;
+                wand.block_buffer.reset();
+            }
             ChalkTargeting.BuildTarget guide = ChalkClient.build();
             if (guide != null) {
                 renderGuidePreview(player, stack, matrixStack, guide);
@@ -268,6 +289,54 @@ public class ClientRender {
 
 
 
+
+    private static void renderExtrusion(LocalPlayer player, ItemStack stack, PoseStack pose) {
+        ExtrudeSelection selection = ExtrudeClient.selection();
+        if (selection == null || selection.resolve(ChalkClient.layout(client.level)) == null) {
+            shownExtrusion = null;
+            shownExtrusionWand = ItemStack.EMPTY;
+            wand.extrudePreview = ExtrudePreview.EMPTY;
+            wand.block_buffer.reset();
+            wand.valid = false;
+            return;
+        }
+        int height = ExtrudeClient.height(client);
+        if (force || wand.force_render || !selection.equals(shownExtrusion)
+                || shownExtrusionWand != stack || shownExtrusionHeight != height) {
+            wand.doExtrude(player, client.level, stack, (WandItem) stack.getItem(), selection,
+                    height, ChalkTargeting.wandRange(player));
+            wand.force_render = false;
+            shownExtrusion = selection;
+            shownExtrusionHeight = height;
+            shownExtrusionWand = stack;
+        }
+        //?if >=26.2 {
+        /*Camera camera = client.gameRenderer.mainCamera();
+        *///?}else{
+        Camera camera = client.gameRenderer.getMainCamera();
+        //?}
+        if (!camera.isInitialized()) return;
+        Vec3 cam = Compat.getCameraPosition(camera);
+        BlockPos anchor = selection.from();
+        pose.pushPose();
+        pose.translate(anchor.getX() - cam.x, anchor.getY() - cam.y, anchor.getZ() - cam.z);
+        if (wand.valid) preview_block_buffer(pose, anchor.getX(), anchor.getY(), anchor.getZ());
+        ExtrudePreview preview = wand.extrudePreview;
+        if (!preview.satisfied().isEmpty() || !preview.obstructed().isEmpty()) {
+            submitGeometry(pose, 0, (stackPose, vertices) -> {
+                Matrix4f matrix = stackPose.last().pose();
+                for (BlockPos cell : preview.satisfied()) drawExtrudeCell(matrix, vertices, anchor, cell, EXTRUDE_SATISFIED, false);
+                for (BlockPos cell : preview.obstructed()) drawExtrudeCell(matrix, vertices, anchor, cell, EXTRUDE_OBSTRUCTED, true);
+            });
+        }
+        pose.popPose();
+    }
+
+    private static void drawExtrudeCell(Matrix4f matrix, VertexConsumer vertices, BlockPos anchor,
+                                        BlockPos block, Colorf tint, boolean crossed) {
+        int x = block.getX() - anchor.getX(), y = block.getY() - anchor.getY(), z = block.getZ() - anchor.getZ();
+        RenderUtils.preview_block(matrix, vertices, x, y, z, x + 1, y + 1, z + 1, tint, crossed);
+    }
 
     private static void renderGuidePreview(LocalPlayer player, ItemStack stack, PoseStack pose,
                                            ChalkTargeting.BuildTarget guide) {
