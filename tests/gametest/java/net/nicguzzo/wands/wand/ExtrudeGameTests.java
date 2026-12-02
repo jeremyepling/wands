@@ -18,6 +18,7 @@ import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.chalk.ChalkColor;
 import net.nicguzzo.wands.chalk.ChalkService;
+import net.nicguzzo.wands.chalk.ChalkTargeting;
 import net.nicguzzo.wands.extrude.ExtrudeGeometry;
 
 public class ExtrudeGameTests implements FabricGameTest {
@@ -194,6 +195,73 @@ public class ExtrudeGameTests implements FabricGameTest {
             for (int x = 0; x <= 8; x++) {
                 for (int y = -1; y <= 4; y++) {
                     level.setBlockAndUpdate(first.offset(x, y, 0), Blocks.AIR.defaultBlockState());
+                }
+            }
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void extrudeIntersectionKeepsOneEdgeAndDoesNotChargeSharedCells(GameTestHelper test) {
+        var level = test.getLevel();
+        ServerPlayer player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.SURVIVAL);
+        ItemStack wand = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "diamond_wand")));
+        WandProps.switchMode(wand, WandProps.Mode.EXTRUDE);
+        WandProps.setVal(wand, WandProps.Value.REACH_DISTANCE, 10);
+        player.setItemInHand(InteractionHand.MAIN_HAND, wand);
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_PLANKS, 15));
+        int spareSlot = 20;
+        player.getInventory().setItem(spareSlot, new ItemStack(Items.OAK_PLANKS, 16));
+        BlockPos junction = test.absolutePos(new BlockPos(3, 35, 3));
+        try {
+            for (int x = -4; x <= 4; x++) {
+                for (int z = -4; z <= 4; z++) {
+                    level.setBlockAndUpdate(junction.offset(x, -1, z), Blocks.STONE.defaultBlockState());
+                }
+            }
+            var layout = ChalkService.layout(player);
+            layout.applyPoint(junction.west(2));
+            layout.applyPoint(junction.east(2), ChalkColor.RED);
+            layout.finish();
+            layout.applyPoint(junction.north(2));
+            layout.applyPoint(junction.south(2), ChalkColor.PURPLE);
+            layout.finish();
+
+            player.setPos(junction.getX() + 0.5, junction.getY(), junction.getZ() - 3.5);
+            aim(player, junction);
+            var hit = ChalkTargeting.extrudeTarget(level, player, layout, 14.5);
+            test.assertTrue(hit != null && hit.drawing() == layout.drawings().getFirst() && hit.edge() == 0,
+                    "At an exact tie the targeting order should choose one consistent edge");
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            for (int step = 0; step < 20; step++) press(player, WandsMod.WandKeys.EXTRUDE_HEIGHT_UP);
+            test.assertTrue(height(wand) == 16, "Wheel-up must clamp at 16");
+            for (int step = 0; step < 20; step++) press(player, WandsMod.WandKeys.EXTRUDE_HEIGHT_DOWN);
+            test.assertTrue(height(wand) == 1, "Wheel-down must clamp at one");
+            press(player, WandsMod.WandKeys.EXTRUDE_HEIGHT_UP);
+            press(player, WandsMod.WandKeys.EXTRUDE_HEIGHT_UP);
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            test.assertTrue(countWall(player, junction.west(2), junction.east(2)) == 15
+                            && level.getBlockState(junction.south()).isAir() && player.getOffhandItem().isEmpty(),
+                    "The first confirm should build only one wall from the selected oak planks");
+
+            player.setPos(junction.getX() + 3.5, junction.getY(), junction.getZ() + 1.5);
+            aim(player, junction.south());
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            test.assertTrue(player.getInventory().getItem(spareSlot).getCount() == 4 && wand.getDamageValue() == 27,
+                    "The perpendicular wall should remember oak and pay for twelve new cells, excluding the shared three");
+            for (BlockPos cell : ExtrudeGeometry.wall(junction.north(2), junction.south(2), 3)) {
+                test.assertTrue(level.getBlockState(cell).is(Blocks.OAK_PLANKS), "Missing perpendicular wall cell " + cell);
+            }
+            test.succeed();
+        } finally {
+            for (int x = -4; x <= 4; x++) {
+                for (int z = -4; z <= 4; z++) {
+                    for (int y = -1; y <= 2; y++) {
+                        level.setBlockAndUpdate(junction.offset(x, y, z), Blocks.AIR.defaultBlockState());
+                    }
                 }
             }
             PlayerWand.remove_player(player);
