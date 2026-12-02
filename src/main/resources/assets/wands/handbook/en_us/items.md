@@ -23,7 +23,7 @@ Hold Alt and scroll to change the Chalk color. Middle-click an existing edge to 
 
 Left-click a guide to erase an edge. Shift + left-click erases the entire drawing. Use {key:wand_undo} to undo the latest edit.
 
-Equip a wand with the Place action. Aim along a guide to build a line, or aim inside a closed outline to fill it. For a wall you can inspect and adjust before building, switch to [Extrude](modes#extrude). Hold Ctrl to use the wand’s ordinary selection over a guide. Your wand’s reach and material limits still apply.
+Equip a wand with the Place action. Aim along a guide to build a line, or aim inside a closed outline to fill it. For a wall you can inspect and adjust before building, switch to [Extrude](modes#extrude). Hold Ctrl to use the wand’s ordinary selection over a guide. Ordinary guide placement uses wand reach. Extrude keeps the selected wall in place as you move, and uses the wand’s usual materials and placement limit.
 
 Each committed stroke uses one of Chalk’s 4,096 durability points in Survival. Your private guides stay saved when you switch tools. Only Chalk and compatible building tools show them.
 

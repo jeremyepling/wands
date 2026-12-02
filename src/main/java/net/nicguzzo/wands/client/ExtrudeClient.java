@@ -13,6 +13,7 @@ import net.nicguzzo.wands.chalk.ChalkLayout;
 import net.nicguzzo.wands.chalk.ChalkTargeting;
 import net.nicguzzo.wands.client.render.ClientRender;
 import net.nicguzzo.wands.compat.Compat;
+import net.nicguzzo.wands.compat.LinkedMaterialStorage;
 import net.nicguzzo.wands.extrude.ExtrudePreview;
 import net.nicguzzo.wands.extrude.ExtrudeSelection;
 import net.nicguzzo.wands.extrude.ExtrudeService;
@@ -149,7 +150,7 @@ public final class ExtrudeClient {
         if (locked == null) {
             ChalkLayout layout = ChalkClient.layout(client.level);
             hover = ExtrudeSelection.from(layout, ChalkTargeting.extrudeTarget(client.level, client.player,
-                    layout, ChalkTargeting.wandRange(client.player)));
+                    layout, ChalkClient.targetingRange()));
             if (hover != null && hover.sameEdge(suppressedHover)) hover = null;
             else suppressedHover = null;
         }
@@ -184,41 +185,51 @@ public final class ExtrudeClient {
         Minecraft client = Minecraft.getInstance();
         if (!equipped(client) || client.options.getCameraType() != CameraType.FIRST_PERSON) return false;
         ExtrudeSelection selected = selection();
-        int y = client.getWindow().getGuiScaledHeight() - 80;
+        // Keep the last row above the vanilla item-name toast when switching to the wand.
+        int y = client.getWindow().getGuiScaledHeight() - 71;
         if (selected == null) {
-            draw(gui, client, Compat.translatable("extrude.wands.aim"), y + 15, 0xFFFFF1D9);
+            draw(gui, client, Compat.translatable("extrude.wands.aim"), y, 0xFFFFF1D9);
             return true;
         }
 
-        draw(gui, client, Compat.translatable("extrude.wands.dimensions", selected.length(), height(client)),
-                y, 0xFFFFFFFF);
+        boolean locked = isLocked();
+        draw(gui, client, Compat.translatable(locked ? "extrude.wands.build" : "extrude.wands.lock"),
+                y, locked ? 0xFFD7FFE9 : 0xFFF0E5D2);
         ExtrudePreview preview = ClientRender.wand.extrudePreview;
-        MutableComponent materials = Compat.literal("");
-        for (int i = 0; i < Math.min(2, preview.materials().size()); i++) {
-            ExtrudePreview.Material material = preview.materials().get(i);
-            if (i != 0) materials.append("  ·  ");
-            Component name = Compat.translatable(material.item().getDescriptionId());
-            materials.append(Compat.is_creative(client.player)
-                    ? Compat.translatable("extrude.wands.material_creative", material.needed(), name)
-                    : Compat.translatable("extrude.wands.material", material.needed(), name, material.carried()));
-        }
-        if (preview.materials().size() > 2) {
-            materials.append("  ·  ").append(Compat.translatable("extrude.wands.other_materials", preview.materials().size() - 2));
-        }
-        if (preview.materials().isEmpty()) materials.append(Compat.translatable("extrude.wands.nothing_needed"));
-        draw(gui, client, materials, y + 11, 0xFFFFE7BB);
-
-        if (preview.deferred() > 0 || preview.outsideReach() > 0 || !preview.obstructed().isEmpty()) {
+        if (preview.deferred() > 0 || !preview.obstructed().isEmpty()) {
             MutableComponent status = Compat.literal("");
             if (!preview.obstructed().isEmpty()) status.append(Compat.translatable("extrude.wands.obstructed", preview.obstructed().size()));
-            if (preview.outsideReach() > 0) appendStatus(status, Compat.translatable("extrude.wands.outside", preview.outsideReach()));
             if (preview.deferred() > 0) appendStatus(status, Compat.translatable("extrude.wands.deferred", preview.deferred()));
-            draw(gui, client, status, y + 22, 0xFFFFB597);
-            y += 10;
+            y -= 11;
+            draw(gui, client, status, y, 0xFFFFB597);
         }
-        draw(gui, client, Compat.translatable(isLocked() ? "extrude.wands.build" : "extrude.wands.lock"),
-                y + 23, isLocked() ? 0xFFD7FFE9 : 0xFFF0E5D2);
+        Component shortage = materialShortage(client, preview);
+        if (shortage != null) {
+            y -= 11;
+            draw(gui, client, shortage, y, 0xFFFFB597);
+        }
+        draw(gui, client, Compat.translatable("extrude.wands.dimensions", selected.length(), height(client)),
+                y - 11, 0xFFFFFFFF);
         return true;
+    }
+
+    private static Component materialShortage(Minecraft client, ExtrudePreview preview) {
+        if (Compat.is_creative(client.player)) return null;
+        MutableComponent text = Compat.literal("");
+        int shortages = 0;
+        for (ExtrudePreview.Material material : preview.materials()) {
+            long missing = material.needed() - material.carried();
+            if (missing <= 0) continue;
+            // A source the client cannot count may cover the deficit. Confirmation checks it on the server.
+            if (shortages == 0 && LinkedMaterialStorage.maySupplyAdditionalMaterials(
+                    client.player, client.player.getMainHandItem())) return null;
+            if (++shortages <= 2) {
+                appendStatus(text, Compat.translatable("extrude.wands.material_shortage",
+                        missing, Compat.translatable(material.item().getDescriptionId())));
+            }
+        }
+        if (shortages > 2) appendStatus(text, Compat.translatable("extrude.wands.other_materials", shortages - 2));
+        return shortages == 0 ? null : text;
     }
 
     private static void appendStatus(MutableComponent text, Component next) {

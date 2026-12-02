@@ -428,13 +428,9 @@
   "extrude.wands.dimensions": "Extrude · %s × %s blocks",
   "extrude.wands.lock": "Right-click to lock this wall",
   "extrude.wands.build": "Locked · Scroll for height · Right-click to build",
-  "extrude.wands.material": "%s %s needed · %s carried",
-  "extrude.wands.material_creative": "%s %s",
-  "extrude.wands.other_materials": "+%s more materials",
-  "extrude.wands.nothing_needed": "No new blocks in this preview",
+  "extrude.wands.material_shortage": "%s more %s needed",
+  "extrude.wands.other_materials": "+%s other missing materials",
   "extrude.wands.obstructed": "%s blocked",
-  "extrude.wands.outside": "%s out of reach",
   "extrude.wands.deferred": "%s beyond wand limit",
-  "extrude.wands.unreachable": "Move within wand reach of the selected edge and try again.",
   "extrude.wands.advancement": "This wand requires an advancement."
 }

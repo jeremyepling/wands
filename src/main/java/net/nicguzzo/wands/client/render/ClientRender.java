@@ -62,6 +62,7 @@ import net.nicguzzo.wands.extrude.ExtrudeSelection;
 import net.nicguzzo.wands.config.WandsConfig;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.utils.Colorf;
+import net.nicguzzo.wands.utils.WandUtils;
 import net.nicguzzo.wands.wand.Wand;
 import net.nicguzzo.wands.items.*;
 import net.nicguzzo.wands.wand.WandProps;
@@ -301,10 +302,14 @@ public class ClientRender {
             return;
         }
         int height = ExtrudeClient.height(client);
-        if (force || wand.force_render || !selection.equals(shownExtrusion)
-                || shownExtrusionWand != stack || shownExtrusionHeight != height) {
+        boolean selectionChanged = !selection.equals(shownExtrusion)
+                || shownExtrusionWand != stack || shownExtrusionHeight != height;
+        // Keep the last known ghost blocks when walking beyond the client's loaded terrain.
+        if (selectionChanged || ((force || wand.force_render) && (!ExtrudeClient.isLocked()
+                || WandUtils.areChunksLoaded(client.level, selection.from().getX(), selection.from().getZ(),
+                        selection.to().getX(), selection.to().getZ())))) {
             wand.doExtrude(player, client.level, stack, (WandItem) stack.getItem(), selection,
-                    height, ChalkTargeting.wandRange(player));
+                    height);
             wand.force_render = false;
             shownExtrusion = selection;
             shownExtrusionHeight = height;

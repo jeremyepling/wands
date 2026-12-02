@@ -459,7 +459,7 @@ public class Wand {
     }
 
     public void doExtrude(Player player, Level level, ItemStack stack, WandItem item,
-                          ExtrudeSelection selection, int height, double range) {
+                          ExtrudeSelection selection, int height) {
         extrudePreview = ExtrudePreview.EMPTY;
         if (!ExtrudeService.isExtrude(stack) || WandProps.getAction(stack) != WandProps.Action.PLACE) return;
         BlockPos anchor = selection.anchor();
@@ -470,7 +470,7 @@ public class Wand {
         palette.seed = 31 * selection.from().asLong() + selection.to().asLong();
         try {
             doPlacement(player, level, material, anchor, Direction.UP, Vec3.atCenterOf(anchor), stack, item,
-                    false, null, selection, height, range);
+                    false, null, selection, height, 0);
         } finally {
             p1_state = previousState;
             palette.seed = seed;
@@ -687,7 +687,7 @@ public class Wand {
         if (!preview || guide != null || extrusion != null) block_buffer.reset();
         int m = mode.ordinal();
         if (extrusion != null) {
-            prepareExtrusion(extrusion, guideHeight, guideRange);
+            prepareExtrusion(extrusion, guideHeight);
         } else if (guide != null) {
             prepareGuide(guide, guideHeight, guideRange);
         } else if (m < modes.length && modes[m] != null) {
@@ -859,21 +859,15 @@ public class Wand {
         }
     }
 
-    private void prepareExtrusion(ExtrudeSelection selection, int height, double range) {
+    private void prepareExtrusion(ExtrudeSelection selection, int height) {
         List<BlockPos> satisfied = new ArrayList<>();
         List<BlockPos> obstructed = new ArrayList<>();
-        int outsideReach = 0;
         int deferred = 0;
-        Vec3 eye = player.getEyePosition();
         block_buffer.min_y = selection.from().getY();
         block_buffer.max_y = block_buffer.min_y + height - 1;
         int capacity = Math.min(limit, block_buffer.max);
         for (BlockPos cell : ExtrudeGeometry.wall(selection.from(), selection.to(), height)) {
             int x = cell.getX(), y = cell.getY(), z = cell.getZ();
-            if (Vec3.atCenterOf(cell).distanceToSqr(eye) > range * range) {
-                outsideReach++;
-                continue;
-            }
             if (!Compat.isInsideBuildHeight(level, y) || !level.getWorldBorder().isWithinBounds(cell)
                     || !WandUtils.isChunkLoaded(level, cell)) {
                 obstructed.add(cell);
@@ -915,7 +909,7 @@ public class Wand {
             });
             materials.sort(Comparator.comparing(material -> material.item().getDescriptionId()));
             extrudePreview = new ExtrudePreview(List.copyOf(satisfied), List.copyOf(obstructed),
-                    outsideReach, deferred, List.copyOf(materials));
+                    deferred, List.copyOf(materials));
         }
     }
 

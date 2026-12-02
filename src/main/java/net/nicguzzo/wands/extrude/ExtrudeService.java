@@ -5,7 +5,6 @@ import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod.WandKeys;
 import net.nicguzzo.wands.chalk.ChalkLayout;
 import net.nicguzzo.wands.chalk.ChalkService;
@@ -23,7 +22,7 @@ public final class ExtrudeService {
     private static final String HEIGHT = "Height";
 
     public record Lock(Level level, ItemStack stack, ExtrudeSelection selection,
-                       ChalkLayout.Drawing source, Vec3 hit) {}
+                       ChalkLayout.Drawing source) {}
 
     private ExtrudeService() {}
 
@@ -52,10 +51,10 @@ public final class ExtrudeService {
         switch (command) {
             case EXTRUDE_LOCK -> {
                 if (lock == null) {
-                    var target = ChalkTargeting.extrudeTarget(level, player, layout, ChalkTargeting.wandRange(player));
+                    var target = ChalkTargeting.extrudeTarget(level, player, layout, ChalkService.range());
                     ExtrudeSelection selection = ExtrudeSelection.from(layout, target);
                     if (selection != null) {
-                        wand.extrusion = new Lock(level, stack, selection, target.drawing(), target.hit().getLocation());
+                        wand.extrusion = new Lock(level, stack, selection, target.drawing());
                     }
                 }
             }
@@ -69,13 +68,10 @@ public final class ExtrudeService {
             case EXTRUDE_CONFIRM -> {
                 wand.extrusion = null;
                 if (lock != null) {
-                    double range = ChalkTargeting.wandRange(player);
-                    if (player.getEyePosition().distanceToSqr(lock.hit()) <= range * range
-                            && WandUtils.isChunkLoaded(level, lock.selection().anchor())
-                            && ChalkTargeting.visible(level, player, lock.hit())) {
-                        wand.doExtrude(player, level, stack, (WandItem) stack.getItem(), lock.selection(), height(stack), range);
+                    if (WandUtils.isChunkLoaded(level, lock.selection().anchor())) {
+                        wand.doExtrude(player, level, stack, (WandItem) stack.getItem(), lock.selection(), height(stack));
                     } else {
-                        Compat.displayClientMessage(player, Compat.translatable("extrude.wands.unreachable"), true);
+                        Compat.displayClientMessage(player, Compat.translatable("wands.message.unloaded_chunks"), true);
                     }
                 }
             }

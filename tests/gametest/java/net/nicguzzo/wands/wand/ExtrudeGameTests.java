@@ -128,7 +128,7 @@ public class ExtrudeGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void extrudeRejectsOutOfReachAndStaleLocks(GameTestHelper test) {
+    public void extrudeRejectsBeyondGuideRangeAndStaleLocks(GameTestHelper test) {
         var level = test.getLevel();
         ServerPlayer player = test.makeMockServerPlayerInLevel();
         PlayerWand.add_player(player);
@@ -150,20 +150,19 @@ public class ExtrudeGameTests implements FabricGameTest {
             for (int x = 0; x <= 8; x++) {
                 level.setBlockAndUpdate(first.offset(x, -1, 0), Blocks.STONE.defaultBlockState());
             }
-            player.setPos(midpoint.getX() + 0.5, first.getY(), first.getZ() - 8.5);
+            int outsideGuideRange = ChalkService.range() + 8;
+            for (int z = 0; z <= outsideGuideRange + 8; z += 8) {
+                level.getChunkAt(midpoint.north(z));
+            }
+            player.setPos(midpoint.getX() + 0.5, first.getY(), first.getZ() - outsideGuideRange - 0.5);
             aim(player, midpoint);
             press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(PlayerWand.get(player).extrusion == null,
+                    "The loaded guide cannot be locked beyond Chalk range");
             player.setPos(midpoint.getX() + 0.5, first.getY(), first.getZ() - 1.5);
             press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
             test.assertTrue(countWall(player, first, end) == 0,
-                    "A far-away lock cannot be confirmed after walking into reach");
-
-            aim(player, midpoint);
-            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
-            player.setPos(midpoint.getX() + 0.5, first.getY(), first.getZ() - 8.5);
-            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
-            test.assertTrue(countWall(player, first, end) == 0,
-                    "Walking out of reach after lock cannot place the wall");
+                    "A lock beyond the Chalk guide range cannot be confirmed after walking closer");
 
             player.setPos(midpoint.getX() + 0.5, first.getY(), first.getZ() - 1.5);
             aim(player, midpoint);
@@ -194,6 +193,63 @@ public class ExtrudeGameTests implements FabricGameTest {
         } finally {
             for (int x = 0; x <= 8; x++) {
                 for (int y = -1; y <= 4; y++) {
+                    level.setBlockAndUpdate(first.offset(x, y, 0), Blocks.AIR.defaultBlockState());
+                }
+            }
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void extrudeConfirmsBeyondReachFromLockedGuide(GameTestHelper test) {
+        var level = test.getLevel();
+        ServerPlayer player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.SURVIVAL);
+        var wand = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "diamond_wand")));
+        WandProps.setMode(wand, WandProps.Mode.EXTRUDE);
+        WandProps.setAction(wand, WandProps.Action.PLACE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, wand);
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_PLANKS, 12));
+        BlockPos first = test.absolutePos(new BlockPos(1, 34, 2));
+        BlockPos end = first.east(2);
+        BlockPos midpoint = first.east();
+        var layout = ChalkService.layout(player);
+        layout.applyPoint(first);
+        layout.applyPoint(end, ChalkColor.LIGHT_BLUE);
+        layout.finish();
+
+        try {
+            for (int x = 0; x <= 2; x++) {
+                level.setBlockAndUpdate(first.east(x).below(), Blocks.STONE.defaultBlockState());
+            }
+            int retreat = ChalkService.range() + 6;
+            for (int z = 0; z <= retreat + 8; z += 8) {
+                level.getChunkAt(midpoint.north(z));
+            }
+            player.setPos(midpoint.getX() + 0.5, first.getY(), midpoint.getZ() - 12.5);
+            aim(player, midpoint);
+            double selectionDistance = player.getEyePosition().distanceTo(Vec3.atBottomCenterOf(midpoint));
+            test.assertTrue(selectionDistance > ChalkTargeting.wandRange(player) && selectionDistance < ChalkService.range(),
+                    "The guide starts within Chalk range and beyond the ordinary wand's reach");
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(PlayerWand.get(player).extrusion != null && countWall(player, first, end) == 0,
+                    "Locking a distant guide should only select it");
+
+            player.setPos(midpoint.getX() + 0.5, first.getY(), midpoint.getZ() - retreat - 0.5);
+            player.setYRot(180);
+            player.setXRot(0);
+            test.assertTrue(player.getEyePosition().distanceTo(Vec3.atBottomCenterOf(midpoint)) > ChalkService.range(),
+                    "Confirmation occurs facing away and beyond both targeting ranges");
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            test.assertTrue(countWall(player, first, end) == 12 && player.getOffhandItem().isEmpty()
+                            && wand.getDamageValue() == 12,
+                    "Confirm should place all twelve cells and debit exactly twelve planks and wand durability");
+            test.assertTrue(PlayerWand.get(player).extrusion == null, "Placement should consume the lock");
+            test.succeed();
+        } finally {
+            for (int x = 0; x <= 2; x++) {
+                for (int y = -1; y <= 3; y++) {
                     level.setBlockAndUpdate(first.offset(x, y, 0), Blocks.AIR.defaultBlockState());
                 }
             }

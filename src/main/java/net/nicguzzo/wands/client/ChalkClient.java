@@ -42,6 +42,10 @@ public final class ChalkClient {
 
     private ChalkClient() {}
 
+    static int targetingRange() {
+        return range;
+    }
+
     public static void receive(CompoundTag packet) {
         guides = ChalkService.guides(packet);
         dimension = null;
