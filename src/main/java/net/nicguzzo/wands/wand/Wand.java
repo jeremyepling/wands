@@ -58,6 +58,9 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
+import net.nicguzzo.wands.chalk.ChalkGeometry;
+import net.nicguzzo.wands.chalk.ChalkLayout;
+import net.nicguzzo.wands.chalk.ChalkTargeting;
 import net.nicguzzo.wands.compat.PoweredMining;
 import net.nicguzzo.wands.compat.RcId;
 import net.nicguzzo.wands.compat.claims.ClaimDispatch;
@@ -383,6 +386,8 @@ public class Wand {
     public boolean drop_on_player = true;
 
     public CompoundTag player_data;
+    public final Map<String, ChalkLayout> chalkLayouts = new HashMap<>();
+    public int chalkHeight = 1;
 
     public Wand() {
         modes = new WandMode[WandProps.modes.length];
@@ -431,8 +436,26 @@ public class Wand {
     public void do_or_preview(Player player, Level level, BlockState block_state, BlockPos pos, Direction side,
                               Vec3 hit, ItemStack wand_stack, WandItem wand_item,
                               boolean prnt) {
-        if (!WandUtils.is_wand(wand_stack) || wand_item == null)
-            return;
+        doPlacement(player, level, block_state, pos, side, hit, wand_stack, wand_item, prnt, null, 1, 0);
+    }
+
+    public void doGuide(Player player, Level level, BlockState state, BlockPos pos, Direction side,
+                        Vec3 hit, ItemStack stack, WandItem item, ChalkTargeting.BuildTarget target,
+                        int height, double range) {
+        if (WandProps.getAction(stack) != WandProps.Action.PLACE) return;
+        BlockState previous = p1_state;
+        p1_state = null;
+        try {
+            doPlacement(player, level, state, pos, side, hit, stack, item, false, target, height, range);
+        } finally {
+            p1_state = previous;
+        }
+    }
+
+    private void doPlacement(Player player, Level level, BlockState block_state, BlockPos pos, Direction side,
+                             Vec3 hit, ItemStack wand_stack, WandItem wand_item, boolean prnt,
+                             ChalkTargeting.BuildTarget guide, int guideHeight, double guideRange) {
+        if (!WandUtils.is_wand(wand_stack) || wand_item == null) return;
         this.limit = wand_item.limit;
         if (limit > WandsConfig.max_limit) {
             this.limit = WandsConfig.max_limit;
@@ -477,7 +500,8 @@ public class Wand {
             pin.clear();
         }
         prevMode = newMode;
-        mode = newMode;
+        mode = guide == null ? newMode : Mode.LINE;
+        if (guide != null) replace_mode = Math.min(replace_mode, 1);
         axis = WandProps.getAxis(wand_stack);
         plane = WandProps.getPlane(wand_stack);
         rotation = WandProps.getRotation(wand_stack);
@@ -559,6 +583,10 @@ public class Wand {
             }
         }
         detect_bucket();
+        if (guide != null && has_bucket) {
+            block_buffer.reset();
+            return;
+        }
         has_water_potion = use && offhand != null && offhand.getItem() instanceof PotionItem
                 && WandUtils.hasWaterPotion(offhand);
         if (!creative && ((has_water_bucket && mode != Mode.COPY) || has_water_potion)) {
@@ -623,10 +651,11 @@ public class Wand {
         inventory.update_inv_aux();
         inventory.resetBlocksSentToInv();
         // Modes may return early with no targets. Only the client reuses a preview.
-        if (!preview) block_buffer.reset();
-        //process the current mode
+        if (!preview || guide != null) block_buffer.reset();
         int m = mode.ordinal();
-        if ( m < modes.length && modes[m] != null) {
+        if (guide != null) {
+            prepareGuide(guide, guideHeight, guideRange);
+        } else if (m < modes.length && modes[m] != null) {
             modes[m].place_in_buffer(this);
         }
 
@@ -636,7 +665,7 @@ public class Wand {
         override_buffer_for_bucket();
 
         // Notify player when keep-start is active but mode and action have nothing to do
-        if (!preview && block_buffer.get_length() == 0
+        if (guide == null && !preview && block_buffer.get_length() == 0
                 && !unloadedChunkDenied
                 && !WandProps.getFlag(wand_stack, WandProps.Flag.CLEAR_P1)
                 && mode != Mode.COPY && mode != Mode.BLAST) {
@@ -718,7 +747,7 @@ public class Wand {
                         Compat.displayClientMessage(player,Compat.translatable("wands.message.offhand_restricts_destroy").withStyle(ChatFormatting.RED), true);
                     }
                 }
-                modes[m].action(this);
+                if (guide == null) modes[m].action(this);
 
                 undoManager.finishAction(level);
                 inventory.remove_from_inventory(this, placed);
@@ -789,6 +818,45 @@ public class Wand {
             setP2(null);
             valid = false;
         }
+    }
+
+    private void prepareGuide(ChalkTargeting.BuildTarget guide, int height, double range) {
+        List<BlockPos> points = guide.drawing().points();
+        int floor = guide.drawing().first().getY();
+        Vec3 eye = player.getEyePosition();
+        block_buffer.min_y = floor;
+        block_buffer.max_y = floor + (guide.fill() ? 0 : height - 1);
+        if (guide.fill()) {
+            int minX = (int) Math.floor(eye.x - range);
+            int maxX = (int) Math.floor(eye.x + range);
+            int minZ = (int) Math.floor(eye.z - range);
+            int maxZ = (int) Math.floor(eye.z + range);
+            ChalkLayout.Drawing drawing = guide.drawing();
+            for (int z = Math.max(minZ, drawing.minZ); z <= Math.min(maxZ, drawing.maxZ) && !limit_reached; z++) {
+                BitSet columns = ChalkGeometry.fillRow(drawing, z);
+                for (int x = columns.nextSetBit(Math.max(0, minX - drawing.minX));
+                        x >= 0 && drawing.minX + x <= maxX && !limit_reached; x = columns.nextSetBit(x + 1)) {
+                    addGuideCell(new BlockPos(drawing.minX + x, floor, z), eye, range);
+                }
+            }
+        } else {
+            List<BlockPos> line = ChalkGeometry.line(points.get(guide.edge()), guide.drawing().edgeEnd(guide.edge()));
+            for (int layer = 0; layer < height && !limit_reached; layer++) {
+                for (BlockPos cell : line) {
+                    addGuideCell(cell.above(layer), eye, range);
+                    if (limit_reached) break;
+                }
+            }
+        }
+        valid = block_buffer.get_length() > 0;
+    }
+
+    private void addGuideCell(BlockPos cell, Vec3 eye, double range) {
+        if (Vec3.atCenterOf(cell).distanceToSqr(eye) > range * range
+                || !Compat.isInsideBuildHeight(level, cell.getY()) || !level.getWorldBorder().isWithinBounds(cell)
+                || !WandUtils.isChunkLoaded(level, cell)) return;
+        BlockState present = level.getBlockState(cell);
+        if (present.isAir() || present.canBeReplaced()) add_to_buffer(cell.getX(), cell.getY(), cell.getZ());
     }
 
     /** Inspects offhand for bucket items and sets bucket type flags. */

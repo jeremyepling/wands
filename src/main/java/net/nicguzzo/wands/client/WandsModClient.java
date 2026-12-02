@@ -141,7 +141,7 @@ public class WandsModClient {
         keys.put(Compat.newKeyMapping(k + "pin", pin_key, tab), WandsMod.WandKeys.PIN);
         keys.put(Compat.newKeyMapping(k + "cycle_palette", cycle_palette_key, tab), WandsMod.WandKeys.CYCLE_PALETTE);
         keys.put(Compat.newKeyMapping(k + "blueprint", blueprint_key, tab), WandsMod.WandKeys.BLUEPRINT);
-        handbook_km = Compat.newKeyMapping(k + "handbook", -1, tab);
+        handbook_km = Compat.newKeyMapping(k + "handbook", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue(), tab);
         keys.put(handbook_km, WandsMod.WandKeys.HANDBOOK);
 
         keys.forEach((km, v) -> Compat.register_key((KeyMapping) km));
@@ -155,10 +155,11 @@ public class WandsModClient {
 
     static public void render_hud(GuiGraphicsExtractor gui){
         WandsModClient.render_wand_info(gui);
-        ModeInstructionOverlay.render(gui);
+        if (!ChalkClient.hud(gui)) ModeInstructionOverlay.render(gui);
     }
 
     public static void client_tick(Minecraft client) {
+        ChalkClient.tick(client);
         if (client.player == null || client.level == null) {
             ClientRender.resetOnLevelChange(null);
             return;
@@ -184,7 +185,8 @@ public class WandsModClient {
         boolean holdingWand =  !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem;
         boolean holdingPalette = !mainHand.isEmpty() && mainHand.getItem() instanceof net.nicguzzo.wands.items.PaletteItem;
 
-        if(!holdingWand && !holdingPalette)
+        boolean holdingChalk = mainHand.getItem() instanceof net.nicguzzo.wands.items.ChalkItem;
+        if(!holdingWand && !holdingPalette && !holdingChalk)
             return;
         // Tick the mode selector grid and blueprint carousel (handles hold/tap/release)
         ModeSelectorScreen.clientTick();
@@ -219,7 +221,7 @@ public class WandsModClient {
         if (!offHand.isEmpty() && offHand.getItem() instanceof net.nicguzzo.wands.items.PaletteItem) {
             holdingOffhandPalette = true;
         }
-        boolean useRawInput = holdingWand || holdingPalette || holdingOffhandPalette;
+        boolean useRawInput = holdingWand || holdingPalette || holdingOffhandPalette || holdingChalk;
 
         boolean any = false;
 
@@ -247,6 +249,7 @@ public class WandsModClient {
 
                     // New press detected
                     if (!any) any = true;
+                    if (ChalkClient.key(client, key) || holdingChalk) continue;
 
                     // MENU without shift: open wand settings client-side
                     if (key == WandsMod.WandKeys.MENU && !Compat.hasShiftDown() && holdingWand) {
@@ -337,7 +340,7 @@ public class WandsModClient {
             }
         }
 
-        if (!any) {
+        if (!any && !holdingChalk) {
             boolean newAlt = Compat.hasAltDown();
             boolean newShift = Compat.hasShiftDown();
             if (alt != newAlt || shift != newShift) {
