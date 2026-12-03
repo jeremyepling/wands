@@ -2,6 +2,7 @@ package net.nicguzzo.wands.wand;
 
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -15,6 +16,9 @@ import net.minecraft.world.item.Items;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.paint.PaintMaterials;
+import net.nicguzzo.wands.paint.PigmentPalette;
+import net.nicguzzo.wands.menues.PaletteMenu;
+import net.nicguzzo.wands.menues.PaletteMenuData;
 import net.nicguzzo.wands.paint.PaintStyle;
 import net.nicguzzo.wands.paint.TonalPalette;
 import net.minecraft.world.level.block.Blocks;
@@ -170,6 +174,86 @@ public class PaintMaterialsGameTests implements FabricGameTest {
             if (!edited.sample(cell, PaintStyle.SHADOW, 0.4, 1).isEmpty()) second++;
         }
         test.assertTrue(first > 0 && second > first && second < 128, "Tonal transitions dither monotonically");
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void pigmentEditorSavesOrderedFacesWithoutOverwritingWeightedPalette(GameTestHelper test) {
+        var player = test.makeMockServerPlayerInLevel();
+        player.getAbilities().instabuild = false;
+        var brush = item("paintbrush");
+        player.setItemInHand(InteractionHand.MAIN_HAND, brush);
+        var weighted = palette(test, new ItemStack(Items.BRICKS, 7), ItemStack.EMPTY);
+        player.setItemInHand(InteractionHand.OFF_HAND, weighted);
+        var furnace = Blocks.FURNACE.defaultBlockState().setValue(
+                net.minecraft.world.level.block.FurnaceBlock.FACING, Direction.EAST);
+        var generated = PigmentPalette.automatic(furnace, Direction.NORTH);
+        var menu = new PaletteMenu(8, player.getInventory(), new PaletteMenuData(generated));
+        var editor = menu.pigments;
+        var original = java.util.List.copyOf(editor.swatches());
+        var seed = editor.source();
+        int initial = editor.selected();
+        test.assertTrue(menu.slots.isEmpty() && original.get(initial).equals(seed) && editor.alternatives().size() == 10,
+                "Automatic palette must select the clicked furnace side and show ten alternatives");
+        test.assertTrue(!PaintMaterials.savePigments(player, generated, editor)
+                        && PaletteItem.getInventory(weighted, test.getLevel()).getItem(3).getCount() == 7,
+                "Survival must keep the weighted palette when no blank palette is available");
+        var blank = item("palette");
+        blank.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal("Facade study"));
+        var shulker = new ItemStack(Items.SHULKER_BOX);
+        var contents = Compat.get_shulker_contents(shulker);
+        contents.set(4, blank);
+        Compat.set_shulker_contents(shulker, contents);
+        player.getInventory().setItem(12, shulker);
+
+        var addition = editor.alternatives().get(4);
+        menu.clickMenuButton(player, PigmentPalette.CHOOSE + 4);
+        menu.clickMenuButton(player, PigmentPalette.ADD);
+        test.assertTrue(editor.swatches().get(initial + 1).equals(addition), "Add should insert the chosen face after the tone");
+        var replacement = editor.alternatives().get(2);
+        menu.clickMenuButton(player, PigmentPalette.CHOOSE + 2);
+        menu.clickMenuButton(player, PigmentPalette.REPLACE);
+        menu.clickMenuButton(player, PigmentPalette.LEFT);
+        test.assertTrue(editor.swatches().get(initial).equals(replacement)
+                        && editor.swatches().get(initial + 1).equals(seed), "Replace and move must preserve both face identities");
+
+        test.assertTrue(PaintMaterials.savePigments(player, generated, editor), "Expected a personal copy in the blank slot");
+        var saved = Compat.get_shulker_contents(shulker).get(4);
+        var reopened = PigmentPalette.open(saved.copy());
+        test.assertTrue(reopened.swatches().equals(editor.swatches()) && reopened.source().equals(seed)
+                        && !seed.properties().isEmpty() && saved.getHoverName().getString().equals("Facade study")
+                        && player.getOffhandItem() == weighted && PaletteItem.getInventory(weighted, test.getLevel()).getItem(3).getCount() == 7
+                        && PaletteItem.getId(PaintMaterials.palette(player, brush)).equals(PaletteItem.getId(saved)),
+                "Saving should select the named nested copy and preserve each directed face, slot and original weight");
+        reopened.edit(PigmentPalette.SELECT + initial);
+        reopened.edit(PigmentPalette.RIGHT);
+        reopened.edit(PigmentPalette.REMOVE);
+        test.assertTrue(reopened.swatches().equals(original), "Move and remove should restore the original slot order");
+        reopened.edit(PigmentPalette.LEFT);
+        reopened.edit(PigmentPalette.SORT);
+        for (int i = 1; i < reopened.swatches().size(); i++) {
+            test.assertTrue(reopened.swatches().get(i).l() >= reopened.swatches().get(i - 1).l(), "Sort must use face lightness");
+        }
+        reopened.edit(PigmentPalette.REMOVE);
+        reopened.edit(PigmentPalette.RESET);
+        test.assertTrue(reopened.swatches().equals(original) && PaintMaterials.savePigments(player, saved, reopened)
+                        && PigmentPalette.tones(Compat.get_shulker_contents(shulker).get(4)).equals(original),
+                "Reset must restore and persist the automatic suggestion to the same personal Palette");
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void creativePigmentCopyWorksWithoutBlankPalette(GameTestHelper test) {
+        var player = test.makeMockServerPlayerInLevel();
+        player.getAbilities().instabuild = true;
+        var brush = item("paintbrush");
+        player.setItemInHand(InteractionHand.MAIN_HAND, brush);
+        var generated = PigmentPalette.automatic(Blocks.CLAY.defaultBlockState(), Direction.UP);
+        var draft = PigmentPalette.open(generated);
+        test.assertTrue(PaintMaterials.savePigments(player, generated, draft), "Creative must be able to save a first palette");
+        var saved = PaintMaterials.palette(player, brush);
+        test.assertTrue(!PaletteItem.getId(saved).isEmpty() && PigmentPalette.tones(saved).equals(draft.swatches()),
+                "The physical Creative palette must retain its ID and all selected faces");
         test.succeed();
     }
 

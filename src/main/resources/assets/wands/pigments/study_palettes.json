@@ -1,0 +1,80 @@
+[
+  {
+    "id": "cast_concrete",
+    "name": "Cast concrete",
+    "entries": [
+      "coal_block",
+      {
+        "id": "furnace",
+        "texture": "minecraft:block/furnace_side"
+      },
+      "dead_fire_coral_block",
+      "cyan_terracotta",
+      "clay",
+      "mushroom_stem",
+      "calcite"
+    ],
+    "provenance": {
+      "kind": "original_study",
+      "reference": "Weathered Brutalist",
+      "creator": "cole00cole00",
+      "url": "https://palettinator.com/palettes/trending"
+    }
+  },
+  {
+    "id": "graphite_to_chalk",
+    "name": "Graphite to chalk",
+    "entries": [
+      "black_wool",
+      "gray_concrete_powder",
+      "lodestone",
+      "andesite",
+      "light_gray_wool",
+      "white_concrete_powder"
+    ],
+    "provenance": {
+      "kind": "original_study",
+      "reference": "Noir Walk",
+      "creator": "AilurusHush",
+      "url": "https://palettinator.com/palettes/trending"
+    }
+  },
+  {
+    "id": "dust_and_shale",
+    "name": "Dust and shale",
+    "entries": [
+      "brown_terracotta",
+      "dripstone_block",
+      "light_gray_terracotta",
+      "dead_brain_coral_block",
+      "polished_andesite",
+      "smooth_stone"
+    ],
+    "provenance": {
+      "kind": "original_study",
+      "reference": "dripstone to stone gradient",
+      "creator": "obsesseddeer",
+      "url": "https://palettinator.com/palette/1554"
+    }
+  },
+  {
+    "id": "umber_wash",
+    "name": "Umber wash",
+    "entries": [
+      "spruce_wood",
+      {
+        "id": "loom",
+        "texture": "minecraft:block/loom_side"
+      },
+      "mud_bricks",
+      "packed_mud",
+      "brown_mushroom_block",
+      "jungle_planks"
+    ],
+    "provenance": {
+      "kind": "original_study",
+      "reference": "Lil’ Experiment working with mud bricks",
+      "url": "https://www.reddit.com/r/HermitCraft/comments/w9lqla/"
+    }
+  }
+]

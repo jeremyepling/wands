@@ -29,6 +29,7 @@ public final class PaintClient {
     private static PaintMaterials.Selection material;
     private static ArchitecturalEffects.Analysis geometry;
     private static boolean palette;
+    private static String automaticName = "";
     private static PaintStyle style = PaintStyle.RANDOM;
     private static Object level;
     private static int slot = -1;
@@ -97,6 +98,8 @@ public final class PaintClient {
         material = PaintMaterials.resolve(mc.player, brush);
         palette = !PaintMaterials.palette(mc.player, brush).isEmpty();
         PaintSelection selected = selection();
+        automaticName = selected != null && PaintService.automatic(mc.player, brush)
+                ? net.nicguzzo.wands.paint.Pigments.paletteName(selected.anchorState(), selected.face()) : "";
         style = PaintStyle.current(mc.player, brush);
         if (selected == null || !style.architectural()) geometry = null;
         else if (geometry == null || !geometry.matches(mc.level, selected, style, style.reach(brush))) {
@@ -163,7 +166,8 @@ public final class PaintClient {
                 if (key == WandKeys.CLEAR) send(WandKeys.PAINT_CANCEL);
                 else send(Compat.hasShiftDown() ? WandKeys.PAINT_MATCH : WandKeys.PAINT_MODE);
             }
-            case MENU, CYCLE_PALETTE, PALETTE_MENU, PALETTE_MODE, UNDO -> send(key);
+            case PALETTE_MENU -> ChalkClient.sendAim(mc.player, key, Compat.hasShiftDown(), false);
+            case MENU, CYCLE_PALETTE, PALETTE_MODE, UNDO -> send(key);
             default -> {}
         }
         return true;
@@ -179,15 +183,18 @@ public final class PaintClient {
         String hint = locked() ? (style.architectural() ? "apply_effect" : "apply") : corner != null ? "opposite" : rectangle ? "corner" : "select";
         draw(gui, mc, Compat.translatable("paint.wands." + hint), y, TEXT);
         if (shortage != null) { y -= 11; draw(gui, mc, shortage, y, 0xFFFFB597); }
-        if (material.isEmpty()) {
+        if (material.isEmpty() && automaticName.isEmpty()) {
             y -= 11;
-            draw(gui, mc, Compat.translatable("paint.wands.choose"), y, TEXT);
+            draw(gui, mc, Compat.translatable(PaintService.automatic(mc.player, brush)
+                    ? "paint.wands.pigment.aim" : "paint.wands.choose"), y, TEXT);
         } else {
             y -= 11;
             Component settings;
             if (style.architectural()) {
                 String key = style.name().toLowerCase(java.util.Locale.ROOT);
                 settings = Compat.translatable("paint.wands." + key, style.reach(brush), style.strength(brush));
+            } else if (!automaticName.isEmpty()) {
+                settings = Compat.translatable("paint.wands.material", automaticName, material.distribution().label(), PaintService.intensity(brush));
             } else settings = palette ? Compat.translatable("paint.wands.material", material.name(),
                     material.distribution().label(), PaintService.intensity(brush))
                     : Compat.translatable("paint.wands.intensity", PaintService.intensity(brush));

@@ -129,7 +129,11 @@ id: wands:paintbrush
 title: Paintbrush Recipe
 ```
 
-Hold a replacement block or a palette in your offhand. Aim at a wall, floor or ceiling. The brush outlines the connected, exposed blocks of the same type and previews their new textures. Right-click to lock, scroll to change intensity in steps of 5%, then right-click to paint. Use {key:clear_wand} to cancel.
+In Creative, equip a fresh brush and aim at a wall with your offhand empty. The brush builds a palette around the color of the face you see. Aim at the top of a block to use its floor color. For an explicit material or a Survival project, hold a replacement block or a Palette in your offhand.
+
+Press {key:palette_menu} to inspect the tones. Select a tone to see its ten closest face colors, choose a replacement and save a personal copy. Shift + {key:palette_menu} inspects the target's automatic palette when you already have a palette selected.
+
+The brush outlines connected, exposed blocks of the same type and previews their new textures. Right-click to lock, scroll to change intensity in steps of 5%, then right-click to paint. Use {key:clear_wand} to cancel.
 
 Use {key:wand_mode} to switch to Rectangle. Click two opposite corners on the same plane to include matching blocks on both sides of a beam. Air, windows and framing keep their shape.
 

@@ -1,0 +1,38 @@
+# Pigment face data
+
+Building Wands ships one numeric face catalog per Minecraft release. Fabric, Forge and NeoForge builds on the same release use the same catalog. The shared palette library contains 16 original color ramps and four studies. The originals span neutral, warm and cool gray, cream, muted red, ochre, golden brown, muted green, turquoise, dusty blue and pink, deep purple, earth and stone. Each ramp lists actual vanilla block IDs.
+
+The generator reads the blockstates, model parents, texture aliases, element faces, UV regions and animation metadata from each local vanilla client JAR. It applies blockstate rotations to determine outward-facing normals and retains state properties when they affect the result. Equivalent normals share a record. Colors use alpha-weighted linear RGB converted to OKLab. Alpha and local UV crops preserve useful measurements for cutouts, slabs, stairs, plants and other partial models. A representative biome tint and animation frame provide a fixed reference where the live game varies.
+
+The catalog includes rare, transparent, decorative, luminous, technical and irregularly shaped blocks. A renderer-only block can use a representative texture when the client JAR exposes its appearance outside normal model elements. Such references are listed separately in the coverage report and may not reproduce a custom face, a player skin, an entity-model pose or a block-entity animation exactly. Plant cards and other geometry may have no nonzero surface projected onto particular outward normals. The coverage report lists every such block and direction, along with blocks that have no stable visible reference.
+
+## Sources
+
+- The primary reference is Paulprints' MC Palette Picker. The checked-in projection contains 520 measurements of 410 block records from its Minecraft 26.3 data. Generation uses a reference measurement when the local model resolves the same complete texture layers at full UV. The original data blob is `0783e9301a31e222d26a958767850a9bb93ee751`. The MIT notice accompanies the imported measurements. [Pinned source data](https://github.com/paulprints/MCPalletePicker/blob/5e4c6cde24e11fd3f40b0bf5ffe34976b19c1efc/src/data/blocks.json) · [MIT license](../../src/main/resources/assets/wands/pigments/LICENSE-MCPalettePicker.txt)
+- Pikacnu's MC Color Data publishes versioned block-level map colors at four brightness levels. Those values cannot distinguish a furnace front from its side or model UV crops, so the implementation checked the format without bundling its data. [Versioned data](https://github.com/Pikacnu/mc-color-data/blob/v1/1.21.7/blocks/data.min.json) · [MPL-2.0 license](https://github.com/Pikacnu/mc-color-data/blob/v1/LICENSE)
+- HueBlocks shows an OKLab gradient workflow with texture-facing filters. Its default catalog excludes some cutout and biome-tinted textures. No license granting code or dataset reuse was located, so the implementation used it as a design reference. [Project README](https://github.com/1280px/hueblocks/blob/master/README.MD)
+
+The generated JSON stores resource identifiers, state properties and numerical color measurements. Minecraft models and texture images remain in the local game installation.
+
+## Surface studies and limitations
+
+Four additional ramps record their references in [study_palettes.json](../../src/main/resources/assets/wands/pigments/study_palettes.json). Cast concrete and Graphite to chalk draw on cole00cole00's Weathered Brutalist and AilurusHush's Noir Walk. Dust and shale draws on obsesseddeer's Dripstone to Stone. Umber wash draws on a Hermitcraft community mud-brick experiment. Each is a Building Wands arrangement with its own entries. [Palettinator gallery](https://palettinator.com/palettes/trending) · [Dripstone to Stone](https://palettinator.com/palette/1554) · [Community mud-brick experiment](https://www.reddit.com/r/HermitCraft/comments/w9lqla/)
+
+BdoubleO100's mountain-build texture breakdown and Calven's analysis of his building informed the visual review. The shipped ramps carry attribution only for documented references. [Build Texture Breakdown](https://www.youtube.com/watch?v=EHRCJM3hiZI) · [Calven's Builders Research](https://www.youtube.com/watch?v=P-OVm6othiM)
+
+An exposed face anchors the brush's ramp. Matching uses Euclidean OKLab distance, and the library search considers the distance to the anchor, chroma, and available darker and lighter tones. A generated fallback searches the entire face catalog at nearby lightness values. The editor ranks its ten alternatives by color distance alone.
+
+The catalog measures vanilla assets. The game draws the installed textures, so resource packs can change how closely two faces appear to match. Vanilla placement still determines which candidate states can survive at the target. Redstone and other neighbor updates can change a placed block's appearance. An unmeasured face can still use an explicitly chosen material or weighted palette.
+
+## Rebuild and check
+
+Use Python 3.11 or newer and Pillow. Pass the directory that contains each version's `minecraft-client.jar`, such as a populated Loom cache. The coverage report records the SHA-256 of each input. Use `--version 26.3` to refresh one release.
+
+```powershell
+python tools/pigments/generate_faces.py --clients "$env:USERPROFILE/.gradle/caches/fabric-loom"
+python tools/pigments/check_faces.py
+```
+
+After building, pass the production JAR files to `check_faces.py --jars` to compare the packaged catalog, library, studies and MIT notice with source.
+
+The coverage report records generated rows, cataloged block IDs, representative renderer references and unavailable directions separately for every version. [Coverage report](coverage.json)

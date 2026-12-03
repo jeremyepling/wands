@@ -167,6 +167,7 @@ public class WandsMod {
         ItemStack item_stack = player.getMainHandItem();
         ItemStack palette = null;
         if (player.containerMenu instanceof net.nicguzzo.wands.menues.PaletteMenu menu) {
+            if (menu.pigments != null) return;
             if (menu.stillValid(player) && menu.palette.getItem() instanceof PaletteItem) palette = menu.palette;
         } else if (!item_stack.isEmpty() && item_stack.getItem() instanceof PaletteItem) {
             palette = item_stack;
@@ -209,16 +210,13 @@ public class WandsMod {
                     case MENU -> Compat.open_menu(serverPlayer, brush, 0);
                     case CLEAR -> PaintService.handle(serverPlayer, WandKeys.PAINT_CANCEL);
                     case CYCLE_PALETTE -> PaintMaterials.cyclePalette(serverPlayer, brush);
-                    case PALETTE_MENU, PALETTE_MODE -> {
+                    case PALETTE_MENU -> net.nicguzzo.wands.menues.PaletteMenu.openForBrush(serverPlayer, shift);
+                    case PALETTE_MODE -> {
                         ItemStack palette = PaintMaterials.palette(player, brush);
                         if (!palette.isEmpty()) {
-                            if (action == WandKeys.PALETTE_MENU) {
-                                Compat.open_menu(serverPlayer, palette, 1);
-                            } else {
-                                PaletteItem.nextMode(palette);
-                                PaintMaterials.savePaletteEdits(player, palette);
-                                player.inventoryMenu.broadcastChanges();
-                            }
+                            PaletteItem.nextMode(palette);
+                            PaintMaterials.savePaletteEdits(player, palette);
+                            player.inventoryMenu.broadcastChanges();
                         }
                     }
                     case UNDO -> { /* Uses the normal Creative undo history below. */ }

@@ -161,7 +161,7 @@ public final class PaintMaterials {
         return source.getItem() instanceof PaletteItem ? source : ItemStack.EMPTY;
     }
 
-    private static ItemStack chosenSource(Player player, ItemStack brush) {
+    static ItemStack chosenSource(Player player, ItemStack brush) {
         ItemStack offhand = player.getOffhandItem();
         CompoundTag data = Compat.getTags(brush);
         boolean usable = offhand.getItem() instanceof PaletteItem || isMaterial(offhand);
@@ -219,6 +219,47 @@ public final class PaintMaterials {
         }
     }
 
+    /** Save to the original personal palette or to an unused physical palette for a first copy. */
+    public static boolean savePigments(ServerPlayer player, ItemStack opened, PigmentPalette draft) {
+        String originalId = PaletteItem.getId(opened);
+        PaletteLocation target;
+        if (originalId.isEmpty()) {
+            target = palettes(player).stream()
+                    .filter(p -> !PigmentPalette.isPersonal(p.stack())
+                            && PaletteItem.getInventory(p.stack(), player.level()).isEmpty())
+                    .findFirst().orElse(null);
+            if (target == null && Compat.is_creative(player)) {
+                int free = player.getInventory().getFreeSlot();
+                if (free >= 0) {
+                    var palette = new ItemStack(Compat.getItemById("wands:palette"));
+                    target = new PaletteLocation(free, -1, palette);
+                    player.getInventory().setItem(free, palette);
+                }
+            }
+        } else {
+            target = findPalette(player, originalId);
+            if (target != null && !PigmentPalette.isPersonal(target.stack())) target = null;
+        }
+        if (target == null) {
+            String reason = !originalId.isEmpty() ? "missing" : Compat.is_creative(player) ? "space" : "blank";
+            Compat.displayClientMessage(player, Compat.translatable("paint.wands.pigment." + reason), false);
+            return false;
+        }
+        ItemStack palette = target.stack();
+        draft.store(palette, player.level());
+        String id = PaletteItem.getOrCreateId(palette);
+        target.save(player);
+        ItemStack brush = player.getMainHandItem();
+        if (PaintService.isBrush(brush)) {
+            rememberOffhand(player, brush);
+            CompoundTag data = Compat.getTags(brush);
+            data.putString(PALETTE, id);
+            Compat.saveCustomData(brush, data);
+        }
+        player.inventoryMenu.broadcastChanges();
+        return true;
+    }
+
     private static PaletteLocation findPalette(Player player, String id) {
         if (id.isEmpty()) return null;
         ItemStack offhand = player.getOffhandItem();
@@ -269,13 +310,17 @@ public final class PaintMaterials {
                     value = (int) ((row * 1024 + 512 + jitter) * total / (height * 1024));
                 }
             }
-            case ORGANIC_PATCHES -> value = organicCell(cell, total);
-            default -> value = bucket(hash(cell.getX(), cell.getY(), cell.getZ(), 0xC13FA9A902A6328FL), total);
+            default -> value = materialValue(distribution, total, cell);
         }
         for (int i = 0; i < thresholds.length; i++) {
             if (value < thresholds[i]) return i;
         }
         return -1;
+    }
+
+    static int materialValue(Distribution distribution, int total, BlockPos cell) {
+        return distribution == Distribution.ORGANIC_PATCHES ? organicCell(cell, total)
+                : bucket(hash(cell.getX(), cell.getY(), cell.getZ(), 0xC13FA9A902A6328FL), total);
     }
 
     private static int organicCell(BlockPos cell, int total) {

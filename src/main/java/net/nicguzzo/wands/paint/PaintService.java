@@ -9,6 +9,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
@@ -61,11 +62,23 @@ public final class PaintService {
         return PaintMaterials.distribution(stack).ordinal();
     }
 
+    public static boolean automatic(Player player, ItemStack brush) {
+        return Compat.is_creative(player) && PaintMaterials.chosenSource(player, brush).isEmpty();
+    }
+
+    private static PaintRamp ramp(Player player, ItemStack brush, BlockState source, Direction face) {
+        if (automatic(player, brush)) return new PaintRamp(Pigments.ramp(source, face), face);
+        ItemStack palette = PaintMaterials.palette(player, brush);
+        if (!PigmentPalette.isPersonal(palette)) return null;
+        return new PaintRamp(PigmentPalette.tones(palette), face);
+    }
+
     public static PaintSelection target(Player player, PaintSelection corner) {
         ItemStack brush = player.getMainHandItem();
         if (!(brush.getItem() instanceof PaintbrushItem item)) return null;
         Level level = Compat.player_level(player);
-        BlockHitResult hit = ChalkTargeting.clip(level, player, ChalkTargeting.wandRange(player));
+        BlockHitResult hit = ChalkTargeting.clip(level, player, ChalkTargeting.wandRange(player),
+                Compat.is_creative(player) ? ClipContext.Block.OUTLINE : ClipContext.Block.COLLIDER);
         if (hit == null) return null;
         int limit = Math.min(item.limit, WandsConfig.max_limit);
         if (limit <= 0) return null;
@@ -74,11 +87,16 @@ public final class PaintService {
         }
         Set<Block> sources = new HashSet<>();
         if (matchPalette(brush)) {
-            for (ItemStack entry : PaintMaterials.resolve(player, brush).entries()) {
-                if (entry.getItem() instanceof BlockItem itemBlock) sources.add(itemBlock.getBlock());
+            var ramp = ramp(player, brush, level.getBlockState(hit.getBlockPos()), hit.getDirection());
+            if (ramp != null) {
+                for (BlockState state : ramp.states()) sources.add(state.getBlock());
+            } else {
+                for (ItemStack entry : PaintMaterials.resolve(player, brush).entries()) {
+                    if (entry.getItem() instanceof BlockItem itemBlock) sources.add(itemBlock.getBlock());
+                }
             }
         }
-        PaintSelection start = PaintSelection.corner(level, hit.getBlockPos(), hit.getDirection(), sources);
+        PaintSelection start = PaintSelection.corner(level, hit.getBlockPos(), hit.getDirection(), sources, Compat.is_creative(player));
         return start == null || rectangle(brush) ? start : PaintSelection.surface(level, start, limit);
     }
 
@@ -90,9 +108,11 @@ public final class PaintService {
     /** A client can reuse geometry after validating its observed states with Analysis.matches. */
     public static Map<BlockPos, BlockState> plan(Player player, PaintSelection selection, ArchitecturalEffects.Analysis analysis) {
         ItemStack brush = player.getMainHandItem();
-        if (selection == null || !isBrush(brush) || WandsMod.config.disable_destroy_replace) return Map.of();
+        if (selection == null || !isBrush(brush) || WandsMod.config.disable_destroy_replace
+                || selection.creative() && !Compat.is_creative(player)) return Map.of();
         PaintStyle style = PaintStyle.current(player, brush);
         Level level = Compat.player_level(player);
+        PaintRamp ramp = ramp(player, brush, selection.anchorState(), selection.face());
         if (style.architectural()) {
             if (selection.face().getAxis() == Direction.Axis.Y || style.strength(brush) == 0) return Map.of();
             if (analysis == null) analysis = ArchitecturalEffects.analyze(level, selection, style, style.reach(brush));
@@ -102,14 +122,19 @@ public final class PaintService {
             for (BlockPos pos : selection.cells()) {
                 double influence = analysis.influence(pos);
                 if (influence <= 0 || !selection.stillEligible(level, pos)) continue;
-                TonalPalette palette = palettes.computeIfAbsent(selection.original(pos), base -> TonalPalette.from(player, brush, base));
-                addChange(level, changes, pos, palette.sample(pos, style, influence, strength));
+                if (ramp != null) {
+                    var surface = Pigments.appearance(level.getBlockState(pos), selection.face());
+                    addChange(level, selection, changes, pos, ramp.shadow(pos, surface, influence * strength));
+                } else {
+                    TonalPalette palette = palettes.computeIfAbsent(selection.original(pos), base -> TonalPalette.from(player, brush, base));
+                    addMaterial(level, selection, changes, pos, palette.sample(pos, style, influence, strength));
+                }
             }
             return changes;
         }
         PaintMaterials.Selection materials = PaintMaterials.resolve(player, brush);
         int intensity = intensity(brush);
-        if (intensity == 0 || materials.isEmpty()) return Map.of();
+        if (intensity == 0 || ramp == null && materials.isEmpty()) return Map.of();
         int minY = Math.min(selection.anchor().getY(), selection.end().getY());
         int maxY = Math.max(selection.anchor().getY(), selection.end().getY());
         for (BlockPos pos : selection.cells()) {
@@ -125,19 +150,29 @@ public final class PaintService {
         for (BlockPos pos : selection.cells()) {
             if (!PaintMaterials.affects(pos, intensity)
                     || !selection.stillEligible(level, pos)) continue;
-            addChange(level, changes, pos, materials.materialAt(pos, minY, maxY));
+            if (ramp != null) {
+                var surface = Pigments.appearance(level.getBlockState(pos), selection.face());
+                addChange(level, selection, changes, pos, ramp.ordinary(pos, surface, materials.distribution(), minY, maxY));
+            } else {
+                addMaterial(level, selection, changes, pos, materials.materialAt(pos, minY, maxY));
+            }
         }
         return changes;
     }
 
-    private static void addChange(Level level, Map<BlockPos, BlockState> changes, BlockPos pos, ItemStack material) {
-        if (!(material.getItem() instanceof BlockItem blockItem)) return;
+    private static void addMaterial(Level level, PaintSelection selection, Map<BlockPos, BlockState> changes,
+                                    BlockPos pos, ItemStack material) {
+        if (material.getItem() instanceof BlockItem blockItem)
+            addChange(level, selection, changes, pos, blockItem.getBlock().withPropertiesOf(level.getBlockState(pos)));
+    }
+
+    private static void addChange(Level level, PaintSelection selection, Map<BlockPos, BlockState> changes,
+                                  BlockPos pos, BlockState desired) {
         BlockState current = level.getBlockState(pos);
-        BlockState desired = blockItem.getBlock().withPropertiesOf(current);
-        if (current != desired && current.getLightEmission() == desired.getLightEmission()
-                && PaintSelection.buildingBlock(level, pos, desired) && desired.canSurvive(level, pos)) {
+        if (desired == null || current == desired || !PaintSelection.supportedTarget(level, pos, desired)) return;
+        if (selection.creative() ? PaintSelection.creativeBlock(desired)
+                : current.getLightEmission() == desired.getLightEmission() && PaintSelection.buildingBlock(level, pos, desired))
             changes.put(pos, desired);
-        }
     }
 
     public static Component shortage(Player player, Map<BlockPos, BlockState> changes) {
@@ -228,7 +263,9 @@ public final class PaintService {
     public static void cancelIfChanged(ServerPlayer player) {
         Wand wand = PlayerWand.get(player);
         if (wand != null && wand.paintBrush != null && (player.getMainHandItem() != wand.paintBrush
-                || !player.isAlive() || player.isSpectator() || Compat.player_level(player) != wand.paintLevel)) {
+                || !player.isAlive() || player.isSpectator() || Compat.player_level(player) != wand.paintLevel
+                || (wand.paintLock != null && wand.paintLock.creative() != Compat.is_creative(player))
+                || (wand.paintCorner != null && wand.paintCorner.creative() != Compat.is_creative(player)))) {
             clear(wand);
             sync(player, wand);
         }
