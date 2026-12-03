@@ -11,6 +11,7 @@
       "net.nicguzzo.wands.wand.ExtrudeGameTests",
       "net.nicguzzo.wands.wand.PaintbrushGameTests",
       "net.nicguzzo.wands.wand.PaintMaterialsGameTests",
+      "net.nicguzzo.wands.wand.PigmentsGameTests",
       "net.nicguzzo.wands.wand.PaintbrushArchitectureGameTests",
       "net.nicguzzo.wands.wand.PaintbrushSelectionGameTests"
     ]

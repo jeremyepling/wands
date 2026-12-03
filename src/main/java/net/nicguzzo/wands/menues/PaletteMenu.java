@@ -21,6 +21,11 @@ import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.items.PaletteItem.PaletteMode;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.paint.PaintMaterials;
+import net.nicguzzo.wands.paint.PigmentPalette;
+import net.nicguzzo.wands.paint.PaintService;
+import net.nicguzzo.wands.paint.PaintSelection;
+import net.nicguzzo.wands.wand.PlayerWand;
+import net.minecraft.server.level.ServerPlayer;
 //?if fabric{
 import net.nicguzzo.wands.loaders.fabric.FabricEntrypoint;
 //?}
@@ -41,6 +46,7 @@ public class PaletteMenu extends AbstractContainerMenu {
     public static final int ROTATE = 32;
     private final int containerRows=6;
     public ItemStack palette;
+    public final PigmentPalette pigments;
     private final SimpleContainer inventory;
     public final Inventory playerInventory;
     private static final int CUSTOM_SLOT_COUNT = 27;
@@ -84,7 +90,9 @@ public class PaletteMenu extends AbstractContainerMenu {
     *///?}
 //?}
         this.playerInventory = playerInventory;
+        this.pigments = PigmentPalette.open(palette);
         this.inventory = PaletteItem.getInventory(palette,playerInventory.player.level());
+        if (pigments != null) return;
         if (palette.getItem() instanceof PaletteItem) {
             int k = 18;
             this.addPaletteGrid(inventory, 8, k);
@@ -103,6 +111,30 @@ public class PaletteMenu extends AbstractContainerMenu {
 			}
 		}
 	}
+
+    public static void openForBrush(ServerPlayer player, boolean inspectTarget) {
+        ItemStack active = PaintMaterials.palette(player, player.getMainHandItem());
+        if (!inspectTarget && PigmentPalette.isPersonal(active)) {
+            Compat.open_menu(player, active, 1);
+            return;
+        }
+        boolean weighted = !active.isEmpty() && !PaletteItem.getInventory(active, player.level()).isEmpty();
+        if (inspectTarget || !weighted) {
+            PaintService.cancelIfChanged(player);
+            var wand = PlayerWand.get(player);
+            PaintSelection selected = wand != null && wand.paintLock != null ? wand.paintLock
+                    : PaintService.target(player, wand == null ? null : wand.paintCorner);
+            if (selected != null) {
+                var draft = PigmentPalette.automatic(selected.anchorState(), selected.face());
+                if (!draft.isEmpty()) {
+                    Compat.open_menu(player, draft, 1);
+                    return;
+                }
+            }
+        }
+        if (!inspectTarget && !active.isEmpty()) Compat.open_menu(player, active, 1);
+        else Compat.displayClientMessage(player, Compat.translatable("paint.wands.pigment.aim"), true);
+    }
     @Override
     public void slotsChanged(Container inventory) {
         super.slotsChanged(inventory);
@@ -112,6 +144,16 @@ public class PaletteMenu extends AbstractContainerMenu {
 
     @Override
     public boolean clickMenuButton(Player player, int id) {
+        if (pigments != null) {
+            if (player.isSpectator() || !player.isAlive()) return false;
+            if (id != PigmentPalette.SAVE) return pigments.edit(id);
+            if (player instanceof ServerPlayer server && server.containerMenu == this
+                    && PaintMaterials.savePigments(server, palette, pigments)) {
+                server.closeContainer();
+                return true;
+            }
+            return false;
+        }
         if (!(palette.getItem() instanceof PaletteItem)) return false;
         PaletteMode[] modes = PaletteMode.values();
         if (id >= 0 && id < modes.length) PaletteItem.setMode(palette, modes[id]);
@@ -131,6 +173,7 @@ public class PaletteMenu extends AbstractContainerMenu {
 
     @Override
     public void removed(Player player) {
+        if (pigments != null) return;
         Inventory inventory = Compat.get_inventory(player);
         //?if >= 1.21.11 {
             if (!inventory.getSelectedItem().isEmpty())
@@ -166,6 +209,7 @@ public class PaletteMenu extends AbstractContainerMenu {
 
     @Override
     public void clicked(int slotIndex, int button, ContainerInput actionType, Player player) {
+        if (pigments != null) return;
         //System.out.println("clicked "+button+" index "+slotIndex +" action: "+actionType);
         //return;
         try {

@@ -1,0 +1,263 @@
+package net.nicguzzo.wands.paint;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.nicguzzo.wands.compat.Compat;
+
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** Client and server use the same measured face colors. All distances are squared Euclidean OKLab. */
+public final class Pigments {
+    public record Face(String id, String texture, Direction face, Map<String, String> properties,
+                       double l, double a, double b) {
+        public Face { properties = Map.copyOf(properties); }
+        double distance(double light, double greenRed, double blueYellow) {
+            double dl = l - light, da = a - greenRed, db = b - blueYellow;
+            return dl * dl + da * da + db * db;
+        }
+    }
+
+    private record Ramp(String name, List<Face> entries) {}
+    private static final Comparator<Face> TONES = Comparator.comparingDouble(Face::l).thenComparing(Face::id)
+            .thenComparing(Face::texture);
+    private static final class Holder { static final Catalog CATALOG = new Catalog(); }
+
+    private Pigments() {}
+
+    /** Returns null for an unmeasured face. Never substitutes another face of a directional model. */
+    public static Face appearance(BlockState state, Direction normal) {
+        if (state == null || normal == null) return null;
+        return Holder.CATALOG.lookup(state, normal);
+    }
+
+    public static BlockState state(Face entry) {
+        if (entry == null) return Blocks.AIR.defaultBlockState();
+        BlockState state = Compat.getBlockById(entry.id).defaultBlockState();
+        for (var field : entry.properties.entrySet()) {
+            Property<?> property = state.getBlock().getStateDefinition().getProperty(field.getKey());
+            if (property == null) return Blocks.AIR.defaultBlockState();
+            state = set(state, property, field.getValue());
+            if (state.isAir()) return state;
+        }
+        return state;
+    }
+
+    private static <T extends Comparable<T>> BlockState set(BlockState state, Property<T> property, String value) {
+        return property.getValue(value).map(v -> state.setValue(property, v)).orElse(Blocks.AIR.defaultBlockState());
+    }
+
+    private static <T extends Comparable<T>> String value(BlockState state, Property<T> property) {
+        return property.getName(state.getValue(property));
+    }
+
+    private static boolean matches(BlockState state, Face entry) {
+        for (var field : entry.properties.entrySet()) {
+            Property<?> prop = state.getBlock().getStateDefinition().getProperty(field.getKey());
+            if (prop == null || !value(state, prop).equals(field.getValue())) return false;
+        }
+        return true;
+    }
+
+    public static List<Face> ramp(BlockState state, Direction normal) { return resolve(state, normal).entries; }
+    public static String paletteName(BlockState state, Direction normal) { return resolve(state, normal).name; }
+
+    private static Ramp resolve(BlockState state, Direction normal) {
+        Face anchor = appearance(state, normal);
+        return anchor == null ? new Ramp("", List.of()) : Holder.CATALOG.cache.computeIfAbsent(anchor, Holder.CATALOG::resolve);
+    }
+
+    /** Same visible texture, oriented toward the newly exposed side if this state can present it there. */
+    public static Face orient(Face entry, Direction normal) {
+        if (entry == null || normal == null) return null;
+        if (entry.face == normal) return entry;
+        Face current = appearance(state(entry), normal);
+        if (current != null && current.texture.equals(entry.texture)) return current;
+        return Holder.CATALOG.pool.get(normal).stream()
+                .filter(f -> f.id.equals(entry.id) && f.texture.equals(entry.texture)).findFirst().orElse(null);
+    }
+
+    public static Map<String, List<Face>> library(Direction normal) {
+        Map<String, List<Face>> palettes = new LinkedHashMap<>();
+        for (Ramp ramp : Holder.CATALOG.library.get(normal)) palettes.put(ramp.name, ramp.entries);
+        return java.util.Collections.unmodifiableMap(palettes);
+    }
+
+    public static List<Face> candidates(Direction normal) { return Holder.CATALOG.pool.get(normal); }
+
+    public static List<Face> nearest(Face selected, Direction normal, int count) {
+        if (selected == null || count <= 0) return List.of();
+        return Holder.CATALOG.pool.get(normal).stream()
+                .filter(f -> !(f.id.equals(selected.id) && f.texture.equals(selected.texture)))
+                .sorted(Comparator.comparingDouble(f -> f.distance(selected.l, selected.a, selected.b)))
+                .limit(count).toList();
+    }
+
+    private static final class Catalog {
+        final Map<Block, List<Face>> byBlock = new HashMap<>();
+        final Map<Direction, List<Face>> pool = new EnumMap<>(Direction.class);
+        final Map<Direction, List<Ramp>> library = new EnumMap<>(Direction.class);
+        final Map<Face, Ramp> cache = new ConcurrentHashMap<>();
+
+        Catalog() {
+            for (Direction normal : Direction.values()) {
+                pool.put(normal, new ArrayList<>());
+                library.put(normal, new ArrayList<>());
+            }
+            for (JsonElement row : json("faces").getAsJsonArray()) {
+                JsonObject data = row.getAsJsonObject();
+                Map<String, String> properties = new HashMap<>();
+                if (data.has("properties")) data.getAsJsonObject("properties").entrySet()
+                        .forEach(e -> properties.put(e.getKey(), e.getValue().getAsString()));
+                JsonElement faces = data.get("face");
+                if (faces.isJsonArray()) faces.getAsJsonArray().forEach(f -> add(data, properties, f.getAsString()));
+                else add(data, properties, faces.getAsString());
+            }
+            for (var entries : byBlock.values()) {
+                entries.sort(Comparator.comparingInt((Face f) -> f.properties.size()).reversed());
+            }
+            for (Direction normal : Direction.values()) {
+                // Identical pigment on several equivalent rotations needs only one entry in the picker.
+                Map<List<String>, Face> unique = new LinkedHashMap<>();
+                for (Face face : pool.get(normal)) {
+                    var key = List.of(face.id, face.texture);
+                    if (unique.containsKey(key)) continue;
+                    // A more specific multipart selector can override a less specific face on the same state.
+                    Face visible = lookup(state(face), normal);
+                    if (visible != null && visible.texture.equals(face.texture)) unique.put(key, face);
+                }
+                pool.put(normal, List.copyOf(unique.values()));
+            }
+            loadPalettes("palettes");
+            loadPalettes("study_palettes");
+        }
+
+        private Face lookup(BlockState state, Direction normal) {
+            var entries = byBlock.get(state.getBlock());
+            if (entries == null) return null;
+            for (Face entry : entries) {
+                if (entry.face == normal && matches(state, entry)) return entry;
+            }
+            return null;
+        }
+
+        private void loadPalettes(String resource) {
+            for (JsonElement row : json(resource).getAsJsonArray()) {
+                JsonObject palette = row.getAsJsonObject();
+                for (Direction normal : Direction.values()) {
+                    List<Face> faces = new ArrayList<>();
+                    for (JsonElement swatch : palette.getAsJsonArray("entries")) {
+                        String id = swatch.isJsonObject() ? swatch.getAsJsonObject().get("id").getAsString() : swatch.getAsString();
+                        String texture = swatch.isJsonObject() && swatch.getAsJsonObject().has("texture")
+                                ? swatch.getAsJsonObject().get("texture").getAsString() : null;
+                        var variants = byBlock.get(Compat.getBlockById(id));
+                        if (variants == null) continue;
+                        BlockState def = Compat.getBlockById(id).defaultBlockState();
+                        if (texture == null) {
+                            Face visible = lookup(def, normal);
+                            if (visible != null) faces.add(visible);
+                        } else {
+                            pool.get(normal).stream().filter(f -> f.id.equals(variants.get(0).id) && f.texture.equals(texture))
+                                    .findFirst().ifPresent(faces::add);
+                        }
+                    }
+                    if (faces.size() >= 4) {
+                        faces.sort(TONES);
+                        library.get(normal).add(new Ramp(palette.get("name").getAsString(), List.copyOf(faces)));
+                    }
+                }
+            }
+        }
+
+        private void add(JsonObject row, Map<String, String> props, String normal) {
+            Face face = new Face(row.get("id").getAsString(), row.get("texture").getAsString(),
+                    Direction.valueOf(normal.toUpperCase(java.util.Locale.ROOT)), props,
+                    row.get("l").getAsDouble(), row.get("a").getAsDouble(), row.get("b").getAsDouble());
+            BlockState candidate = state(face);
+            if (candidate.isAir()) return;
+            byBlock.computeIfAbsent(candidate.getBlock(), ignored -> new ArrayList<>()).add(face);
+            pool.get(face.face).add(face);
+        }
+
+        private Ramp resolve(Face anchor) {
+            Ramp best = null;
+            double bestScore = Double.POSITIVE_INFINITY;
+            for (Ramp candidate : library.get(anchor.face)) {
+                var entries = candidate.entries;
+                double score = 0;
+                double nearest = Double.POSITIVE_INFINITY;
+                for (Face f : entries) {
+                    nearest = Math.min(nearest, f.distance(anchor.l, anchor.a, anchor.b));
+                    score += f.distance(f.l, anchor.a, anchor.b);
+                }
+                if (nearest > .0064 || entries.get(0).l > Math.max(.07, anchor.l - .075)
+                        || entries.get(entries.size()-1).l < Math.min(.94, anchor.l + .075)) continue;
+                score = nearest + score / entries.size();
+                if (score < bestScore) { bestScore = score; best = candidate; }
+            }
+            List<Face> result = new ArrayList<>();
+            result.add(anchor);
+            if (best != null) {
+                best.entries.stream().filter(f -> !(f.id.equals(anchor.id) && f.texture.equals(anchor.texture)))
+                        .forEach(result::add);
+            } else {
+                Set<Face> used = new HashSet<>();
+                for (int step : new int[]{-1, 1, -2, 2, -3, 3}) {
+                    double target = Math.max(0, Math.min(1, anchor.l + step * .068));
+                    if (Math.abs(target - anchor.l) < .015) continue;
+                    Face closest = null;
+                    double error = Double.POSITIVE_INFINITY;
+                    for (Face f : pool.get(anchor.face)) {
+                        if ((f.l - anchor.l) * step <= 0 || used.contains(f)
+                                || f.id.equals(anchor.id) && f.texture.equals(anchor.texture)) continue;
+                        double distance = f.distance(target, anchor.a, anchor.b);
+                        if (distance < error) { error = distance; closest = f; }
+                    }
+                    if (closest != null) { result.add(closest); used.add(closest); }
+                }
+            }
+            result.sort(TONES);
+            // Keep both extremes and the targeted face. Remove the least distinct interior neighbors first.
+            while (result.size() > 7) {
+                int redundant = -1;
+                double separation = Double.POSITIVE_INFINITY;
+                for (int i = 1; i < result.size() - 1; i++) {
+                    Face f = result.get(i);
+                    if (f.equals(anchor)) continue;
+                    Face left = result.get(i - 1), right = result.get(i + 1);
+                    double gap = Math.min(f.distance(left.l, left.a, left.b), f.distance(right.l, right.a, right.b));
+                    if (gap < separation) { separation = gap; redundant = i; }
+                }
+                result.remove(redundant);
+            }
+            return new Ramp(best == null ? "Automatic" : best.name, List.copyOf(result));
+        }
+    }
+
+    private static JsonElement json(String name) {
+        String path = "/assets/wands/pigments/" + name + ".json";
+        try (var reader = new InputStreamReader(Objects.requireNonNull(Pigments.class.getResourceAsStream(path), path),
+                StandardCharsets.UTF_8)) {
+            return JsonParser.parseReader(reader);
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException("Cannot load " + path, ex);
+        }
+    }
+}

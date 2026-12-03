@@ -488,10 +488,11 @@ public class Wand {
 
     public void doPaint(ServerPlayer player, PaintSelection selection, Map<BlockPos, BlockState> changes) {
         ItemStack stack = player.getMainHandItem();
-        if (!PaintService.isBrush(stack) || WandsMod.config.disable_destroy_replace || !player.getAbilities().mayBuild) return;
+        if (!PaintService.isBrush(stack) || WandsMod.config.disable_destroy_replace || !player.getAbilities().mayBuild
+                || selection.creative() && !Compat.is_creative(player)) return;
         BlockState previous = p1_state;
         try {
-            doPlacement(player, Compat.player_level(player), selection.source().defaultBlockState(),
+            doPlacement(player, Compat.player_level(player), selection.anchorState(),
                     selection.anchor(), selection.face(), Vec3.atCenterOf(selection.anchor()), stack,
                     (WandItem) stack.getItem(), false, null, null, 1, 0, new PaintOperation(selection, changes));
         } finally {
@@ -806,7 +807,7 @@ public class Wand {
                         if (destroy || use || creative || has_empty_bucket ||
                                 (has_water_bucket && inventory.n_water_buckets_in_inventory > 0) ||
                                 (pa != null && pa.placed < pa.available())) {
-                            if (place_block(tmp_pos, block_buffer.state[a], item, needsMaterials ? pa : null)) {
+                            if (place_block(tmp_pos, block_buffer.state[a], item, needsMaterials ? pa : null, paint)) {
                                 placed++;
                             }
                         }
@@ -1485,7 +1486,7 @@ public class Wand {
         return replace && !target_air && existing.isAir();
     }
 
-    boolean place_block(BlockPos block_pos, BlockState state, Item material, BlockAccounting pa) {
+    private boolean place_block(BlockPos block_pos, BlockState state, Item material, BlockAccounting pa, PaintOperation paint) {
         boolean placed = false;
         if (state == null) {
             //log("state is null");
@@ -1498,7 +1499,7 @@ public class Wand {
         if (mode == Mode.PASTE && skipsEmptyPasteTarget(level.getBlockState(block_pos))) return false;
         Block blk = state.getBlock();
         boolean addingSnow = false;
-        if (mode != Mode.EXTRUDE && !destroy && !use && blk instanceof SnowLayerBlock) {
+        if (paint == null && mode != Mode.EXTRUDE && !destroy && !use && blk instanceof SnowLayerBlock) {
             BlockState below = level.getBlockState(block_pos.below());
             if (below.getBlock() instanceof SnowLayerBlock && below.getValue(SnowLayerBlock.LAYERS) < 8) {
                 block_pos = block_pos.below();
@@ -1516,7 +1517,7 @@ public class Wand {
         int cost = 0;
         int externalCost = 0;
         if (!destroy && !use) {
-            if (!has_bucket) {
+            if (!has_bucket && paint == null) {
                 state = resolvePlacementState(block_pos, state);
                 if (state == null) return false;
             }
@@ -1693,6 +1694,8 @@ public class Wand {
 
         if (state == null) return false;
         if (creative) {
+            if (paint != null && (!paint.selection().stillEligible(level, block_pos)
+                    || !PaintSelection.supportedTarget(level, block_pos, state))) return false;
             BlockSnapshot before = BlockSnapshot.capture(level, block_pos);
             if (destroy) {
                 if (before.state().isAir()) return false;

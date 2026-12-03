@@ -27,12 +27,16 @@ public final class ChalkTargeting {
     private ChalkTargeting() {}
 
     public static BlockHitResult clip(Level level, Player player, double range) {
+        return clip(level, player, range, ClipContext.Block.COLLIDER);
+    }
+
+    public static BlockHitResult clip(Level level, Player player, double range, ClipContext.Block shape) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle();
         double available = loadedRange(level, eye, look, range);
         if (available <= 0) return null;
         BlockHitResult hit = level.clip(new ClipContext(eye, eye.add(look.scale(available)),
-                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
+                shape, ClipContext.Fluid.NONE, player));
         return hit.getType() == HitResult.Type.BLOCK ? hit : null;
     }
 

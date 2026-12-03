@@ -3,6 +3,14 @@ package net.nicguzzo.wands.wand;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.level.block.FurnaceBlock;
+import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
+import net.minecraft.world.phys.AABB;
+import net.nicguzzo.wands.paint.PigmentPalette;
+import net.nicguzzo.wands.paint.Pigments;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -22,6 +30,7 @@ import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.paint.ArchitecturalEffects;
+import net.nicguzzo.wands.paint.PaintMaterials;
 import net.nicguzzo.wands.paint.PaintSelection;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.PaintStyle;
@@ -246,6 +255,149 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
                 for (int y = 0; y < 3; y++) level.setBlockAndUpdate(first.east(x).above(y), Blocks.AIR.defaultBlockState());
                 level.setBlockAndUpdate(first.east(x).north().above(3), Blocks.AIR.defaultBlockState());
             }
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void automaticCreativePaintCommitsItsFaceAwarePreview(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = painter(test);
+        var first = test.absolutePos(new BlockPos(2, 103, 3));
+        var wall = Blocks.CYAN_WOOL.defaultBlockState();
+        var brush = player.getMainHandItem();
+        try {
+            for (int x = 0; x < 8; x++) for (int y = 0; y < 6; y++)
+                level.setBlockAndUpdate(first.east(x).above(y), wall);
+            aim(player, first);
+            var selection = PaintService.target(player, null);
+            var changes = PaintService.plan(player, selection);
+            var ramp = Pigments.ramp(wall, Direction.NORTH);
+            test.assertTrue(selection.cells().size() == 48 && changes.size() > 0 && changes.size() < 48,
+                    "A fresh Creative brush should preview mottling without selecting or carrying materials");
+            test.assertTrue(changes.equals(PaintService.plan(player, selection))
+                            && changes.values().stream().allMatch(state -> ramp.stream().anyMatch(face -> Pigments.state(face) == state)),
+                    "Every planned state must belong to the clicked face's ramp and repeat on resample");
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            for (BlockPos cell : selection.cells()) test.assertTrue(level.getBlockState(cell) == changes.getOrDefault(cell, wall),
+                    "Committed state diverged from preview at " + cell);
+            press(player, WandsMod.WandKeys.UNDO);
+            test.assertTrue(selection.cells().stream().allMatch(cell -> level.getBlockState(cell) == wall),
+                    "Creative undo should restore the original 48-block facade");
+            player.setItemInHand(InteractionHand.OFF_HAND, item("palette"));
+            test.assertTrue(!PaintService.automatic(player, brush) && PaintService.plan(player, selection).isEmpty(),
+                    "Selecting an empty physical palette explicitly must suppress automatic fallback");
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            player.setGameMode(GameType.SURVIVAL);
+            test.assertTrue(!PaintService.automatic(player, brush) && PaintService.plan(player, PaintService.target(player, null)).isEmpty(),
+                    "Survival should still require a selected material or palette");
+            player.setGameMode(GameType.CREATIVE);
+            var generated = PigmentPalette.automatic(wall, Direction.NORTH);
+            test.assertTrue(PaintMaterials.savePigments(player, generated, PigmentPalette.open(generated))
+                            && changes.equals(PaintService.plan(player, selection)),
+                    "Saving an unedited ramp must preserve the exact wall preview");
+            test.succeed();
+        } finally {
+            for (int x = 0; x < 8; x++) for (int y = 0; y < 6; y++)
+                level.setBlockAndUpdate(first.east(x).above(y), Blocks.AIR.defaultBlockState());
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void savedFurnaceSidePlacesCorrectStateAndProtectsInventory(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = painter(test);
+        var first = test.absolutePos(new BlockPos(1, 117, 4));
+        var other = first.east();
+        var palette = PigmentPalette.automatic(Blocks.FURNACE.defaultBlockState(), Direction.WEST);
+        var draft = PigmentPalette.open(palette);
+        var side = draft.source();
+        while (draft.swatches().size() > 1) {
+            draft.edit(PigmentPalette.SELECT + (draft.swatches().get(0).equals(side) ? 1 : 0));
+            draft.edit(PigmentPalette.REMOVE);
+        }
+        draft.store(palette, level);
+        var swatch = Pigments.orient(side, Direction.NORTH);
+        var desired = Pigments.state(swatch);
+        var sample = new ItemStack(Items.DIAMOND, 7);
+        sample.set(DataComponents.CUSTOM_NAME, Component.literal("Paint custody"));
+        try {
+            level.setBlockAndUpdate(first, Blocks.LOOM.defaultBlockState());
+            level.setBlockAndUpdate(other, Blocks.LOOM.defaultBlockState());
+            player.setItemInHand(InteractionHand.OFF_HAND, palette);
+            aim(player, first);
+            for (int i = 0; i < 14; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var selection = PlayerWand.get(player).paintLock;
+            test.assertTrue(selection != null && PaintService.plan(player, selection).equals(java.util.Map.of(first, desired, other, desired))
+                            && desired.getValue(FurnaceBlock.FACING) != Direction.NORTH,
+                    "A saved furnace side should preview its exact rotated state on both loom faces");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(level.getBlockState(first) == desired && level.getBlockState(other) == desired,
+                    "Both replacement states must still expose the selected furnace side after commit");
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.CYAN_WOOL));
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var locked = PlayerWand.get(player).paintLock;
+            test.assertTrue(locked != null && PaintService.plan(player, locked).size() == 2,
+                    "Both pristine, item-backed functional blocks should be eligible for Creative paint");
+            var storage = (FurnaceBlockEntity)level.getBlockEntity(first);
+            storage.setItem(0, sample.copy());
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(level.getBlockEntity(first) == storage && ItemStack.matches(sample, storage.getItem(0))
+                            && level.getBlockState(other).is(Blocks.CYAN_WOOL)
+                            && level.getEntitiesOfClass(ItemEntity.class, new AABB(first).inflate(2), entity -> entity.getItem().is(Items.DIAMOND)).isEmpty(),
+                    "A newly populated furnace must retain all seven named diamonds, leave no drops and allow the other cell");
+            test.assertTrue(PaintService.target(player, null) == null, "A populated furnace cannot start a new selection");
+            storage.clearContent();
+            player.setGameMode(GameType.SURVIVAL);
+            test.assertTrue(PaintService.target(player, null) == null, "An empty furnace remains protected in Survival");
+            test.succeed();
+        } finally {
+            var entity = level.getBlockEntity(first);
+            if (entity instanceof FurnaceBlockEntity furnace) furnace.clearContent();
+            level.setBlockAndUpdate(first, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(other, Blocks.AIR.defaultBlockState());
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void creativeBrushChecksSupportsAndBothHalvesOfAMultipartTarget(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = painter(test);
+        var first = test.absolutePos(new BlockPos(1, 130, 3));
+        var other = first.east();
+        try {
+            level.setBlockAndUpdate(first.below(), Blocks.IRON_BLOCK.defaultBlockState());
+            level.setBlockAndUpdate(first, Blocks.STONE_BRICKS.defaultBlockState());
+            level.setBlockAndUpdate(other, Blocks.STONE_BRICKS.defaultBlockState());
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.TORCH));
+            aim(player, first);
+            for (int i = 0; i < 14; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var lock = PlayerWand.get(player).paintLock;
+            test.assertTrue(lock != null && lock.cells().size() == 2
+                            && PaintService.plan(player, lock).equals(java.util.Map.of(first, Blocks.TORCH.defaultBlockState())),
+                    "Only the supported non-cubic torch should be in the preview");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(level.getBlockState(first).is(Blocks.TORCH) && level.getBlockState(other).is(Blocks.STONE_BRICKS),
+                    "A supported torch should be placed and the unsupported cell should retain its brick");
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_DOOR));
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            lock = PlayerWand.get(player).paintLock;
+            test.assertTrue(lock != null && lock.anchor().equals(first) && lock.source() == Blocks.TORCH
+                            && PaintService.plan(player, lock).isEmpty(),
+                    "A collisionless torch can be targeted, while a door would write outside the locked cell");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(level.getBlockState(first).is(Blocks.TORCH) && level.getBlockState(first.above()).isAir(),
+                    "An invalid replacement must leave both positions intact");
+            test.succeed();
+        } finally {
+            level.setBlockAndUpdate(first, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(other, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(first.below(), Blocks.AIR.defaultBlockState());
             PlayerWand.remove_player(player);
         }
     }
