@@ -1,0 +1,226 @@
+package net.nicguzzo.wands.client;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.nicguzzo.wands.WandsMod.WandKeys;
+import net.nicguzzo.wands.compat.Compat;
+import net.nicguzzo.wands.items.PaintbrushItem;
+import net.nicguzzo.wands.networking.ClientNetworking;
+import net.nicguzzo.wands.paint.PaintMaterials;
+import net.nicguzzo.wands.paint.PaintSelection;
+import net.nicguzzo.wands.paint.PaintService;
+import net.nicguzzo.wands.paint.PaintStyle;
+import net.nicguzzo.wands.paint.ArchitecturalEffects;
+
+import java.util.Map;
+
+public final class PaintClient {
+    private static PaintSelection hover, corner, lock;
+    private static Map<BlockPos, BlockState> changes = Map.of();
+    private static Component shortage;
+    private static PaintMaterials.Selection material;
+    private static ArchitecturalEffects.Analysis geometry;
+    private static boolean palette;
+    private static PaintStyle style = PaintStyle.RANDOM;
+    private static Object level;
+    private static int slot = -1;
+    private static BlockPos lastHit;
+    private static Direction lastFace;
+    private static boolean used, pending, suppressHover;
+    private static long refresh;
+    private static final int TEXT = 0xFFF5E7CA;
+
+    private PaintClient() {}
+
+    public static boolean equipped(Minecraft mc) {
+        return mc.player != null && mc.level != null && mc.player.isAlive() && !mc.player.isSpectator()
+                && mc.player.getMainHandItem().getItem() instanceof PaintbrushItem;
+    }
+
+    private static int slot(Minecraft mc) {
+        //?if >=1.21.5 {
+        return mc.player.getInventory().getSelectedSlot();
+        //?}else{
+        /*return mc.player.getInventory().selected;
+        *///?}
+    }
+
+    public static PaintSelection selection() { return lock == null ? hover : lock; }
+    public static boolean locked() { return lock != null; }
+    public static Map<BlockPos, BlockState> changes() { return changes; }
+
+    public static void tick(Minecraft mc) {
+        if (!mc.options.keyUse.isDown()) used = false;
+        if (!equipped(mc) || level != mc.level || slot != slot(mc)) {
+            if (level != null && mc.getConnection() != null && (corner != null || lock != null || pending)) send(WandKeys.PAINT_CANCEL);
+            reset();
+            if (!equipped(mc)) return;
+            level = mc.level;
+            slot = slot(mc);
+        }
+        update(mc, false);
+    }
+
+    private static void reset() {
+        level = null;
+        material = null;
+        geometry = null;
+        slot = -1;
+        lastHit = null;
+        hover = corner = lock = null;
+        changes = Map.of();
+        shortage = null;
+        refresh = 0;
+        pending = suppressHover = used = false;
+    }
+
+    private static void update(Minecraft mc, boolean force) {
+        BlockHitResult hit = mc.hitResult instanceof BlockHitResult h && h.getType() == HitResult.Type.BLOCK ? h : null;
+        BlockPos point = hit == null ? null : hit.getBlockPos();
+        Direction face = hit == null ? null : hit.getDirection();
+        boolean moved = !java.util.Objects.equals(point, lastHit) || face != lastFace;
+        if (moved) suppressHover = false;
+        if (!force && (lock != null || !moved) && mc.level.getGameTime() < refresh) return;
+        lastHit = point;
+        lastFace = face;
+        refresh = mc.level.getGameTime() + 4;
+        hover = lock != null || suppressHover ? null : PaintService.target(mc.player, corner);
+        ItemStack brush = mc.player.getMainHandItem();
+        material = PaintMaterials.resolve(mc.player, brush);
+        palette = !PaintMaterials.palette(mc.player, brush).isEmpty();
+        PaintSelection selected = selection();
+        style = PaintStyle.current(mc.player, brush);
+        if (selected == null || !style.architectural()) geometry = null;
+        else if (geometry == null || !geometry.matches(mc.level, selected, style, style.reach(brush))) {
+            geometry = ArchitecturalEffects.analyze(mc.level, selected, style, style.reach(brush));
+        }
+        changes = selected == null ? Map.of() : PaintService.plan(mc.player, selected, geometry);
+        shortage = changes.isEmpty() ? null : PaintService.shortage(mc.player, changes);
+    }
+
+    public static void receive(CompoundTag data) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!equipped(mc) || level != mc.level || slot != slot(mc)) return;
+        corner = PaintService.readCorner(data);
+        lock = PaintService.readSelection(data);
+        pending = false;
+        update(mc, true);
+    }
+
+    public static boolean use(Minecraft mc) {
+        if (!equipped(mc)) return false;
+        if (level != mc.level || slot != slot(mc)) tick(mc);
+        if (mc.player.isShiftKeyDown() && mc.hitResult instanceof BlockHitResult hit
+                && net.nicguzzo.wands.compat.RefinedStorage.bind(new net.minecraft.world.item.context.UseOnContext(
+                        mc.player, net.minecraft.world.InteractionHand.MAIN_HAND, hit))) return false;
+        if (pending || (used && mc.options.keyUse.isDown())) return true;
+        used = mc.options.keyUse.isDown();
+        suppressHover = false;
+        update(mc, true);
+        if (selection() != null) {
+            pending = true;
+            ChalkClient.sendAim(mc.player, locked() ? WandKeys.PAINT_CONFIRM : WandKeys.PAINT_SELECT, false, false);
+        }
+        return true;
+    }
+
+    private static void send(WandKeys action) { ClientNetworking.SendKbPacket(action.ordinal(), false, false); }
+
+    public static boolean scroll(Minecraft mc, double amount) {
+        if (!equipped(mc) || amount == 0) return false;
+        if (Compat.hasAltDown()) {
+            send(amount > 0 ? WandKeys.PAINT_DISTRIBUTION : WandKeys.PAINT_DISTRIBUTION_PREVIOUS);
+            return true;
+        }
+        if (!locked()) return false;
+        ItemStack brush = mc.player.getMainHandItem();
+        boolean strength = Compat.hasShiftDown() && PaintStyle.current(mc.player, brush).architectural();
+        WandKeys adjustment = strength
+                ? (amount > 0 ? WandKeys.PAINT_STRENGTH_UP : WandKeys.PAINT_STRENGTH_DOWN)
+                : (amount > 0 ? WandKeys.PAINT_INTENSITY_UP : WandKeys.PAINT_INTENSITY_DOWN);
+        PaintService.adjust(mc.player, brush, adjustment);
+        update(mc, true);
+        send(adjustment);
+        return true;
+    }
+
+    public static boolean key(Minecraft mc, WandKeys key) {
+        if (!equipped(mc)) return false;
+        switch (key) {
+            case MODE, CLEAR -> {
+                corner = lock = hover = null;
+                changes = Map.of();
+                shortage = null;
+                suppressHover = key == WandKeys.CLEAR;
+                if (key == WandKeys.CLEAR) send(WandKeys.PAINT_CANCEL);
+                else send(Compat.hasShiftDown() ? WandKeys.PAINT_MATCH : WandKeys.PAINT_MODE);
+            }
+            case MENU, CYCLE_PALETTE, PALETTE_MENU, PALETTE_MODE, UNDO -> send(key);
+            default -> {}
+        }
+        return true;
+    }
+
+    public static boolean hud(GuiGraphicsExtractor gui) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!equipped(mc)) return false;
+        ItemStack brush = mc.player.getMainHandItem();
+        if (material == null) update(mc, true);
+        boolean rectangle = PaintService.rectangle(brush);
+        int y = mc.getWindow().getGuiScaledHeight() - 71;
+        String hint = locked() ? (style.architectural() ? "apply_effect" : "apply") : corner != null ? "opposite" : rectangle ? "corner" : "select";
+        draw(gui, mc, Compat.translatable("paint.wands." + hint), y, TEXT);
+        if (shortage != null) { y -= 11; draw(gui, mc, shortage, y, 0xFFFFB597); }
+        if (material.isEmpty()) {
+            y -= 11;
+            draw(gui, mc, Compat.translatable("paint.wands.choose"), y, TEXT);
+        } else {
+            y -= 11;
+            Component settings;
+            if (style.architectural()) {
+                String key = style.name().toLowerCase(java.util.Locale.ROOT);
+                settings = Compat.translatable("paint.wands." + key, style.reach(brush), style.strength(brush));
+            } else settings = palette ? Compat.translatable("paint.wands.material", material.name(),
+                    material.distribution().label(), PaintService.intensity(brush))
+                    : Compat.translatable("paint.wands.intensity", PaintService.intensity(brush));
+            draw(gui, mc, settings, y, TEXT);
+        }
+        Component mode = Compat.translatable(rectangle ? "paint.wands.rectangle" : "paint.wands.surface");
+        Component title = Compat.translatable("paint.wands.heading", mode);
+        PaintSelection selected = selection();
+        if (selected != null) {
+            if (rectangle) {
+                BlockPos a = selected.anchor(), b = selected.end();
+                Direction.Axis normal = selected.face().getAxis();
+                int width = 1 + Math.abs(normal == Direction.Axis.X ? a.getZ() - b.getZ() : a.getX() - b.getX());
+                int height = 1 + Math.abs(normal == Direction.Axis.Y ? a.getZ() - b.getZ() : a.getY() - b.getY());
+                title = Compat.translatable("paint.wands.dimensions", mode, width, height);
+            }
+            if (style.ordinal() >= PaintStyle.GRADIENT.ordinal() && selected.face().getAxis() == Direction.Axis.Y) {
+                y -= 11;
+                draw(gui, mc, Compat.translatable(style.architectural() ? "paint.wands.effect_wall" : "paint.wands.gradient_wall"), y, 0xFFFFB597);
+            } else if (selected.capped()) {
+                y -= 11;
+                draw(gui, mc, Compat.translatable("paint.wands.limit"), y, 0xFFFFB597);
+            }
+        }
+        if (PaintService.matchPalette(brush)) {
+            y -= 11;
+            draw(gui, mc, Compat.translatable("paint.wands.match"), y, TEXT);
+        }
+        draw(gui, mc, title, y - 11, 0xFFFFFFFF);
+        return true;
+    }
+
+    private static void draw(GuiGraphicsExtractor gui, Minecraft mc, Component line, int y, int color) {
+        gui.text(mc.font, line, (mc.getWindow().getGuiScaledWidth() - mc.font.width(line)) / 2, y, color, true);
+    }
+}

@@ -1,11 +1,14 @@
 package net.nicguzzo.wands.wand;
 
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.compat.LinkedMaterialStorage;
 import net.nicguzzo.wands.compat.MaterialSource;
@@ -227,11 +230,30 @@ public class InventoryManager {
     }
     // Counting and consuming walk the same slots, starting with the offhand.
     void accountMaterials(Wand wand, boolean consume) {
-        visitStorage(wand, wand.player.getOffhandItem(), consume,
-                replacement -> wand.player.setItemInHand(InteractionHand.OFF_HAND, replacement));
+        accountMaterials(wand.player, wand.block_accounting, consume);
+    }
+
+    public static Component localShortage(Player player, Collection<BlockState> changes) {
+        Map<Item, BlockAccounting> counts = new LinkedHashMap<>();
+        for (BlockState state : changes) {
+            counts.computeIfAbsent(state.getBlock().asItem(), ignored -> new BlockAccounting()).needed++;
+        }
+        new InventoryManager(player.getInventory()).accountMaterials(player, counts, false);
+        for (var entry : counts.entrySet()) {
+            BlockAccounting count = entry.getValue();
+            if (count.needed > count.in_player) return Compat.translatable("extrude.wands.material_shortage",
+                    count.needed - count.in_player, Compat.translatable(entry.getKey().getDescriptionId()));
+        }
+        return null;
+    }
+
+    private void accountMaterials(Player player, Map<Item, BlockAccounting> counts, boolean consume) {
+        Level level = Compat.player_level(player);
+        visitStorage(level, counts, player.getOffhandItem(), consume,
+                replacement -> player.setItemInHand(InteractionHand.OFF_HAND, replacement));
         for (int i = 0; i < 36; i++) {
             int slot = i;
-            visitStorage(wand, player_inv.getItem(slot), consume,
+            visitStorage(level, counts, player_inv.getItem(slot), consume,
                     replacement -> player_inv.setItem(slot, replacement));
         }
     }
@@ -306,13 +328,13 @@ public class InventoryManager {
         }
     }
 
-    private void visitStorage(Wand wand, ItemStack stack, boolean consume,
+    private void visitStorage(Level level, Map<Item, BlockAccounting> counts, ItemStack stack, boolean consume,
                               java.util.function.Consumer<ItemStack> replace) {
         if (WandUtils.is_shulker(stack)) {
             List<ItemStack> slots = Compat.get_shulker_contents(stack);
             boolean changed = false;
             for (int i = 0; i < slots.size(); i++) {
-                ItemStack result = accountStack(wand, slots.get(i), consume);
+                ItemStack result = accountStack(level, counts, slots.get(i), consume);
                 if (result != null) {
                     slots.set(i, result);
                     changed = true;
@@ -320,17 +342,17 @@ public class InventoryManager {
             }
             if (changed) Compat.set_shulker_contents(stack, slots);
         } else {
-            ItemStack result = accountStack(wand, stack, consume);
+            ItemStack result = accountStack(level, counts, stack, consume);
             if (result != null && result != stack) replace.accept(result);
         }
     }
 
-    private ItemStack accountStack(Wand wand, ItemStack stack, boolean consume) {
+    private ItemStack accountStack(Level level, Map<Item, BlockAccounting> counts, ItemStack stack, boolean consume) {
         if (stack.isEmpty()) return null;
         boolean bag = WandUtils.is_magicbag(stack);
         if (!bag && !Compat.has_no_custom_data(stack)) return null;
-        Item item = bag ? MagicBagItem.getItem(stack, wand.level).getItem() : stack.getItem();
-        BlockAccounting count = wand.block_accounting.get(item);
+        Item item = bag ? MagicBagItem.getItem(stack, level).getItem() : stack.getItem();
+        BlockAccounting count = counts.get(item);
         if (count == null) return null;
         if (!consume) {
             count.in_player += bag ? MagicBagItem.getTotal(stack) : stack.getCount();

@@ -154,12 +154,13 @@ public class WandsModClient {
     }
 
     static public void render_hud(GuiGraphicsExtractor gui){
-        if (ExtrudeClient.hud(gui)) return;
+        if (PaintClient.hud(gui) || ExtrudeClient.hud(gui)) return;
         WandsModClient.render_wand_info(gui);
         if (!ChalkClient.hud(gui)) ModeInstructionOverlay.render(gui);
     }
 
     public static void client_tick(Minecraft client) {
+        PaintClient.tick(client);
         ChalkClient.tick(client);
         ExtrudeClient.tick(client);
         if (client.player == null || client.level == null) {
@@ -246,6 +247,7 @@ public class WandsModClient {
                 boolean wasPressed = prevKeyState.contains(keyCode);
 
                 if (pressed && !wasPressed) {
+                    if (PaintClient.key(client, key)) continue;
                     // Skip keys consumed by ModeSelector, BlueprintCarousel, or client-only Handbook
                     if (key == WandsMod.WandKeys.HANDBOOK || ModeSelectorScreen.consumesKey(key) || BlueprintCarouselScreen.consumesKey(key)) continue;
 
@@ -310,6 +312,7 @@ public class WandsModClient {
                 KeyMapping km = me.getKey();
                 WandsMod.WandKeys key = me.getValue();
                 if (km.consumeClick()) {
+                    if (PaintClient.key(client, key)) continue;
                     // Skip keys consumed by ModeSelector, BlueprintCarousel, or client-only Handbook
                     if (key == WandsMod.WandKeys.HANDBOOK || ModeSelectorScreen.consumesKey(key) || BlueprintCarouselScreen.consumesKey(key)) continue;
                     if (!any) any = true;
@@ -347,7 +350,7 @@ public class WandsModClient {
             boolean newShift = Compat.hasShiftDown();
             if (alt != newAlt || shift != newShift) {
                 // Handle alt freeze/release via pin system
-                if (alt != newAlt && holdingWand && ClientRender.wand != null) {
+                if (alt != newAlt && holdingWand && !PaintClient.equipped(client) && ClientRender.wand != null) {
                     if (newAlt) {
                         // Alt pressed â€” freeze at crosshair if no toggle pin active
                         WandProps.Mode mode = WandProps.getMode(mainHand);

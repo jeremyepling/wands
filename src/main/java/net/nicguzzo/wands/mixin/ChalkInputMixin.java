@@ -10,6 +10,7 @@ import org.spongepowered.asm.mixin.Final;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.nicguzzo.wands.client.ChalkClient;
 import net.nicguzzo.wands.client.ExtrudeClient;
+import net.nicguzzo.wands.client.PaintClient;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -34,7 +35,7 @@ public abstract class ChalkInputMixin {
     @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
     private void wandsUseChalk(CallbackInfo ci) {
         Minecraft client = (Minecraft) (Object) this;
-        if (ExtrudeClient.use(client) || ChalkClient.use(client)) ci.cancel();
+        if (PaintClient.use(client) || ExtrudeClient.use(client) || ChalkClient.use(client)) ci.cancel();
     }
 
     //?if >=26.1 {

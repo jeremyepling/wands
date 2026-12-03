@@ -1,6 +1,6 @@
 package net.nicguzzo.wands.wand;
 
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.world.item.Item;
@@ -11,11 +11,12 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.items.PaletteItem;
-import net.nicguzzo.wands.items.WandItem;
 import net.nicguzzo.wands.compat.Compat;
+import net.nicguzzo.wands.paint.PaintMaterials;
+import net.nicguzzo.wands.paint.PaintMaterials.Distribution;
 
+import java.util.Comparator;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Vector;
@@ -33,6 +34,7 @@ public class Palette {
     public volatile long seed = System.currentTimeMillis();
     public Vector<PaletteSlot> palette_slots = new Vector<>();
     public Vector<Vector<PaletteSlot>> palette_grid= new Vector<>();
+    private int[] spatialWeights = new int[0];
     public static class PaletteSlot {
         public ItemStack stack;
         public BlockState state;
@@ -56,6 +58,7 @@ public class Palette {
         //WandsMod.log("update_palette",true);
         //if(mode!= Mode.DIRECTION)
         slot=0;
+        spatialWeights = new int[0];
         if(item!=null && item.getItem() instanceof PaletteItem) {
             PaletteMode palette_mode = PaletteItem.getMode(item);
             palette_slots.clear();
@@ -71,7 +74,7 @@ public class Palette {
             int s = palette_inv.size();
 
             for (int i = 0; i < s; i++) {
-                CompoundTag stackTag = (CompoundTag) palette_inv.get(i);
+                if (!(palette_inv.get(i) instanceof CompoundTag stackTag)) continue;
                 ItemStack stack =ItemStack.EMPTY;
                 if(level !=null) {
                     Optional<CompoundTag> block_tg=Compat.getCompound(stackTag, "Block");
@@ -80,10 +83,11 @@ public class Palette {
                     }
                 }
                 int inv_slot=Compat.getInt(stackTag, "Slot").orElse(0);
+                if (inv_slot < 0 || inv_slot >= 54) continue;
                 if (!stack.isEmpty()) {
                     Block blk = Block.byItem(stack.getItem());
                     if (blk != Blocks.AIR) {
-                        Palette.PaletteSlot psl = new Palette.PaletteSlot(i, blk.defaultBlockState(), stack);
+                        Palette.PaletteSlot psl = new Palette.PaletteSlot(inv_slot, blk.defaultBlockState(), stack);
 
                         if(block_accounting.get(stack.getItem())==null) {
                             block_accounting.put(stack.getItem(), new BlockAccounting());
@@ -103,6 +107,15 @@ public class Palette {
                     }
                 }
             }
+            if (spatialMode(palette_mode) != null) {
+                palette_slots.sort(Comparator.comparingInt(entry -> entry.slot));
+                spatialWeights = new int[palette_slots.size()];
+                int total = 0;
+                for (int i = 0; i < spatialWeights.length; i++) {
+                    total += Math.max(1, Math.min(palette_slots.get(i).stack.getCount(), 64));
+                    spatialWeights[i] = total;
+                }
+            }
             //for (int i = 0; i < palette_grid.size(); i++) {
             //    StringBuilder row= new StringBuilder();
             //    for (int j = 0; j < palette_grid.get(i).size(); j++) {
@@ -118,7 +131,15 @@ public class Palette {
         return get_state(wand, min, max, null, y);
     }
 
-    public BlockState get_state(Wand wand,int min,int max,net.minecraft.core.BlockPos bp,int y){
+    private static Distribution spatialMode(PaletteMode mode) {
+        return switch (mode) {
+            case ORGANIC_PATCHES -> Distribution.ORGANIC_PATCHES;
+            case VERTICAL_GRADIENT -> Distribution.VERTICAL_GRADIENT;
+            default -> null;
+        };
+    }
+
+    public BlockState get_state(Wand wand,int min,int max,BlockPos bp,int y){
         BlockState st=wand.block_state;
         if(!wand.preview){
             //WandsMod.log("get_state bp",true);
@@ -136,16 +157,26 @@ public class Palette {
                 }
             }break;
             case RANDOM: {
+                // Existing wands sample occupied slots and reroll with the wand operation seed.
                 if (!palette_slots.isEmpty()) {
-                    int bound = palette_slots.size();
-                    slot = random.nextInt(bound);
+                    slot = random.nextInt(palette_slots.size());
+                    st = palette_slots.get(slot).state;
+                    if (st.getBlock() instanceof SnowLayerBlock) {
+                        st = st.setValue(SnowLayerBlock.LAYERS, random.nextInt(7) + 1);
+                    }
+                }
+            } break;
+            case ORGANIC_PATCHES, VERTICAL_GRADIENT: {
+                if (palette_mode == PaletteMode.VERTICAL_GRADIENT && min >= max && !wand.destroy && !wand.use) {
+                    return null;
+                }
+                BlockPos cell = bp == null ? new BlockPos(wand.pos.getX(), y, wand.pos.getZ()) : bp;
+                int index = PaintMaterials.materialIndex(spatialMode(palette_mode), spatialWeights, cell, min, max);
+                if (index >= 0) {
+                    slot = index;
                     Palette.PaletteSlot ps = palette_slots.get(slot);
                     st = ps.state;
-                    Block blk = st.getBlock();
-                    if (blk instanceof SnowLayerBlock) {
-                        int sn = random.nextInt(7);
-                        st = st.setValue(SnowLayerBlock.LAYERS, sn + 1);
-                    }
+
                 }
             }break;
             case GRADIENT: {
