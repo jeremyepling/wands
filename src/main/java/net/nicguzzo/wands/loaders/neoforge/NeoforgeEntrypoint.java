@@ -92,6 +92,7 @@ public class NeoforgeEntrypoint {
             MagicBagItem::create_tier_3);
 
     public static final Supplier<net.nicguzzo.wands.items.ChalkItem> CHALK_ITEM = ITEMS.register(WandsMod.chalk_str, net.nicguzzo.wands.items.ChalkItem::create);
+    public static final Supplier<net.nicguzzo.wands.items.PaintbrushItem> PAINTBRUSH_ITEM = ITEMS.register(WandsMod.paintbrush_str, net.nicguzzo.wands.items.PaintbrushItem::create);
 
     public static final Supplier<PaletteItem> PALETTE_ITEM = ITEMS.register(WandsMod.palette_str,
             PaletteItem::create
@@ -118,6 +119,7 @@ public class NeoforgeEntrypoint {
         output.accept(MAGIC_BAG_TIER3_ITEM.get());
         output.accept(PALETTE_ITEM.get());
         output.accept(CHALK_ITEM.get());
+        output.accept(PAINTBRUSH_ITEM.get());
         output.accept(BLUEPRINT_ITEM.get());
     })
     .build()

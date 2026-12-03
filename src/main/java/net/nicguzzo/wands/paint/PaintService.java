@@ -1,0 +1,259 @@
+package net.nicguzzo.wands.paint;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.nicguzzo.wands.WandsMod;
+import net.nicguzzo.wands.WandsMod.WandKeys;
+import net.nicguzzo.wands.chalk.ChalkTargeting;
+import net.nicguzzo.wands.compat.Compat;
+import net.nicguzzo.wands.compat.LinkedMaterialStorage;
+import net.nicguzzo.wands.config.WandsConfig;
+import net.nicguzzo.wands.items.PaintbrushItem;
+import net.nicguzzo.wands.networking.Networking;
+import net.nicguzzo.wands.wand.InventoryManager;
+import net.nicguzzo.wands.wand.PlayerWand;
+import net.nicguzzo.wands.wand.Wand;
+
+import java.util.LinkedHashMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
+public final class PaintService {
+    public static final String SYNC_KEY = "PaintSelection";
+    private static final String CORNER = "PaintCorner";
+    private static final String RECTANGLE = "paint_rectangle";
+    private static final String MATCH_PALETTE = "PaintMatch";
+    private static final String INTENSITY = "paint_intensity";
+
+    private PaintService() {}
+
+    public static boolean isBrush(ItemStack stack) {
+        return stack.getItem() instanceof PaintbrushItem;
+    }
+
+    public static boolean rectangle(ItemStack stack) {
+        return isBrush(stack) && Compat.getBoolean(Compat.getTags(stack), RECTANGLE).orElse(false);
+    }
+
+    public static boolean matchPalette(ItemStack stack) {
+        return isBrush(stack) && Compat.getBoolean(Compat.getTags(stack), MATCH_PALETTE).orElse(false);
+    }
+
+    public static int intensity(ItemStack stack) {
+        if (!isBrush(stack)) return 30;
+        int value = Compat.getInt(Compat.getTags(stack), INTENSITY).orElse(30);
+        return Math.max(0, Math.min(100, value)) / 5 * 5;
+    }
+
+    public static int distribution(ItemStack stack) {
+        return PaintMaterials.distribution(stack).ordinal();
+    }
+
+    public static PaintSelection target(Player player, PaintSelection corner) {
+        ItemStack brush = player.getMainHandItem();
+        if (!(brush.getItem() instanceof PaintbrushItem item)) return null;
+        Level level = Compat.player_level(player);
+        BlockHitResult hit = ChalkTargeting.clip(level, player, ChalkTargeting.wandRange(player));
+        if (hit == null) return null;
+        int limit = Math.min(item.limit, WandsConfig.max_limit);
+        if (limit <= 0) return null;
+        if (corner != null && rectangle(brush)) {
+            return PaintSelection.rectangle(level, corner, hit.getBlockPos(), hit.getDirection(), limit);
+        }
+        Set<Block> sources = new HashSet<>();
+        if (matchPalette(brush)) {
+            for (ItemStack entry : PaintMaterials.resolve(player, brush).entries()) {
+                if (entry.getItem() instanceof BlockItem itemBlock) sources.add(itemBlock.getBlock());
+            }
+        }
+        PaintSelection start = PaintSelection.corner(level, hit.getBlockPos(), hit.getDirection(), sources);
+        return start == null || rectangle(brush) ? start : PaintSelection.surface(level, start, limit);
+    }
+
+    /** Recompute desired states from the frozen geometry and current material settings on both sides. */
+    public static Map<BlockPos, BlockState> plan(Player player, PaintSelection selection) {
+        return plan(player, selection, null);
+    }
+
+    /** A client can reuse geometry after validating its observed states with Analysis.matches. */
+    public static Map<BlockPos, BlockState> plan(Player player, PaintSelection selection, ArchitecturalEffects.Analysis analysis) {
+        ItemStack brush = player.getMainHandItem();
+        if (selection == null || !isBrush(brush) || WandsMod.config.disable_destroy_replace) return Map.of();
+        PaintStyle style = PaintStyle.current(player, brush);
+        Level level = Compat.player_level(player);
+        if (style.architectural()) {
+            if (selection.face().getAxis() == Direction.Axis.Y || style.strength(brush) == 0) return Map.of();
+            if (analysis == null) analysis = ArchitecturalEffects.analyze(level, selection, style, style.reach(brush));
+            Map<Block, TonalPalette> palettes = new HashMap<>();
+            Map<BlockPos, BlockState> changes = new LinkedHashMap<>();
+            double strength = style.strength(brush) / 100.0;
+            for (BlockPos pos : selection.cells()) {
+                double influence = analysis.influence(pos);
+                if (influence <= 0 || !selection.stillEligible(level, pos)) continue;
+                TonalPalette palette = palettes.computeIfAbsent(selection.original(pos), base -> TonalPalette.from(player, brush, base));
+                addChange(level, changes, pos, palette.sample(pos, style, influence, strength));
+            }
+            return changes;
+        }
+        PaintMaterials.Selection materials = PaintMaterials.resolve(player, brush);
+        int intensity = intensity(brush);
+        if (intensity == 0 || materials.isEmpty()) return Map.of();
+        int minY = Math.min(selection.anchor().getY(), selection.end().getY());
+        int maxY = Math.max(selection.anchor().getY(), selection.end().getY());
+        for (BlockPos pos : selection.cells()) {
+            minY = Math.min(minY, pos.getY());
+            maxY = Math.max(maxY, pos.getY());
+        }
+        if (materials.distribution() == PaintMaterials.Distribution.VERTICAL_GRADIENT) {
+            if (selection.face().getAxis() == net.minecraft.core.Direction.Axis.Y) return Map.of();
+            // A one-row vertical wall uses the bottom swatch.
+            if (minY == maxY) maxY++;
+        }
+        Map<BlockPos, BlockState> changes = new LinkedHashMap<>();
+        for (BlockPos pos : selection.cells()) {
+            if (!PaintMaterials.affects(pos, intensity)
+                    || !selection.stillEligible(level, pos)) continue;
+            addChange(level, changes, pos, materials.materialAt(pos, minY, maxY));
+        }
+        return changes;
+    }
+
+    private static void addChange(Level level, Map<BlockPos, BlockState> changes, BlockPos pos, ItemStack material) {
+        if (!(material.getItem() instanceof BlockItem blockItem)) return;
+        BlockState current = level.getBlockState(pos);
+        BlockState desired = blockItem.getBlock().withPropertiesOf(current);
+        if (current != desired && current.getLightEmission() == desired.getLightEmission()
+                && PaintSelection.buildingBlock(level, pos, desired) && desired.canSurvive(level, pos)) {
+            changes.put(pos, desired);
+        }
+    }
+
+    public static Component shortage(Player player, Map<BlockPos, BlockState> changes) {
+        if (changes.isEmpty() || Compat.is_creative(player)
+                || LinkedMaterialStorage.maySupplyAdditionalMaterials(player, player.getMainHandItem())) return null;
+        return InventoryManager.localShortage(player, changes.values());
+    }
+
+    public static void handle(ServerPlayer player, WandKeys key) {
+        Wand wand = PlayerWand.get(player);
+        if (wand == null) return;
+        cancelIfChanged(player);
+        ItemStack brush = player.getMainHandItem();
+        if (!isBrush(brush) || !player.isAlive() || player.isSpectator()) return;
+        switch (key) {
+            case PAINT_SELECT -> {
+                if (wand.paintLock != null) return;
+                PaintMaterials.rememberOffhand(player, brush);
+                PaintSelection selection = target(player, wand.paintCorner);
+                if (selection != null && !selection.cells().isEmpty()) {
+                    wand.paintBrush = brush;
+                    wand.paintLevel = Compat.player_level(player);
+                    if (rectangle(brush) && wand.paintCorner == null) {
+                        wand.paintCorner = selection;
+                    } else {
+                        wand.paintCorner = null;
+                        wand.paintLock = selection;
+                    }
+                }
+            }
+            case PAINT_CONFIRM -> {
+                PaintSelection lock = wand.paintLock;
+                if (lock != null && player.getAbilities().mayBuild && !WandsMod.config.disable_destroy_replace) {
+                    PaintMaterials.rememberOffhand(player, brush);
+                    Map<BlockPos, BlockState> changes = plan(player, lock);
+                    if (PaintStyle.current(player, brush).architectural() && !changes.equals(wand.paintExpected)) {
+                        wand.paintExpected = changes;
+                        sync(player, wand);
+                        Compat.displayClientMessage(player, Compat.translatable("paint.wands.preview_changed"), true);
+                        return;
+                    }
+                    wand.doPaint(player, lock, changes);
+                }
+                clear(wand);
+            }
+            case PAINT_CANCEL -> clear(wand);
+            case PAINT_MODE, PAINT_MATCH -> {
+                clear(wand);
+                CompoundTag tag = Compat.getTags(brush);
+                if (key == WandKeys.PAINT_MODE) tag.putBoolean(RECTANGLE, !rectangle(brush));
+                else tag.putBoolean(MATCH_PALETTE, !matchPalette(brush));
+                Compat.saveCustomData(brush, tag);
+            }
+            case PAINT_INTENSITY_UP, PAINT_INTENSITY_DOWN, PAINT_STRENGTH_UP, PAINT_STRENGTH_DOWN -> {
+                adjust(player, brush, key);
+            }
+            case PAINT_DISTRIBUTION, PAINT_DISTRIBUTION_PREVIOUS -> {
+                int step = key == WandKeys.PAINT_DISTRIBUTION ? 1 : -1;
+                PaintSelection selected = wand.paintLock != null ? wand.paintLock :
+                        wand.paintCorner != null ? wand.paintCorner : target(player, null);
+                PaintStyle.cycle(player, brush, step, selected == null || selected.face().getAxis() != Direction.Axis.Y);
+            }
+            default -> { return; }
+        }
+        rememberPreview(player, wand);
+        player.inventoryMenu.broadcastChanges();
+        sync(player, wand);
+    }
+
+    /** Predict the same adjustment in the client HUD before the inventory acknowledgement arrives. */
+    public static void adjust(Player player, ItemStack brush, WandKeys key) {
+        PaintStyle style = PaintStyle.current(player, brush);
+        int step = key == WandKeys.PAINT_INTENSITY_UP || key == WandKeys.PAINT_STRENGTH_UP ? 1 : -1;
+        boolean strength = key == WandKeys.PAINT_STRENGTH_UP || key == WandKeys.PAINT_STRENGTH_DOWN;
+        if (style.architectural()) style.adjust(brush, step, strength);
+        else if (!strength) {
+            CompoundTag tag = Compat.getTags(brush);
+            tag.putInt(INTENSITY, Math.max(0, Math.min(100, intensity(brush) + 5 * step)));
+            Compat.saveCustomData(brush, tag);
+        }
+    }
+
+    public static void rememberPreview(ServerPlayer player, Wand wand) {
+        wand.paintExpected = wand.paintLock != null && PaintStyle.current(player, player.getMainHandItem()).architectural()
+                ? plan(player, wand.paintLock) : null;
+    }
+
+    public static void cancelIfChanged(ServerPlayer player) {
+        Wand wand = PlayerWand.get(player);
+        if (wand != null && wand.paintBrush != null && (player.getMainHandItem() != wand.paintBrush
+                || !player.isAlive() || player.isSpectator() || Compat.player_level(player) != wand.paintLevel)) {
+            clear(wand);
+            sync(player, wand);
+        }
+    }
+
+    private static void clear(Wand wand) {
+        wand.paintLock = null;
+        wand.paintCorner = null;
+        wand.paintExpected = null;
+        wand.paintLevel = null;
+        wand.paintBrush = null;
+    }
+
+    private static void sync(ServerPlayer player, Wand wand) {
+        CompoundTag packet = new CompoundTag();
+        packet.put(SYNC_KEY, wand.paintLock == null ? new CompoundTag() : wand.paintLock.encode());
+        if (wand.paintCorner != null) packet.put(CORNER, wand.paintCorner.encode());
+        Networking.SendPlayerData(player, packet);
+    }
+
+    public static PaintSelection readSelection(CompoundTag packet) {
+        return packet.get(SYNC_KEY) instanceof CompoundTag data ? PaintSelection.decode(data) : null;
+    }
+
+    public static PaintSelection readCorner(CompoundTag packet) {
+        return packet.get(CORNER) instanceof CompoundTag data ? PaintSelection.decode(data) : null;
+    }
+}

@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "equipment",
+  "ingredients": [
+    "minecraft:stick",
+    "minecraft:white_wool",
+    "minecraft:copper_ingot"
+  ],
+  "result": {
+    "id": "wands:paintbrush",
+    "count": 1
+  }
+}

@@ -192,7 +192,7 @@ public final class ChalkClient {
         if (client.player == null || client.level == null || !aiming(client)
                 || client.player.isSpectator() || client.player.isShiftKeyDown() || Compat.hasControlDown()) return null;
         ItemStack stack = client.player.getMainHandItem();
-        if (!(stack.getItem() instanceof WandItem) || WandProps.getAction(stack) != WandProps.Action.PLACE
+        if (PaintClient.equipped(client) || !(stack.getItem() instanceof WandItem) || WandProps.getAction(stack) != WandProps.Action.PLACE
                 || WandProps.getMode(stack) == WandProps.Mode.EXTRUDE
                 || ClientRender.wand.pin.isActive() || ClientRender.wand.getP1() != null) return null;
         return ChalkTargeting.buildTarget(client.level, client.player, layout(client.level),

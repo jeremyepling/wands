@@ -65,6 +65,8 @@ import net.nicguzzo.wands.extrude.ExtrudeGeometry;
 import net.nicguzzo.wands.extrude.ExtrudePreview;
 import net.nicguzzo.wands.extrude.ExtrudeSelection;
 import net.nicguzzo.wands.extrude.ExtrudeService;
+import net.nicguzzo.wands.paint.PaintSelection;
+import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.compat.PoweredMining;
 import net.nicguzzo.wands.compat.RcId;
 import net.nicguzzo.wands.compat.claims.ClaimDispatch;
@@ -394,6 +396,11 @@ public class Wand {
     public int chalkHeight = 1;
     public ExtrudeService.Lock extrusion;
     public ExtrudePreview extrudePreview = ExtrudePreview.EMPTY;
+    public PaintSelection paintLock;
+    public PaintSelection paintCorner;
+    public ItemStack paintBrush;
+    public Level paintLevel;
+    public Map<BlockPos, BlockState> paintExpected;
 
     public Wand() {
         modes = new WandMode[WandProps.modes.length];
@@ -442,7 +449,7 @@ public class Wand {
     public void do_or_preview(Player player, Level level, BlockState block_state, BlockPos pos, Direction side,
                               Vec3 hit, ItemStack wand_stack, WandItem wand_item,
                               boolean prnt) {
-        doPlacement(player, level, block_state, pos, side, hit, wand_stack, wand_item, prnt, null, null, 1, 0);
+        doPlacement(player, level, block_state, pos, side, hit, wand_stack, wand_item, prnt, null, null, 1, 0, null);
     }
 
     public void doGuide(Player player, Level level, BlockState state, BlockPos pos, Direction side,
@@ -452,7 +459,7 @@ public class Wand {
         BlockState previous = p1_state;
         p1_state = null;
         try {
-            doPlacement(player, level, state, pos, side, hit, stack, item, false, target, null, height, range);
+            doPlacement(player, level, state, pos, side, hit, stack, item, false, target, null, height, range, null);
         } finally {
             p1_state = previous;
         }
@@ -470,17 +477,34 @@ public class Wand {
         palette.seed = 31 * selection.from().asLong() + selection.to().asLong();
         try {
             doPlacement(player, level, material, anchor, Direction.UP, Vec3.atCenterOf(anchor), stack, item,
-                    false, null, selection, height, 0);
+                    false, null, selection, height, 0, null);
         } finally {
             p1_state = previousState;
             palette.seed = seed;
         }
     }
 
+    private record PaintOperation(PaintSelection selection, Map<BlockPos, BlockState> changes) {}
+
+    public void doPaint(ServerPlayer player, PaintSelection selection, Map<BlockPos, BlockState> changes) {
+        ItemStack stack = player.getMainHandItem();
+        if (!PaintService.isBrush(stack) || WandsMod.config.disable_destroy_replace || !player.getAbilities().mayBuild) return;
+        BlockState previous = p1_state;
+        try {
+            doPlacement(player, Compat.player_level(player), selection.source().defaultBlockState(),
+                    selection.anchor(), selection.face(), Vec3.atCenterOf(selection.anchor()), stack,
+                    (WandItem) stack.getItem(), false, null, null, 1, 0, new PaintOperation(selection, changes));
+        } finally {
+            p1_state = previous;
+        }
+    }
+
     private void doPlacement(Player player, Level level, BlockState block_state, BlockPos pos, Direction side,
                              Vec3 hit, ItemStack wand_stack, WandItem wand_item, boolean prnt,
-                             ChalkTargeting.BuildTarget guide, ExtrudeSelection extrusion, int guideHeight, double guideRange) {
+                             ChalkTargeting.BuildTarget guide, ExtrudeSelection extrusion, int guideHeight, double guideRange,
+                             PaintOperation paint) {
         if (!WandUtils.is_wand(wand_stack) || wand_item == null) return;
+        if (PaintService.isBrush(wand_stack) != (paint != null)) return;
         this.limit = wand_item.limit;
         if (limit > WandsConfig.max_limit) {
             this.limit = WandsConfig.max_limit;
@@ -492,9 +516,9 @@ public class Wand {
         this.removes_water = wand_item.removes_water;
         this.removes_lava = wand_item.removes_lava;
         this.can_blast = wand_item.can_blast;
-        this.replace = WandProps.getAction(wand_stack) == WandProps.Action.REPLACE;
-        this.destroy = WandProps.getAction(wand_stack) == WandProps.Action.DESTROY;
-        this.use = WandProps.getAction(wand_stack) == WandProps.Action.USE;
+        this.replace = paint != null || WandProps.getAction(wand_stack) == WandProps.Action.REPLACE;
+        this.destroy = paint == null && WandProps.getAction(wand_stack) == WandProps.Action.DESTROY;
+        this.use = paint == null && WandProps.getAction(wand_stack) == WandProps.Action.USE;
         this.replace_mode = (!replace && !destroy && !use) ? WandProps.getVal(wand_stack, WandProps.Value.REPLACE_MODE) : 1;
         this.target_air = WandProps.getFlag(wand_stack, WandProps.Flag.TARGET_AIR);
         if ((destroy || replace) && WandsMod.config.disable_destroy_replace) {
@@ -516,9 +540,9 @@ public class Wand {
             return;
         }
         creative = Compat.is_creative(player);
-        WandProps.Mode newMode = WandProps.getMode(wand_stack);
+        WandProps.Mode newMode = paint == null ? WandProps.getMode(wand_stack) : Mode.DIRECTION;
         if (newMode == Mode.EXTRUDE && extrusion == null) return;
-        if (!check_advancements() && extrusion != null) {
+        if (!check_advancements() && (extrusion != null || paint != null)) {
             Compat.displayClientMessage(player, Compat.translatable("extrude.wands.advancement"), true);
             return;
         }
@@ -535,7 +559,7 @@ public class Wand {
         plane = WandProps.getPlane(wand_stack);
         rotation = WandProps.getRotation(wand_stack);
         block_rotation = WandProps.getBlockRotation(wand_stack);
-        state_mode = WandProps.getStateMode(wand_stack);
+        state_mode = paint == null ? WandProps.getStateMode(wand_stack) : WandProps.StateMode.CLONE;
         slab_stair_bottom = WandProps.getFlag(wand_stack, WandProps.Flag.STAIRSLAB);
         match_state = WandProps.getFlag(wand_stack, WandProps.Flag.MATCHSTATE);
         inventory = new InventoryManager(Compat.get_inventory(player));
@@ -572,7 +596,7 @@ public class Wand {
 
 
         offhand_block = null;
-        offhand = player.getOffhandItem();
+        offhand = paint == null ? player.getOffhandItem() : ItemStack.EMPTY;
         has_offhand = false;
         has_hoe = false;
         has_shovel = false;
@@ -674,7 +698,7 @@ public class Wand {
             Block remembered = WandProps.extrudeMaterial(wand_stack);
             if (remembered != Blocks.AIR) this.block_state = remembered.defaultBlockState();
         }
-        if (replace && (mode != Mode.PASTE) && !palette.has_palette && (Blocks.AIR == offhand_block || offhand_block == null)) {
+        if (paint == null && replace && (mode != Mode.PASTE) && !palette.has_palette && (Blocks.AIR == offhand_block || offhand_block == null)) {
             valid = false;
             if (!preview) {
                 Compat.displayClientMessage(player,Compat.translatable("wands.message.need_offhand_block").withStyle(ChatFormatting.RED), false);
@@ -686,7 +710,12 @@ public class Wand {
         // Modes may return early with no targets. Only the client reuses a preview.
         if (!preview || guide != null || extrusion != null) block_buffer.reset();
         int m = mode.ordinal();
-        if (extrusion != null) {
+        if (paint != null) {
+            paint.changes().forEach((cell, state) ->
+                    block_buffer.add(cell.getX(), cell.getY(), cell.getZ(), state, get_item(state)));
+            limit_reached = paint.selection().capped();
+            validate_buffer();
+        } else if (extrusion != null) {
             prepareExtrusion(extrusion, guideHeight);
         } else if (guide != null) {
             prepareGuide(guide, guideHeight, guideRange);
@@ -700,7 +729,7 @@ public class Wand {
         override_buffer_for_bucket();
 
         // Notify player when keep-start is active but mode and action have nothing to do
-        if (guide == null && extrusion == null && !preview && block_buffer.get_length() == 0
+        if (guide == null && extrusion == null && paint == null && !preview && block_buffer.get_length() == 0
                 && !unloadedChunkDenied
                 && !WandProps.getFlag(wand_stack, WandProps.Flag.CLEAR_P1)
                 && mode != Mode.COPY && mode != Mode.BLAST) {
@@ -746,6 +775,13 @@ public class Wand {
                 if (mode != Mode.COPY) {
                     for (int a = 0; a < block_buffer.get_length() && a < effectiveLimit; a++) {
                         tmp_pos.set(block_buffer.buffer_x[a], block_buffer.buffer_y[a], block_buffer.buffer_z[a]);
+                        if (paint != null) {
+                            if (!paint.selection().stillEligible(level, tmp_pos)) continue;
+                            if (!level.mayInteract(player, tmp_pos)) {
+                                claimDenied = true;
+                                continue;
+                            }
+                        }
                         if (!destroy && !has_bucket && !use) {
                             if (bb.intersects(tmp_pos.getX(), tmp_pos.getY(), tmp_pos.getZ(), tmp_pos.getX() + 1, tmp_pos.getY() + 1, tmp_pos.getZ() + 1)) {
                                 continue;
@@ -782,7 +818,7 @@ public class Wand {
                         Compat.displayClientMessage(player,Compat.translatable("wands.message.offhand_restricts_destroy").withStyle(ChatFormatting.RED), true);
                     }
                 }
-                if (guide == null && extrusion == null) modes[m].action(this);
+                if (guide == null && extrusion == null && paint == null) modes[m].action(this);
                 if (extrusion != null && placed > 0 && !palette.has_palette) {
                     BlockState selected = offhand_state != null ? offhand_state : this.block_state;
                     WandProps.rememberExtrudeMaterial(wand_stack, selected.getBlock());
@@ -1874,25 +1910,16 @@ public class Wand {
         has_axe = false;
         has_shear = false;
 
-        if (this.player_data == null) {
-            return;
-        }
-        //?if  >= 1.21.2 {
-        Optional<int[]> a = this.player_data.getIntArray("Tools");
-        if (a.isEmpty()) {
-            return;
-        }
-        int[] tools_slots = a.get();
-
-        //?}else{
-        /*int[] tools_slots = this.player_data.getIntArray("Tools");
-        *///?}
         for (int t = 0; t < tools.length; t++) {
             tools[t].empty = true;
             tools[t].tool = null;
+            tools[t].tooltype = null;
         }
-        for (int t = 0; t < tools_slots.length; t++) {
-            int slot = tools_slots[t];
+        int[] tools_slots = player_data == null ? new int[0] : Compat.getIntArray(player_data, "Tools").orElse(new int[0]);
+        boolean carried = tools_slots.length == 0 && wand_stack != null && PaintService.isBrush(wand_stack);
+        for (int t = 0; t < (carried ? tools.length : tools_slots.length); t++) {
+            int slot = carried ? t : tools_slots[t];
+            if (slot < 0 || slot >= tools.length) continue;
             tools[slot].empty = true;
             ItemStack tool_item = player.getInventory().getItem(slot);
             tools[slot].tool = tool_item;
@@ -1944,6 +1971,8 @@ public class Wand {
             var slot = tools[i];
             if (slot == null || slot.empty) continue;
             if (mining && !use) {
+                if (wand_stack != null && PaintService.isBrush(wand_stack) && state.requiresCorrectToolForDrops()
+                        && !slot.tool.isCorrectToolForDrops(state)) continue;
                 var check = PoweredMining.prepare(slot.tool, level, blockPos, state, player);
                 switch (check.status()) {
                     case READY -> { return new SelectedTool(slot.tool, i, check.charge()); }

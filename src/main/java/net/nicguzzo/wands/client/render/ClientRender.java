@@ -216,7 +216,7 @@ public class ClientRender {
             ChalkRender.render(client, matrixStack, client.gameRenderer.getMainCamera());
             //?}
         }
-        if (!ExtrudeClient.equipped(client) && (wand.destroy||wand.replace) && WandsMod.config.disable_destroy_replace){
+        if (!net.nicguzzo.wands.client.PaintClient.equipped(client) && !ExtrudeClient.equipped(client) && (wand.destroy||wand.replace) && WandsMod.config.disable_destroy_replace){
             return;
         }
         if (client.options.getCameraType() != CameraType.FIRST_PERSON) {
@@ -257,6 +257,11 @@ public class ClientRender {
 
             mirroraxis=WandProps.getVal(player.getMainHandItem(), WandProps.Value.MIRRORAXIS);
 
+            if (net.nicguzzo.wands.client.PaintClient.equipped(client)) {
+                PaintRender.render(client, matrixStack);
+                wand.force_render = true;
+                return;
+            }
             if (ExtrudeClient.equipped(client)) {
                 renderExtrusion(player, stack, matrixStack);
                 return;

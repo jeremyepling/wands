@@ -144,7 +144,7 @@ public class ModeSelectorScreen extends Screen {
         }
 
         ItemStack mainHand = client.player.getMainHandItem();
-        boolean holdingWand = mainHand != null && !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem;
+        boolean holdingWand = mainHand != null && !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem && !(mainHand.getItem() instanceof net.nicguzzo.wands.items.PaintbrushItem);
         if (!holdingWand) {
             resetHold();
             return;
@@ -214,7 +214,7 @@ public class ModeSelectorScreen extends Screen {
         }
 
         ItemStack mainHand = client.player.getMainHandItem();
-        boolean holdingWand = mainHand != null && !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem;
+        boolean holdingWand = mainHand != null && !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem && !(mainHand.getItem() instanceof net.nicguzzo.wands.items.PaintbrushItem);
         if (!holdingWand) {
             onClose();
             return;

@@ -36,24 +36,32 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 public class PaletteItem extends Item {
     public enum PaletteMode {
-        RANDOM, ROUND_ROBIN, GRADIENT
-    }
+        RANDOM("item.wands.random", "random"),
+        ROUND_ROBIN("item.wands.round_robin", "round_robin"),
+        GRADIENT("item.wands.gradient", "gradient"),
+        ORGANIC_PATCHES("item.wands.organic_patches", "organic_patches"),
+        VERTICAL_GRADIENT("item.wands.vertical_gradient", "vertical_gradient");
 
-    static public Component mode_val_random = Compat.translatable("item.wands.random");
-    static public Component mode_val_gradient = Compat.translatable("item.wands.gradient");
-    static public Component mode_val_rr = Compat.translatable("item.wands.round_robin");
+        private final String labelKey;
+        private final String helpKey;
+
+        PaletteMode(String labelKey, String helpName) {
+            this.labelKey = labelKey;
+            this.helpKey = "tooltip.wands.palette.mode." + helpName + "_desc";
+        }
+
+        public Component label() { return Compat.translatable(labelKey); }
+        public Component help() { return Compat.translatable(helpKey); }
+    }
 
     /** Get the display name Component for the current palette mode */
     static public Component getModeName(ItemStack stack) {
-        switch (getMode(stack)) {
-            case ROUND_ROBIN: return mode_val_rr;
-            case GRADIENT: return mode_val_gradient;
-            default: return mode_val_random;
-        }
+        return getMode(stack).label();
     }
 
     public PaletteItem(Properties properties) {
@@ -140,7 +148,7 @@ public class PaletteItem extends Item {
         if (stack != null && !stack.isEmpty()) {
             CompoundTag tag = Compat.getTags(stack);
             int mode = Compat.getInt(tag,"mode").orElse(0);
-            if (mode < PaletteMode.values().length)
+            if (mode >= 0 && mode < PaletteMode.values().length)
                 return PaletteMode.values()[mode];
         }
         return PaletteMode.RANDOM;
@@ -191,14 +199,24 @@ public class PaletteItem extends Item {
     }
 
     static public void nextMode(ItemStack stack) {
-        if (stack != null && !stack.isEmpty()) {
-            CompoundTag tag = Compat.getTags(stack);
-            int mode = (Compat.getInt(tag,"mode").orElse(0) + 1) % (PaletteMode.values().length);
-            tag.putInt("mode", mode);
-            //? if >= 1.20.5 {
-            CustomData.set(DataComponents.CUSTOM_DATA, stack, tag);
-            //? }
-        }
+        PaletteMode[] modes = PaletteMode.values();
+        setMode(stack, modes[(getMode(stack).ordinal() + 1) % modes.length]);
+    }
+
+    public static String getId(ItemStack stack) {
+        return stack.getItem() instanceof PaletteItem
+                ? Compat.getString(Compat.getTags(stack), "PaletteId").orElse("") : "";
+    }
+
+    public static String getOrCreateId(ItemStack stack) {
+        if (!(stack.getItem() instanceof PaletteItem)) return "";
+        String id = getId(stack);
+        if (!id.isEmpty()) return id;
+        CompoundTag tag = Compat.getTags(stack);
+        id = UUID.randomUUID().toString();
+        tag.putString("PaletteId", id);
+        Compat.saveCustomData(stack, tag);
+        return id;
     }
 
     // Used by CycleToggle in PaletteScreen (needs direct set for bidirectional cycling and filtering)
@@ -256,20 +274,11 @@ public class PaletteItem extends Item {
         Optional<ListTag> inventory_tag = Compat.getList(tag,"Palette");
         if(inventory_tag.isPresent()) {
             for (int i = 0; i < inventory_tag.get().size(); i++) {
-                CompoundTag slot_tag = (CompoundTag) inventory_tag.get().get(i);
+                if (!(inventory_tag.get().get(i) instanceof CompoundTag slot_tag)) continue;
                 if (slot_tag.contains("Slot") && slot_tag.contains("Block") && Compat.getInt(slot_tag,"Slot").isPresent()) {
                     int slot = Compat.getInt(slot_tag,"Slot").get();
-                    Tag item_tag = slot_tag.get("Block");
-                    if(item_tag==null){
-                        continue;
-                    }
-                    //? if >= 1.21.11 {
-                    CompoundTag ctag=item_tag.asCompound().get();
-                    //? } else {
-                    
-                    /*CompoundTag ctag=(CompoundTag)item_tag;
-                    
-                    *///? }
+                    if (slot < 0 || slot >= inventory.getContainerSize()
+                            || !(slot_tag.get("Block") instanceof CompoundTag ctag)) continue;
                     Optional<ItemStack> is= Compat.ItemStack_read(ctag, level);
 
                     if (is.isPresent()) {

@@ -18,7 +18,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.nicguzzo.wands.items.PaletteItem;
+import net.nicguzzo.wands.items.PaletteItem.PaletteMode;
 import net.nicguzzo.wands.compat.Compat;
+import net.nicguzzo.wands.paint.PaintMaterials;
 //?if fabric{
 import net.nicguzzo.wands.loaders.fabric.FabricEntrypoint;
 //?}
@@ -36,6 +38,7 @@ import net.minecraft.network.codec.StreamCodec;
 
 
 public class PaletteMenu extends AbstractContainerMenu {
+    public static final int ROTATE = 32;
     private final int containerRows=6;
     public ItemStack palette;
     private final SimpleContainer inventory;
@@ -108,6 +111,25 @@ public class PaletteMenu extends AbstractContainerMenu {
     }
 
     @Override
+    public boolean clickMenuButton(Player player, int id) {
+        if (!(palette.getItem() instanceof PaletteItem)) return false;
+        PaletteMode[] modes = PaletteMode.values();
+        if (id >= 0 && id < modes.length) PaletteItem.setMode(palette, modes[id]);
+        else if (id == ROTATE) PaletteItem.toggleRotate(palette);
+        else return false;
+        PaintMaterials.savePaletteEdits(player, palette);
+        if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
+            serverPlayer.inventoryMenu.broadcastChanges();
+        }
+        return true;
+    }
+
+    private void saveGrid(Player player) {
+        PaletteItem.setInventory(palette, this.inventory, player.level());
+        if (!player.level().isClientSide()) PaintMaterials.savePaletteEdits(player, palette);
+    }
+
+    @Override
     public void removed(Player player) {
         Inventory inventory = Compat.get_inventory(player);
         //?if >= 1.21.11 {
@@ -158,7 +180,7 @@ public class PaletteMenu extends AbstractContainerMenu {
                     if (slotIndex < this.inventory.getContainerSize()) {
                         ItemStack itemStack = Compat.get_carried(player, this);
                         slot.set(itemStack);
-                        PaletteItem.setInventory(palette, this.inventory,player.level());
+                        saveGrid(player);
                         return;
 
                     }
@@ -185,7 +207,7 @@ public class PaletteMenu extends AbstractContainerMenu {
                                 }
                             }
                         }
-                        PaletteItem.setInventory(palette, this.inventory,player.level());
+                        saveGrid(player);
                         return;
                     }
                     if (button == 0) {
@@ -235,7 +257,7 @@ public class PaletteMenu extends AbstractContainerMenu {
                     }
                 }
             }
-            PaletteItem.setInventory(palette, this.inventory,player.level());
+            saveGrid(player);
         } catch (Exception var8) {
             CrashReport crashReport = CrashReport.forThrowable(var8, "Container click");
             CrashReportCategory crashReportCategory = crashReport.addCategory("Click info");

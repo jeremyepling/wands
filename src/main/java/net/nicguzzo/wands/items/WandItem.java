@@ -393,6 +393,10 @@ public class WandItem extends Item implements ConstructionGuideTool {
         /*net.nicguzzo.wands.compat.RefinedStorage.addTooltip(stack, addLine);
         *///?}
 
+        if (this instanceof PaintbrushItem) {
+            addLine.accept(Compat.translatable("paint.wands.tooltip").withStyle(ChatFormatting.GRAY));
+            return;
+        }
         WandProps.Mode mode = WandProps.getMode(stack);
         WandProps.Action action = WandProps.getAction(stack);
 

@@ -33,6 +33,7 @@ import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.compat.RcId;
 import net.nicguzzo.wands.items.BlueprintItem;
 import net.nicguzzo.wands.items.WandItem;
+import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.menues.BlueprintMenu;
 import net.nicguzzo.wands.utils.WandUtils;
 import net.nicguzzo.wands.wand.InventoryManager;
@@ -453,7 +454,7 @@ public class Networking {
             return;
         }
         ItemStack wand_stack = player.getMainHandItem();
-        if (!WandUtils.is_wand(wand_stack) || !WandUtils.is_wand(clientStack)) {
+        if (PaintService.isBrush(wand_stack) || !WandUtils.is_wand(wand_stack) || !WandUtils.is_wand(clientStack)) {
             return;
         }
         if (wand_stack.getItem() != clientStack.getItem()) {
@@ -481,7 +482,7 @@ public class Networking {
             return;
         }
 
-        if (WandProps.getMode(stack) == WandProps.Mode.EXTRUDE) return;
+        if (PaintService.isBrush(stack) || WandProps.getMode(stack) == WandProps.Mode.EXTRUDE) return;
         if (!has_p1 || p1 == null || side == null || hit == null) {
             //WandsMod.LOGGER.info("needs at least 1 position");
             return;
@@ -539,6 +540,7 @@ public class Networking {
             return;
         }
         ItemStack stack = player.getMainHandItem();
+        if (PaintService.isBrush(stack)) return;
         if (!WandUtils.is_wand(stack)) {
             WandsMod.LOGGER.error("player doesn't have a wand in main hand");
             return;

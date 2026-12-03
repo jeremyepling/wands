@@ -22,9 +22,9 @@ import net.nicguzzo.wands.items.PaletteItem.PaletteMode;
 import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.networking.ClientNetworking;
-import net.nicguzzo.wands.networking.Networking;
 
 import net.nicguzzo.wands.WandsMod;
+import java.util.Arrays;
 
 public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
 
@@ -59,7 +59,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
             if(this.menu.palette!=null){
                 PaletteItem.toggleRotate(palette_itemStack);
 
-                ClientNetworking.SendPalette(false,true,-1);
+                sendSettings(PaletteMenu.ROTATE);
             }
         });
         btn_rotate.backgroundTextureSelected = SMALL_BUTTON_PRESSED_TEX;
@@ -68,39 +68,29 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
             Compat.translatable("tooltip.wands.palette.rotate"),
             Compat.translatable("tooltip.wands.palette.rotate_desc")
         );
-        btn_rotate.x = (width/2) - 38;
+        btn_rotate.x = (width/2) - 50;
         btn_rotate.y = (height/2) - 106;
 
         // Mode toggle - positioned to the right of rotate button, no label
-        Component[] modeLabels = {
-            PaletteItem.mode_val_random,
-            PaletteItem.mode_val_rr,
-            PaletteItem.mode_val_gradient
-        };
+        PaletteMode[] modes = PaletteMode.values();
+        Component[] modeLabels = Arrays.stream(modes).map(PaletteMode::label).toArray(Component[]::new);
         modeToggle = new CycleToggle<>(
             null,
-            PaletteMode.values(),
+            modes,
             modeLabels,
             () -> PaletteItem.getMode(palette_itemStack),
             mode -> {
                 PaletteItem.setMode(palette_itemStack, mode);
 
-                ClientNetworking.SendPalette(true, false, -1);
+                sendSettings(mode.ordinal());
             }
         );
-        modeToggle.width = 54;
+        modeToggle.width = 87;
         modeToggle.height = 12;
         modeToggle.showBackground = false;
         modeToggle.drawShadow = false;
         modeToggle.valueColor = Compat.DARK_GRAY;  // Dark grey text
-        modeToggle.setTooltipProvider(index -> {
-            return switch (index) {
-                case 0 -> Compat.translatable("tooltip.wands.palette.mode.random_desc");
-                case 1 -> Compat.translatable("tooltip.wands.palette.mode.round_robin_desc");
-                case 2 -> Compat.translatable("tooltip.wands.palette.mode.gradient_desc");
-                default -> null;
-            };
-        });
+        modeToggle.setTooltipProvider(index -> modes[index].help());
         modeToggle.x = btn_rotate.x + btn_rotate.width + CONTROL_SPACING;
         modeToggle.y = btn_rotate.y - 1;
 
@@ -110,11 +100,16 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
             .withOnChange(value -> {
                 PaletteItem.setGradientHeight(palette_itemStack, value);
 
-                ClientNetworking.SendPalette(false, true, value);
+                ClientNetworking.SendPalette(false, false, value);
             });
         gradient_h.showBackground = false;
         gradient_h.drawShadow = false;
         gradient_h.valueColor = Compat.DARK_GRAY;
+    }
+
+    private void sendSettings(int id) {
+        var gameMode = Minecraft.getInstance().gameMode;
+        if (gameMode != null) gameMode.handleInventoryButtonClick(menu.containerId, id);
     }
 
     @Override
@@ -133,6 +128,11 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
             //boolean rot = tag.getBoolean("rotate").orElse(false);
             boolean rot = Compat.getBoolean(tag,"rotate").orElse(false);
             btn_rotate.selected = rot;
+
+            if (Minecraft.getInstance().player.getMainHandItem().getItem() instanceof net.nicguzzo.wands.items.PaintbrushItem) {
+                Component order = Compat.translatable("paint.wands.tones");
+                gui.text(font, order, (width - font.width(order)) / 2, Math.max(1, topPos - 11), 0xFFFFFFFF, true);
+            }
 
             // Render controls
             btn_rotate.render(gui, this.font, mouseX, mouseY);

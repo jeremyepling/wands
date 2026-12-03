@@ -3,6 +3,7 @@
 Building Wands includes supporting items designed for complex survival and creative workflows.
 
 - [Chalk](#chalk)
+- [Paintbrush](#paintbrush)
 - [Palette](#palette) — multi-block patterns & vertical gradients
 - [Blueprints](#blueprints) — save, share, and remap copied builds
 - [Magic Bags & Shulkers](#magic-bags) — portable bulk storage
@@ -114,3 +115,39 @@ title: Magic Bag Tier 2
 id: wands:magic_bag_3
 title: Magic Bag Tier 3
 ```
+
+## Paintbrush {#paintbrush}
+
+```spotlight
+item: wands:paintbrush
+title: Paintbrush
+subtitle: Refinish walls, floors and ceilings.
+```
+
+```recipe
+id: wands:paintbrush
+title: Paintbrush Recipe
+```
+
+Hold a replacement block or a palette in your offhand. Aim at a wall, floor or ceiling. The brush outlines the connected, exposed blocks of the same type and previews their new textures. Right-click to lock, scroll to change intensity in steps of 5%, then right-click to paint. Use {key:clear_wand} to cancel.
+
+Use {key:wand_mode} to switch to Rectangle. Click two opposite corners on the same plane to include matching blocks on both sides of a beam. Air, windows and framing keep their shape.
+
+Press {key:cycle_palette} to choose a carried palette for this brush. Press {key:palette_menu} to edit that palette. To change to a single material, equip the replacement block in your offhand.
+
+Hold Alt and scroll to choose speckles, patches, a gradient or an architectural treatment. In a gradient, earlier palette slots start at the bottom. Larger stacks give a material a larger share. Each wall uses its own height for the gradient. Use speckles or patches on floors and ceilings. The brush remembers its material and intensity. Carry the appropriate mining tool in Survival or select specific tool slots with {key:wand_menu}.
+
+On a wall, Shadow darkens blocks beneath projecting beams or eaves. Runoff leaves trails under projecting edges. Ground Weathering follows nearby exterior terrain. Lock the surface and scroll to change how far the effect reaches. Shift-scroll adjusts its strength. Each style remembers its last adjustment.
+
+Arrange the palette from dark to light, reading across each row. Include the wall's original block where it belongs in that order. If it is absent, the brush treats it as lighter than the listed tones. The bottom-right slot can hold an optional accent for runoff and ground weathering. The brush reads the same order on the server, including when players use different resource packs.
+
+Try these dark-to-light arrangements with the vanilla textures:
+
+* Stone brick: cracked stone bricks, stone bricks. Put mossy stone bricks in the accent slot.
+* Natural stone: tuff, cobblestone, andesite.
+* Deepslate: deepslate tiles, deepslate bricks, polished deepslate.
+* Brick: red terracotta, terracotta, bricks.
+* Sandstone: sandstone, cut sandstone, smooth sandstone.
+* Wood: dark oak, spruce, oak and birch planks.
+
+To refine a textured wall, hold Shift and press {key:wand_mode} to include blocks already present in your palette. The brush still follows the exposed plane. Toggle it again for exact source matching.
