@@ -145,7 +145,7 @@ public final class PaintClient {
         }
         if (!locked()) return false;
         ItemStack brush = mc.player.getMainHandItem();
-        boolean strength = Compat.hasShiftDown() && PaintStyle.current(mc.player, brush).architectural();
+        boolean strength = Compat.hasShiftDown() && PaintStyle.current(mc.player, brush).hasStrength();
         WandKeys adjustment = strength
                 ? (amount > 0 ? WandKeys.PAINT_STRENGTH_UP : WandKeys.PAINT_STRENGTH_DOWN)
                 : (amount > 0 ? WandKeys.PAINT_INTENSITY_UP : WandKeys.PAINT_INTENSITY_DOWN);
@@ -180,17 +180,24 @@ public final class PaintClient {
         if (material == null) update(mc, true);
         boolean rectangle = PaintService.rectangle(brush);
         int y = mc.getWindow().getGuiScaledHeight() - 71;
-        String hint = locked() ? (style.architectural() ? "apply_effect" : "apply") : corner != null ? "opposite" : rectangle ? "corner" : "select";
+        String hint;
+        if (locked()) {
+            if (style == PaintStyle.ORGANIC_BLEND) hint = "apply_blend";
+            else hint = style.architectural() ? "apply_effect" : "apply";
+        } else hint = corner != null ? "opposite" : rectangle ? "corner" : "select";
         draw(gui, mc, Compat.translatable("paint.wands." + hint), y, TEXT);
         if (shortage != null) { y -= 11; draw(gui, mc, shortage, y, 0xFFFFB597); }
         if (material.isEmpty() && automaticName.isEmpty()) {
             y -= 11;
             draw(gui, mc, Compat.translatable(PaintService.automatic(mc.player, brush)
                     ? "paint.wands.pigment.aim" : "paint.wands.choose"), y, TEXT);
-        } else {
+        }
+        if (style == PaintStyle.ORGANIC_BLEND || !material.isEmpty() || !automaticName.isEmpty()) {
             y -= 11;
             Component settings;
-            if (style.architectural()) {
+            if (style == PaintStyle.ORGANIC_BLEND) {
+                settings = Compat.translatable("paint.wands.organic_blend", style.patchSize(brush), style.blendStrength(brush));
+            } else if (style.architectural()) {
                 String key = style.name().toLowerCase(java.util.Locale.ROOT);
                 settings = Compat.translatable("paint.wands." + key, style.reach(brush), style.strength(brush));
             } else if (!automaticName.isEmpty()) {
@@ -211,7 +218,7 @@ public final class PaintClient {
                 int height = 1 + Math.abs(normal == Direction.Axis.Y ? a.getZ() - b.getZ() : a.getY() - b.getY());
                 title = Compat.translatable("paint.wands.dimensions", mode, width, height);
             }
-            if (style.ordinal() >= PaintStyle.GRADIENT.ordinal() && selected.face().getAxis() == Direction.Axis.Y) {
+            if (style.requiresWall() && selected.face().getAxis() == Direction.Axis.Y) {
                 y -= 11;
                 draw(gui, mc, Compat.translatable(style.architectural() ? "paint.wands.effect_wall" : "paint.wands.gradient_wall"), y, 0xFFFFB597);
             } else if (selected.capped()) {

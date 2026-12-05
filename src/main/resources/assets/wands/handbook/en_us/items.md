@@ -139,7 +139,9 @@ Use {key:wand_mode} to switch to Rectangle. Click two opposite corners on the sa
 
 Press {key:cycle_palette} to choose a carried palette for this brush. Press {key:palette_menu} to edit that palette. To change to a single material, equip the replacement block in your offhand.
 
-Hold Alt and scroll to choose speckles, patches, a gradient or an architectural treatment. In a gradient, earlier palette slots start at the bottom. Larger stacks give a material a larger share. Each wall uses its own height for the gradient. Use speckles or patches on floors and ceilings. The brush remembers its material and intensity. Carry the appropriate mining tool in Survival or select specific tool slots with {key:wand_menu}.
+Hold Alt and scroll to choose speckles, patches, Organic Blend, a gradient or an architectural treatment. In a gradient, earlier palette slots start at the bottom. Larger stacks give a material a larger share. Each wall uses its own height for the gradient. The brush remembers its material and intensity. Carry the appropriate mining tool in Survival or select specific tool slots with {key:wand_menu}.
+
+Use Organic Blend for broad patches of related tones on walls, floors or ceilings. After locking the surface, scroll to change patch size from 6 to 18 blocks. Shift-scroll changes blend strength in steps of 5%. Each brush starts at 9 blocks and 35% and remembers both settings.
 
 On a wall, Shadow darkens blocks beneath projecting beams or eaves. Runoff leaves trails under projecting edges. Ground Weathering follows nearby exterior terrain. Lock the surface and scroll to change how far the effect reaches. Shift-scroll adjusts its strength. Each style remembers its last adjustment.
 
