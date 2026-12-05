@@ -113,6 +113,20 @@ public final class PaintService {
         PaintStyle style = PaintStyle.current(player, brush);
         Level level = Compat.player_level(player);
         PaintRamp ramp = ramp(player, brush, selection.anchorState(), selection.face());
+        if (style == PaintStyle.ORGANIC_BLEND) {
+            var tones = ramp != null ? ramp.states() : PaintMaterials.resolve(player, brush).entries().stream()
+                    .map(stack -> Block.byItem(stack.getItem()).defaultBlockState()).toList();
+            if (tones.isEmpty()) return Map.of();
+            int size = style.patchSize(brush), strength = style.blendStrength(brush);
+            Map<BlockPos, BlockState> changes = new LinkedHashMap<>();
+            for (BlockPos pos : selection.cells()) {
+                if (!selection.stillEligible(level, pos)) continue;
+                BlockState tone = tones.get(OrganicBlend.tone(pos, tones.size(), size, strength));
+                if (ramp == null) tone = tone.getBlock().withPropertiesOf(level.getBlockState(pos));
+                addChange(level, selection, changes, pos, tone);
+            }
+            return changes;
+        }
         if (style.architectural()) {
             if (selection.face().getAxis() == Direction.Axis.Y || style.strength(brush) == 0) return Map.of();
             if (analysis == null) analysis = ArchitecturalEffects.analyze(level, selection, style, style.reach(brush));
@@ -248,7 +262,7 @@ public final class PaintService {
         PaintStyle style = PaintStyle.current(player, brush);
         int step = key == WandKeys.PAINT_INTENSITY_UP || key == WandKeys.PAINT_STRENGTH_UP ? 1 : -1;
         boolean strength = key == WandKeys.PAINT_STRENGTH_UP || key == WandKeys.PAINT_STRENGTH_DOWN;
-        if (style.architectural()) style.adjust(brush, step, strength);
+        if (style.hasStrength()) style.adjust(brush, step, strength);
         else if (!strength) {
             CompoundTag tag = Compat.getTags(brush);
             tag.putInt(INTENSITY, Math.max(0, Math.min(100, intensity(brush) + 5 * step)));

@@ -298,10 +298,19 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             test.assertTrue(!PaintService.automatic(player, brush) && PaintService.plan(player, PaintService.target(player, null)).isEmpty(),
                     "Survival should still require a selected material or palette");
             player.setGameMode(GameType.CREATIVE);
+            PaintStyle.cycle(player, brush, -1, true);
+            var blended = PaintService.plan(player, selection);
+            test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.ORGANIC_BLEND && !blended.isEmpty()
+                            && blended.values().stream().allMatch(state -> ramp.stream().anyMatch(face -> Pigments.state(face) == state)),
+                    "Organic Blend must use the current exposed face's automatic tones");
+            PaintStyle.cycle(player, brush, 1, true);
             var generated = PigmentPalette.automatic(wall, Direction.NORTH);
             test.assertTrue(PaintMaterials.savePigments(player, generated, PigmentPalette.open(generated))
                             && changes.equals(PaintService.plan(player, selection)),
                     "Saving an unedited ramp must preserve the exact wall preview");
+            PaintStyle.cycle(player, brush, -1, true);
+            test.assertTrue(blended.equals(PaintService.plan(player, selection)),
+                    "Saving the same tonal entries must preserve the exact Organic Blend");
             test.succeed();
         } finally {
             for (int x = 0; x < 8; x++) for (int y = 0; y < 6; y++)

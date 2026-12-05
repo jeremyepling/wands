@@ -458,6 +458,8 @@
   "paint.wands.shadow": "Shadow - Reach %s - Strength %s%%",
   "paint.wands.runoff": "Runoff - Length %s - Strength %s%%",
   "paint.wands.ground": "Ground weathering - Height %s - Strength %s%%",
+  "paint.wands.organic_blend": "Organic Blend · Patch size %s · Blend strength %s%%",
+  "paint.wands.apply_blend": "Scroll for size · Shift-scroll to blend · Right-click to paint",
   "paint.wands.apply_effect": "Scroll for reach - Shift-scroll for strength - Right-click to paint",
   "paint.wands.preview_changed": "Surface or palette changed. Inspect the preview and confirm again.",
   "paint.wands.intensity": "Intensity · %s%%",
