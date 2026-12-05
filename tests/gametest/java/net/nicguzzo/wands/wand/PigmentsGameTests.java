@@ -100,8 +100,23 @@ public class PigmentsGameTests implements FabricGameTest {
                     test.assertTrue(face.l() >= lightness && face.face() == normal, "Ramp orientation or ordering changed");
                     lightness = face.l();
                 }
+                test.assertTrue(ramp.get(ramp.size() - 1).l() - ramp.get(0).l() <= .21,
+                        "Automatic paint should stay close to the source value");
             }
         }
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void grayVariantsKeepTheirSeparateValueBands(GameTestHelper test) {
+        var library = Pigments.library(Direction.NORTH);
+        var dark = library.get("Dark gray");
+        var light = library.get("Light gray");
+        test.assertTrue(dark != null && light != null && dark.size() == 5 && light.size() == 5,
+                "Both gray palettes should be available to the brush");
+        test.assertTrue(dark.get(4).l() < light.get(0).l() && dark.get(4).l() - dark.get(0).l() < .15
+                        && light.get(4).l() - light.get(0).l() < .10,
+                "The dark and light palettes should each have a compact value range");
         test.succeed();
     }
 

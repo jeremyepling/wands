@@ -1,6 +1,6 @@
 # Pigment face data
 
-Building Wands ships one numeric face catalog per Minecraft release. Fabric, Forge and NeoForge builds on the same release use the same catalog. The shared library contains 16 color families drawn from published community palettes, plus four earlier community studies. The color name appears in the brush. Each family records the builder, published palette title, individual source page, and any block substitutions or omissions in [palettes.json](../../src/main/resources/assets/wands/pigments/palettes.json). The brush orders each combination by the measured lightness of the exposed face.
+Building Wands ships one numeric face catalog per Minecraft release. Fabric, Forge and NeoForge builds on the same release use the same catalog. The 16 community color families include separate light and dark variants for gray, warm red, golden brown, turquoise, dusty pink and purple. Four additional studies use the same approach. Each palette records the builder, published palette title, individual source page, and block adaptations in [palettes.json](../../src/main/resources/assets/wands/pigments/palettes.json). The brush orders each combination by the measured lightness of the exposed face.
 
 The generator reads the blockstates, model parents, texture aliases, element faces, UV regions and animation metadata from each local vanilla client JAR. It applies blockstate rotations to determine outward-facing normals and retains state properties when they affect the result. Equivalent normals share a record. Colors use alpha-weighted linear RGB converted to OKLab. Alpha and local UV crops preserve useful measurements for cutouts, slabs, stairs, plants and other partial models. A representative biome tint and animation frame provide a fixed reference where the live game varies.
 
@@ -22,7 +22,7 @@ Four additional ramps record their references in [study_palettes.json](../../src
 
 BdoubleO100's mountain-build texture breakdown and Calven's analysis of his building informed the visual review. The shipped ramps carry attribution only for documented references. [Build Texture Breakdown](https://www.youtube.com/watch?v=EHRCJM3hiZI) · [Calven's Builders Research](https://www.youtube.com/watch?v=P-OVm6othiM)
 
-An exposed face anchors the brush's ramp. Matching uses Euclidean OKLab distance, and the library search considers the distance to the anchor, chroma, and available darker and lighter tones. A generated fallback searches the entire face catalog at nearby lightness values. The editor ranks its ten alternatives by color distance alone.
+An exposed face anchors the brush's ramp. Matching uses Euclidean OKLab distance and prefers nearby colors within a narrow lightness band. When no published palette fits, the generated fallback also stays near the anchor's lightness. The editor ranks its ten alternatives by color distance alone.
 
 The catalog measures vanilla assets. The game draws the installed textures, so resource packs can change how closely two faces appear to match. Vanilla placement still determines which candidate states can survive at the target. Redstone and other neighbor updates can change a placed block's appearance. An unmeasured face can still use an explicitly chosen material or weighted palette.
 
