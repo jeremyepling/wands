@@ -4,10 +4,7 @@
     "name": "Cast concrete",
     "entries": [
       "coal_block",
-      {
-        "id": "furnace",
-        "texture": "minecraft:block/furnace_side"
-      },
+      "stone",
       "dead_fire_coral_block",
       "cyan_terracotta",
       "clay",
@@ -27,7 +24,7 @@
     "entries": [
       "black_wool",
       "gray_concrete_powder",
-      "lodestone",
+      "polished_deepslate",
       "andesite",
       "light_gray_wool",
       "white_concrete_powder"

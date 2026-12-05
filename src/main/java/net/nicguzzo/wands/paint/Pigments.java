@@ -42,6 +42,11 @@ public final class Pigments {
 
     private Pigments() {}
 
+    public static boolean paintable(Block block) {
+        return block != Blocks.FURNACE && block != Blocks.BLAST_FURNACE && block != Blocks.SMOKER
+                && block != Blocks.LODESTONE && block != Blocks.FLETCHING_TABLE;
+    }
+
     /** Returns null for an unmeasured face. Never substitutes another face of a directional model. */
     public static Face appearance(BlockState state, Direction normal) {
         if (state == null || normal == null) return null;
@@ -168,7 +173,7 @@ public final class Pigments {
                         String texture = swatch.isJsonObject() && swatch.getAsJsonObject().has("texture")
                                 ? swatch.getAsJsonObject().get("texture").getAsString() : null;
                         var variants = byBlock.get(Compat.getBlockById(id));
-                        if (variants == null) continue;
+                        if (variants == null || !paintable(Compat.getBlockById(id))) continue;
                         BlockState def = Compat.getBlockById(id).defaultBlockState();
                         if (texture == null) {
                             Face visible = lookup(def, normal);
@@ -193,7 +198,7 @@ public final class Pigments {
             BlockState candidate = state(face);
             if (candidate.isAir()) return;
             byBlock.computeIfAbsent(candidate.getBlock(), ignored -> new ArrayList<>()).add(face);
-            pool.get(face.face).add(face);
+            if (paintable(candidate.getBlock())) pool.get(face.face).add(face);
         }
 
         private Ramp resolve(Face anchor) {
@@ -213,7 +218,7 @@ public final class Pigments {
                 if (score < bestScore) { bestScore = score; best = candidate; }
             }
             List<Face> result = new ArrayList<>();
-            result.add(anchor);
+            if (paintable(state(anchor).getBlock())) result.add(anchor);
             if (best != null) {
                 best.entries.stream().filter(f -> !(f.id.equals(anchor.id) && f.texture.equals(anchor.texture)))
                         .forEach(result::add);

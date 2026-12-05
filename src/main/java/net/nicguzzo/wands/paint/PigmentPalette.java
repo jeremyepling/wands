@@ -49,7 +49,7 @@ public final class PigmentPalette {
         for (int i = 0; i < Math.min(MAX_TONES, saved.get().size()); i++) {
             if (saved.get().get(i) instanceof CompoundTag entry) {
                 Face face = read(entry);
-                if (face != null) result.add(face);
+                if (face != null && Pigments.paintable(Pigments.state(face).getBlock())) result.add(face);
             }
         }
         return List.copyOf(result);

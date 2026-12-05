@@ -6,6 +6,8 @@ The generator reads the blockstates, model parents, texture aliases, element fac
 
 The catalog includes rare, transparent, decorative, luminous, technical and irregularly shaped blocks. A renderer-only block can use a representative texture when the client JAR exposes its appearance outside normal model elements. Such references are listed separately in the coverage report and may not reproduce a custom face, a player skin, an entity-model pose or a block-entity animation exactly. Plant cards and other geometry may have no nonzero surface projected onto particular outward normals. The coverage report lists every such block and direction, along with blocks that have no stable visible reference.
 
+Furnaces, blast furnaces, smokers, lodestones and fletching tables are excluded from Paintbrush outputs and suggestions. Their measured faces remain available when sampling the color of an existing surface.
+
 ## Sources
 
 - The primary reference is Paulprints' MC Palette Picker. The checked-in projection contains 520 measurements of 410 block records from its Minecraft 26.3 data. Generation uses a reference measurement when the local model resolves the same complete texture layers at full UV. The original data blob is `0783e9301a31e222d26a958767850a9bb93ee751`. The MIT notice accompanies the imported measurements. [Pinned source data](https://github.com/paulprints/MCPalletePicker/blob/5e4c6cde24e11fd3f40b0bf5ffe34976b19c1efc/src/data/blocks.json) · [MIT license](../../src/main/resources/assets/wands/pigments/LICENSE-MCPalettePicker.txt)

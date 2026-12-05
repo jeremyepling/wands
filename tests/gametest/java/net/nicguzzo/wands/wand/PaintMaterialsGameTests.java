@@ -185,16 +185,16 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         player.setItemInHand(InteractionHand.MAIN_HAND, brush);
         var weighted = palette(test, new ItemStack(Items.BRICKS, 7), ItemStack.EMPTY);
         player.setItemInHand(InteractionHand.OFF_HAND, weighted);
-        var furnace = Blocks.FURNACE.defaultBlockState().setValue(
-                net.minecraft.world.level.block.FurnaceBlock.FACING, Direction.EAST);
-        var generated = PigmentPalette.automatic(furnace, Direction.NORTH);
+        var barrel = Blocks.BARREL.defaultBlockState().setValue(
+                net.minecraft.world.level.block.BarrelBlock.FACING, Direction.NORTH);
+        var generated = PigmentPalette.automatic(barrel, Direction.NORTH);
         var menu = new PaletteMenu(8, player.getInventory(), new PaletteMenuData(generated));
         var editor = menu.pigments;
         var original = java.util.List.copyOf(editor.swatches());
         var seed = editor.source();
         int initial = editor.selected();
         test.assertTrue(menu.slots.isEmpty() && original.get(initial).equals(seed) && editor.alternatives().size() == 10,
-                "Automatic palette must select the clicked furnace side and show ten alternatives");
+                "Automatic palette must select the clicked barrel top and show ten alternatives");
         test.assertTrue(!PaintMaterials.savePigments(player, generated, editor)
                         && PaletteItem.getInventory(weighted, test.getLevel()).getItem(3).getCount() == 7,
                 "Survival must keep the weighted palette when no blank palette is available");
