@@ -104,10 +104,17 @@ if __name__ == "__main__":
     parser.add_argument("--jars", nargs="+", type=Path, default=[], help="Production JARs to verify against source")
     args = parser.parse_args()
     summaries = read(ROOT / "tools/pigments/coverage.json")
-    originals = read(SHARED / "palettes.json")
+    families = read(SHARED / "palettes.json")
     studies = read(SHARED / "study_palettes.json")
-    palettes = originals + studies
-    assert len(originals) == 16 and len(studies) == 4 and len({row["id"] for row in palettes}) == len(palettes)
+    palettes = families + studies
+    assert len(families) == 16 and len(studies) == 4 and len({row["id"] for row in palettes}) == len(palettes)
+    for family in families:
+        credit = family["provenance"]
+        assert family["name"] and credit["reference"] and credit["creator"] and credit["url"].startswith("https://"), family
+        if credit["kind"] == "community_adaptation":
+            assert credit["adaptation"], family
+        else:
+            assert credit["kind"] == "community_palette", family
     for summary in summaries:
         version = summary["version"]
         check(version, read(face_path(version)), summary, palettes)
