@@ -1,18 +1,293 @@
 [
-  {"id":"wands:neutral_gray","name":"Neutral gray","entries":["minecraft:black_concrete","minecraft:gray_concrete","minecraft:gray_wool","minecraft:andesite","minecraft:light_gray_terracotta","minecraft:light_gray_concrete","minecraft:smooth_stone","minecraft:iron_block"],"provenance":"Original Building Wands palette"},
-  {"id":"wands:warm_gray","name":"Warm gray","entries":["minecraft:brown_terracotta","minecraft:gray_terracotta","minecraft:mud_bricks","minecraft:packed_mud","minecraft:light_gray_terracotta","minecraft:smooth_stone","minecraft:light_gray_wool"],"provenance":"Original Building Wands palette"},
-  {"id":"wands:cool_gray","name":"Cool gray","entries":["minecraft:polished_blackstone","minecraft:deepslate_tiles","minecraft:cyan_terracotta","minecraft:gray_concrete","minecraft:andesite","minecraft:light_gray_concrete","minecraft:iron_block"],"provenance":"Original Building Wands palette"},
-  {"id":"wands:ivory_cream","name":"Ivory and cream","entries":["minecraft:stripped_birch_wood","minecraft:birch_planks","minecraft:white_terracotta","minecraft:sandstone","minecraft:smooth_sandstone","minecraft:end_stone","minecraft:bone_block","minecraft:smooth_quartz"],"provenance":"Original Building Wands palette"},
-  {"id":"wands:muted_red","name":"Muted red","entries":["minecraft:red_nether_bricks","minecraft:red_terracotta","minecraft:netherrack","minecraft:bricks","minecraft:granite","minecraft:polished_granite","minecraft:pink_terracotta","minecraft:white_terracotta"],"provenance":"Original Building Wands palette"},
-  {"id":"wands:ochre","name":"Ochre","entries":["minecraft:brown_terracotta","minecraft:terracotta","minecraft:yellow_terracotta","minecraft:stripped_bamboo_block","minecraft:bamboo_mosaic","minecraft:hay_block","minecraft:ochre_froglight"],"provenance":"Original Building Wands palette"},
-  {"id":"wands:golden_brown","name":"Golden brown","entries":["minecraft:dark_oak_planks","minecraft:brown_concrete_powder","minecraft:spruce_planks","minecraft:brown_mushroom_block","minecraft:stripped_spruce_wood","minecraft:oak_planks","minecraft:stripped_birch_wood","minecraft:birch_planks"],"provenance":"Original Building Wands palette"},
-  {"id":"wands:muted_green","name":"Muted green","entries":["minecraft:green_terracotta","minecraft:dried_kelp_block","minecraft:green_concrete","minecraft:mossy_cobblestone","minecraft:green_wool","minecraft:moss_block","minecraft:verdant_froglight"],"provenance":"Original Building Wands palette"},
-  {"id":"wands:turquoise","name":"Turquoise","entries":["minecraft:sculk","minecraft:dark_prismarine","minecraft:warped_planks","minecraft:oxidized_copper","minecraft:prismarine","minecraft:cyan_wool","minecraft:cyan_concrete_powder","minecraft:sea_lantern"],"provenance":"Original Building Wands palette"},
-  {"id":"wands:dusty_blue","name":"Dusty blue","entries":["minecraft:blue_terracotta","minecraft:blue_concrete","minecraft:blue_wool","minecraft:light_blue_terracotta","minecraft:light_blue_wool","minecraft:light_blue_concrete_powder","minecraft:packed_ice","minecraft:blue_ice"],"provenance":"Original Building Wands palette"},
-  {"id":"wands:dusty_pink","name":"Dusty pink","entries":["minecraft:magenta_terracotta","minecraft:pink_terracotta","minecraft:pink_concrete","minecraft:pink_wool","minecraft:pink_concrete_powder","minecraft:cherry_planks","minecraft:white_terracotta","minecraft:pearlescent_froglight"],"provenance":"Original Building Wands palette"},
-  {"id":"wands:deep_purple","name":"Deep purple","entries":["minecraft:crying_obsidian","minecraft:purple_terracotta","minecraft:purple_concrete","minecraft:purple_wool","minecraft:amethyst_block","minecraft:magenta_terracotta","minecraft:purpur_block","minecraft:magenta_wool"],"provenance":"Original Building Wands palette"},
-  {"id":"wands:clay_brown","name":"Clay brown","entries":["minecraft:black_terracotta","minecraft:brown_terracotta","minecraft:brown_concrete","minecraft:dirt","minecraft:packed_mud","minecraft:brown_mushroom_block","minecraft:mud_bricks","minecraft:white_terracotta"],"provenance":"Original Building Wands palette"},
-  {"id":"wands:copper_orange","name":"Copper orange","entries":["minecraft:orange_terracotta","minecraft:terracotta","minecraft:acacia_planks","minecraft:stripped_acacia_wood","minecraft:cut_copper","minecraft:red_sandstone","minecraft:orange_concrete_powder","minecraft:honeycomb_block"],"provenance":"Original Building Wands palette"},
-  {"id":"wands:blue_black","name":"Blue black","entries":["minecraft:black_concrete","minecraft:obsidian","minecraft:blackstone","minecraft:sculk","minecraft:calibrated_sculk_sensor","minecraft:dark_prismarine","minecraft:cyan_terracotta","minecraft:gray_concrete"],"provenance":"Original Building Wands palette"},
-  {"id":"wands:cool_white","name":"Cool white","entries":["minecraft:polished_diorite","minecraft:diorite","minecraft:white_concrete","minecraft:smooth_quartz","minecraft:calcite","minecraft:white_wool","minecraft:snow_block","minecraft:sea_lantern"],"provenance":"Original Building Wands palette"}
+  {
+    "id": "wands:neutral_gray",
+    "name": "Neutral gray",
+    "entries": [
+      "minecraft:stone",
+      "minecraft:andesite",
+      "minecraft:gravel",
+      "minecraft:cobblestone",
+      "minecraft:tuff",
+      "minecraft:deepslate"
+    ],
+    "provenance": {
+      "kind": "community_adaptation",
+      "reference": "Stone to Deepslate",
+      "creator": "Jordyn_Stone",
+      "url": "https://palettinator.com/palette/881",
+      "adaptation": "Uses ordinary stone and cobblestone for the visually identical infested variants."
+    }
+  },
+  {
+    "id": "wands:warm_gray",
+    "name": "Warm gray",
+    "entries": [
+      "minecraft:stripped_spruce_log",
+      "minecraft:light_gray_terracotta",
+      "minecraft:clay",
+      "minecraft:stone",
+      "minecraft:deepslate"
+    ],
+    "provenance": {
+      "kind": "community_adaptation",
+      "reference": "French Gray",
+      "creator": "bobcat_pie",
+      "url": "https://palettinator.com/palette/1406",
+      "adaptation": "Uses ordinary deepslate for its infested counterpart and omits stripped poplar."
+    }
+  },
+  {
+    "id": "wands:cool_gray",
+    "name": "Cool gray",
+    "entries": [
+      "minecraft:gray_glazed_terracotta",
+      "minecraft:smithing_table",
+      "minecraft:blue_terracotta",
+      "minecraft:mud",
+      "minecraft:blackstone",
+      "minecraft:obsidian"
+    ],
+    "provenance": {
+      "kind": "community_palette",
+      "reference": "favorite grays",
+      "creator": "bobcat_pie",
+      "url": "https://palettinator.com/palette/106"
+    }
+  },
+  {
+    "id": "wands:ivory_cream",
+    "name": "Ivory and cream",
+    "entries": [
+      "minecraft:bamboo_planks",
+      "minecraft:green_terracotta",
+      "minecraft:bamboo_block",
+      "minecraft:bone_block",
+      "minecraft:end_stone_bricks",
+      "minecraft:smooth_sandstone"
+    ],
+    "provenance": {
+      "kind": "community_palette",
+      "reference": "Jimmy Pallet",
+      "creator": "SlappyPappy2025",
+      "url": "https://palettinator.com/palette/1492"
+    }
+  },
+  {
+    "id": "wands:muted_red",
+    "name": "Warm red",
+    "entries": [
+      "minecraft:red_nether_bricks",
+      "minecraft:nether_wart_block",
+      "minecraft:red_concrete",
+      "minecraft:red_mushroom_block",
+      "minecraft:red_glazed_terracotta"
+    ],
+    "provenance": {
+      "kind": "community_adaptation",
+      "reference": "Saturated Reds",
+      "creator": "bobcat_pie",
+      "url": "https://palettinator.com/palette/1096",
+      "adaptation": "Omits live fire coral, which loses its red color on a dry wall."
+    }
+  },
+  {
+    "id": "wands:ochre",
+    "name": "Yellow",
+    "entries": [
+      "minecraft:gold_block",
+      "minecraft:raw_gold_block",
+      "minecraft:yellow_glazed_terracotta",
+      "minecraft:stripped_birch_log",
+      "minecraft:ochre_froglight",
+      "minecraft:bone_block"
+    ],
+    "provenance": {
+      "kind": "community_palette",
+      "reference": "yellow",
+      "creator": "Campbell_Allen",
+      "url": "https://palettinator.com/palette/644"
+    }
+  },
+  {
+    "id": "wands:golden_brown",
+    "name": "Golden brown",
+    "entries": [
+      "minecraft:brown_terracotta",
+      "minecraft:stripped_acacia_log",
+      "minecraft:jungle_planks",
+      "minecraft:stripped_birch_log",
+      "minecraft:smooth_sandstone",
+      "minecraft:bee_nest"
+    ],
+    "provenance": {
+      "kind": "community_palette",
+      "reference": "Pastel Autumn",
+      "creator": "AilurusHush",
+      "url": "https://palettinator.com/palette/1105"
+    }
+  },
+  {
+    "id": "wands:muted_green",
+    "name": "Muted green",
+    "entries": [
+      "minecraft:mossy_stone_bricks",
+      "minecraft:mossy_cobblestone",
+      "minecraft:white_terracotta",
+      "minecraft:green_terracotta",
+      "minecraft:lime_terracotta",
+      "minecraft:moss_block"
+    ],
+    "provenance": {
+      "kind": "community_adaptation",
+      "reference": "earthship",
+      "creator": "juuuurtj",
+      "url": "https://palettinator.com/palette/1222",
+      "adaptation": "Uses the full mossy stone brick block for the published slab."
+    }
+  },
+  {
+    "id": "wands:turquoise",
+    "name": "Turquoise",
+    "entries": [
+      "minecraft:cyan_glazed_terracotta",
+      "minecraft:dark_prismarine",
+      "minecraft:warped_hyphae",
+      "minecraft:sea_lantern",
+      "minecraft:gray_concrete",
+      "minecraft:blue_terracotta"
+    ],
+    "provenance": {
+      "kind": "community_palette",
+      "reference": "Cyan Discovery",
+      "creator": "bobcat_pie",
+      "url": "https://palettinator.com/palette/315"
+    }
+  },
+  {
+    "id": "wands:dusty_blue",
+    "name": "Dusty blue",
+    "entries": [
+      "minecraft:blue_terracotta",
+      "minecraft:light_blue_terracotta",
+      "minecraft:smooth_basalt",
+      "minecraft:polished_blackstone",
+      "minecraft:mycelium",
+      "minecraft:light_gray_terracotta"
+    ],
+    "provenance": {
+      "kind": "community_palette",
+      "reference": "Pigeon Blue",
+      "creator": "bobcat_pie",
+      "url": "https://palettinator.com/palette/591"
+    }
+  },
+  {
+    "id": "wands:dusty_pink",
+    "name": "Dusty pink",
+    "entries": [
+      "minecraft:cherry_log",
+      "minecraft:pink_terracotta",
+      "minecraft:cherry_planks",
+      "minecraft:pearlescent_froglight",
+      "minecraft:light_blue_terracotta",
+      "minecraft:blue_terracotta"
+    ],
+    "provenance": {
+      "kind": "community_palette",
+      "reference": "Somber Sakura",
+      "creator": "worldsingers",
+      "url": "https://palettinator.com/palette/83"
+    }
+  },
+  {
+    "id": "wands:deep_purple",
+    "name": "Deep purple",
+    "entries": [
+      "minecraft:amethyst_block",
+      "minecraft:chiseled_quartz_block",
+      "minecraft:blue_terracotta",
+      "minecraft:crying_obsidian",
+      "minecraft:purple_glazed_terracotta"
+    ],
+    "provenance": {
+      "kind": "community_adaptation",
+      "reference": "amethyst geode",
+      "creator": "commuknit",
+      "url": "https://palettinator.com/palette/1510",
+      "adaptation": "Omits the transparent purple glass accent."
+    }
+  },
+  {
+    "id": "wands:clay_brown",
+    "name": "Clay brown",
+    "entries": [
+      "minecraft:packed_mud",
+      "minecraft:mud_bricks",
+      "minecraft:coarse_dirt",
+      "minecraft:stripped_spruce_wood",
+      "minecraft:mangrove_wood",
+      "minecraft:muddy_mangrove_roots"
+    ],
+    "provenance": {
+      "kind": "community_palette",
+      "reference": "Browns",
+      "creator": "nervous_rex",
+      "url": "https://palettinator.com/palette/1358"
+    }
+  },
+  {
+    "id": "wands:copper_orange",
+    "name": "Copper orange",
+    "entries": [
+      "minecraft:muddy_mangrove_roots",
+      "minecraft:brown_concrete_powder",
+      "minecraft:dripstone_block",
+      "minecraft:orange_concrete_powder",
+      "minecraft:orange_concrete",
+      "minecraft:waxed_cut_copper"
+    ],
+    "provenance": {
+      "kind": "community_adaptation",
+      "reference": "Tangerine Stroll",
+      "creator": "AilurusHush",
+      "url": "https://palettinator.com/palette/297",
+      "adaptation": "Uses waxed cut copper in place of chiseled resin bricks for a stable orange face available across the supported releases."
+    }
+  },
+  {
+    "id": "wands:blue_black",
+    "name": "Blue-black",
+    "entries": [
+      "minecraft:deepslate_diamond_ore",
+      "minecraft:stripped_warped_stem",
+      "minecraft:sculk_catalyst",
+      "minecraft:prismarine_bricks",
+      "minecraft:black_concrete"
+    ],
+    "provenance": {
+      "kind": "community_adaptation",
+      "reference": "Spilled Diamonds",
+      "creator": "bobcat_pie",
+      "url": "https://palettinator.com/palette/1221",
+      "adaptation": "Uses full prismarine bricks for the slab and omits the white quartz accent."
+    }
+  },
+  {
+    "id": "wands:cool_white",
+    "name": "Cool white",
+    "entries": [
+      "minecraft:deepslate",
+      "minecraft:tuff",
+      "minecraft:andesite",
+      "minecraft:diorite",
+      "minecraft:calcite"
+    ],
+    "provenance": {
+      "kind": "community_adaptation",
+      "reference": "Stony white",
+      "creator": "wuv",
+      "url": "https://palettinator.com/palette/414",
+      "adaptation": "Omits pale moss block, which is unavailable on the earliest supported releases."
+    }
+  }
 ]
