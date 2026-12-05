@@ -36,6 +36,8 @@ public final class Pigments {
     }
 
     private record Ramp(String name, List<Face> entries) {}
+    private static final double MAX_AUTOMATIC_TONE_SPAN = .20;
+    private static final double GENERATED_TONE_STEP = .026;
     private static final Comparator<Face> TONES = Comparator.comparingDouble(Face::l).thenComparing(Face::id)
             .thenComparing(Face::texture);
     private static final class Holder { static final Catalog CATALOG = new Catalog(); }
@@ -212,9 +214,12 @@ public final class Pigments {
                     nearest = Math.min(nearest, f.distance(anchor.l, anchor.a, anchor.b));
                     score += f.distance(f.l, anchor.a, anchor.b);
                 }
-                if (nearest > .0064 || entries.get(0).l > Math.max(.07, anchor.l - .075)
-                        || entries.get(entries.size()-1).l < Math.min(.94, anchor.l + .075)) continue;
-                score = nearest + score / entries.size();
+                double darkest = entries.get(0).l;
+                double lightest = entries.get(entries.size() - 1).l;
+                double span = Math.max(lightest, anchor.l) - Math.min(darkest, anchor.l);
+                if (nearest > .0064 || span > MAX_AUTOMATIC_TONE_SPAN
+                        || anchor.l < darkest - .025 || anchor.l > lightest + .025) continue;
+                score = 2 * nearest + score / entries.size();
                 if (score < bestScore) { bestScore = score; best = candidate; }
             }
             List<Face> result = new ArrayList<>();
@@ -225,12 +230,13 @@ public final class Pigments {
             } else {
                 Set<Face> used = new HashSet<>();
                 for (int step : new int[]{-1, 1, -2, 2, -3, 3}) {
-                    double target = Math.max(0, Math.min(1, anchor.l + step * .068));
+                    double target = Math.max(0, Math.min(1, anchor.l + step * GENERATED_TONE_STEP));
                     if (Math.abs(target - anchor.l) < .015) continue;
                     Face closest = null;
                     double error = Double.POSITIVE_INFINITY;
                     for (Face f : pool.get(anchor.face)) {
-                        if ((f.l - anchor.l) * step <= 0 || used.contains(f)
+                        if ((f.l - anchor.l) * step <= 0 || Math.abs(f.l - anchor.l) > 4 * GENERATED_TONE_STEP
+                                || used.contains(f)
                                 || f.id.equals(anchor.id) && f.texture.equals(anchor.texture)) continue;
                         double distance = f.distance(target, anchor.a, anchor.b);
                         if (distance < error) { error = distance; closest = f; }

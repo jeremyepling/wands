@@ -1,21 +1,38 @@
 [
   {
     "id": "wands:neutral_gray",
-    "name": "Neutral gray",
+    "name": "Light gray",
     "entries": [
       "minecraft:stone",
-      "minecraft:andesite",
       "minecraft:gravel",
       "minecraft:cobblestone",
-      "minecraft:tuff",
-      "minecraft:deepslate"
+      "minecraft:andesite",
+      "minecraft:light_gray_wool"
     ],
     "provenance": {
       "kind": "community_adaptation",
       "reference": "Stone to Deepslate",
       "creator": "Jordyn_Stone",
       "url": "https://palettinator.com/palette/881",
-      "adaptation": "Uses ordinary stone and cobblestone for the visually identical infested variants."
+      "adaptation": "Keeps a tighter band of tonal values. Adds light gray wool to fill out that band."
+    }
+  },
+  {
+    "id": "wands:neutral_gray_dark",
+    "name": "Dark gray",
+    "entries": [
+      "minecraft:smooth_basalt",
+      "minecraft:polished_deepslate",
+      "minecraft:cobbled_deepslate",
+      "minecraft:deepslate",
+      "minecraft:tuff"
+    ],
+    "provenance": {
+      "kind": "community_adaptation",
+      "reference": "Stone to Deepslate",
+      "creator": "Jordyn_Stone",
+      "url": "https://palettinator.com/palette/881",
+      "adaptation": "Keeps a tighter band of tonal values. Adds smooth basalt, polished deepslate, cobbled deepslate to fill out that band."
     }
   },
   {
@@ -24,34 +41,33 @@
     "entries": [
       "minecraft:stripped_spruce_log",
       "minecraft:light_gray_terracotta",
-      "minecraft:clay",
       "minecraft:stone",
-      "minecraft:deepslate"
+      "minecraft:gravel"
     ],
     "provenance": {
       "kind": "community_adaptation",
       "reference": "French Gray",
       "creator": "bobcat_pie",
       "url": "https://palettinator.com/palette/1406",
-      "adaptation": "Uses ordinary deepslate for its infested counterpart and omits stripped poplar."
+      "adaptation": "Keeps a tighter band of tonal values. Adds gravel to fill out that band."
     }
   },
   {
     "id": "wands:cool_gray",
     "name": "Cool gray",
     "entries": [
-      "minecraft:gray_glazed_terracotta",
-      "minecraft:smithing_table",
-      "minecraft:blue_terracotta",
-      "minecraft:mud",
       "minecraft:blackstone",
-      "minecraft:obsidian"
+      "minecraft:smithing_table",
+      "minecraft:mud",
+      "minecraft:blue_terracotta",
+      "minecraft:smooth_basalt"
     ],
     "provenance": {
-      "kind": "community_palette",
+      "kind": "community_adaptation",
       "reference": "favorite grays",
       "creator": "bobcat_pie",
-      "url": "https://palettinator.com/palette/106"
+      "url": "https://palettinator.com/palette/106",
+      "adaptation": "Keeps a tighter band of tonal values. Adds smooth basalt to fill out that band."
     }
   },
   {
@@ -59,154 +75,218 @@
     "name": "Ivory and cream",
     "entries": [
       "minecraft:bamboo_planks",
-      "minecraft:green_terracotta",
-      "minecraft:bamboo_block",
-      "minecraft:bone_block",
+      "minecraft:smooth_sandstone",
       "minecraft:end_stone_bricks",
-      "minecraft:smooth_sandstone"
+      "minecraft:bone_block"
     ],
     "provenance": {
-      "kind": "community_palette",
+      "kind": "community_adaptation",
       "reference": "Jimmy Pallet",
       "creator": "SlappyPappy2025",
-      "url": "https://palettinator.com/palette/1492"
+      "url": "https://palettinator.com/palette/1492",
+      "adaptation": "Keeps a tighter band of tonal values."
     }
   },
   {
     "id": "wands:muted_red",
-    "name": "Warm red",
+    "name": "Dark warm red",
     "entries": [
       "minecraft:red_nether_bricks",
       "minecraft:nether_wart_block",
-      "minecraft:red_concrete",
-      "minecraft:red_mushroom_block",
-      "minecraft:red_glazed_terracotta"
+      "minecraft:netherrack",
+      "minecraft:red_concrete"
     ],
     "provenance": {
       "kind": "community_adaptation",
       "reference": "Saturated Reds",
       "creator": "bobcat_pie",
       "url": "https://palettinator.com/palette/1096",
-      "adaptation": "Omits live fire coral, which loses its red color on a dry wall."
+      "adaptation": "Keeps a tighter band of tonal values. Adds netherrack to fill out that band."
+    }
+  },
+  {
+    "id": "wands:muted_red_light",
+    "name": "Light warm red",
+    "entries": [
+      "minecraft:red_terracotta",
+      "minecraft:red_wool",
+      "minecraft:red_glazed_terracotta",
+      "minecraft:red_mushroom_block",
+      "minecraft:bricks"
+    ],
+    "provenance": {
+      "kind": "community_adaptation",
+      "reference": "Saturated Reds",
+      "creator": "bobcat_pie",
+      "url": "https://palettinator.com/palette/1096",
+      "adaptation": "Keeps a tighter band of tonal values. Adds red terracotta, red wool, bricks to fill out that band."
     }
   },
   {
     "id": "wands:ochre",
     "name": "Yellow",
     "entries": [
-      "minecraft:gold_block",
+      "minecraft:stripped_birch_log",
       "minecraft:raw_gold_block",
       "minecraft:yellow_glazed_terracotta",
-      "minecraft:stripped_birch_log",
-      "minecraft:ochre_froglight",
+      "minecraft:gold_block",
       "minecraft:bone_block"
     ],
     "provenance": {
-      "kind": "community_palette",
+      "kind": "community_adaptation",
       "reference": "yellow",
       "creator": "Campbell_Allen",
-      "url": "https://palettinator.com/palette/644"
+      "url": "https://palettinator.com/palette/644",
+      "adaptation": "Keeps a tighter band of tonal values."
     }
   },
   {
     "id": "wands:golden_brown",
-    "name": "Golden brown",
+    "name": "Dark golden brown",
     "entries": [
-      "minecraft:brown_terracotta",
+      "minecraft:stripped_spruce_wood",
       "minecraft:stripped_acacia_log",
       "minecraft:jungle_planks",
-      "minecraft:stripped_birch_log",
-      "minecraft:smooth_sandstone",
-      "minecraft:bee_nest"
+      "minecraft:oak_planks"
     ],
     "provenance": {
-      "kind": "community_palette",
+      "kind": "community_adaptation",
       "reference": "Pastel Autumn",
       "creator": "AilurusHush",
-      "url": "https://palettinator.com/palette/1105"
+      "url": "https://palettinator.com/palette/1105",
+      "adaptation": "Keeps a tighter band of tonal values. Adds stripped spruce wood, oak planks to fill out that band."
+    }
+  },
+  {
+    "id": "wands:golden_brown_light",
+    "name": "Light golden brown",
+    "entries": [
+      "minecraft:bee_nest",
+      "minecraft:stripped_birch_log",
+      "minecraft:bamboo_planks",
+      "minecraft:smooth_sandstone"
+    ],
+    "provenance": {
+      "kind": "community_adaptation",
+      "reference": "Pastel Autumn",
+      "creator": "AilurusHush",
+      "url": "https://palettinator.com/palette/1105",
+      "adaptation": "Keeps a tighter band of tonal values. Adds bamboo planks to fill out that band."
     }
   },
   {
     "id": "wands:muted_green",
     "name": "Muted green",
     "entries": [
-      "minecraft:mossy_stone_bricks",
-      "minecraft:mossy_cobblestone",
-      "minecraft:white_terracotta",
       "minecraft:green_terracotta",
+      "minecraft:moss_block",
       "minecraft:lime_terracotta",
-      "minecraft:moss_block"
+      "minecraft:mossy_cobblestone",
+      "minecraft:mossy_stone_bricks"
     ],
     "provenance": {
       "kind": "community_adaptation",
       "reference": "earthship",
       "creator": "juuuurtj",
       "url": "https://palettinator.com/palette/1222",
-      "adaptation": "Uses the full mossy stone brick block for the published slab."
+      "adaptation": "Keeps a tighter band of tonal values."
     }
   },
   {
     "id": "wands:turquoise",
-    "name": "Turquoise",
+    "name": "Dark turquoise",
     "entries": [
-      "minecraft:cyan_glazed_terracotta",
-      "minecraft:dark_prismarine",
-      "minecraft:warped_hyphae",
-      "minecraft:sea_lantern",
       "minecraft:gray_concrete",
-      "minecraft:blue_terracotta"
+      "minecraft:blue_terracotta",
+      "minecraft:warped_hyphae",
+      "minecraft:dark_prismarine",
+      "minecraft:warped_planks"
     ],
     "provenance": {
-      "kind": "community_palette",
+      "kind": "community_adaptation",
       "reference": "Cyan Discovery",
       "creator": "bobcat_pie",
-      "url": "https://palettinator.com/palette/315"
+      "url": "https://palettinator.com/palette/315",
+      "adaptation": "Keeps a tighter band of tonal values. Adds warped planks to fill out that band."
+    }
+  },
+  {
+    "id": "wands:turquoise_light",
+    "name": "Light turquoise",
+    "entries": [
+      "minecraft:cyan_concrete",
+      "minecraft:cyan_glazed_terracotta",
+      "minecraft:cyan_wool",
+      "minecraft:oxidized_copper",
+      "minecraft:prismarine"
+    ],
+    "provenance": {
+      "kind": "community_adaptation",
+      "reference": "Cyan Discovery",
+      "creator": "bobcat_pie",
+      "url": "https://palettinator.com/palette/315",
+      "adaptation": "Keeps a tighter band of tonal values. Adds cyan concrete, cyan wool, oxidized copper, prismarine to fill out that band."
     }
   },
   {
     "id": "wands:dusty_blue",
     "name": "Dusty blue",
     "entries": [
-      "minecraft:blue_terracotta",
-      "minecraft:light_blue_terracotta",
       "minecraft:smooth_basalt",
-      "minecraft:polished_blackstone",
+      "minecraft:blue_terracotta",
       "minecraft:mycelium",
+      "minecraft:light_blue_terracotta",
       "minecraft:light_gray_terracotta"
     ],
     "provenance": {
-      "kind": "community_palette",
+      "kind": "community_adaptation",
       "reference": "Pigeon Blue",
       "creator": "bobcat_pie",
-      "url": "https://palettinator.com/palette/591"
+      "url": "https://palettinator.com/palette/591",
+      "adaptation": "Keeps a tighter band of tonal values."
     }
   },
   {
     "id": "wands:dusty_pink",
-    "name": "Dusty pink",
+    "name": "Dark dusty pink",
     "entries": [
-      "minecraft:cherry_log",
+      "minecraft:purple_wool",
       "minecraft:pink_terracotta",
-      "minecraft:cherry_planks",
-      "minecraft:pearlescent_froglight",
       "minecraft:light_blue_terracotta",
-      "minecraft:blue_terracotta"
+      "minecraft:pink_concrete"
     ],
     "provenance": {
-      "kind": "community_palette",
+      "kind": "community_adaptation",
       "reference": "Somber Sakura",
       "creator": "worldsingers",
-      "url": "https://palettinator.com/palette/83"
+      "url": "https://palettinator.com/palette/83",
+      "adaptation": "Keeps a tighter band of tonal values. Adds purple wool, pink concrete to fill out that band."
+    }
+  },
+  {
+    "id": "wands:dusty_pink_light",
+    "name": "Light dusty pink",
+    "entries": [
+      "minecraft:pink_wool",
+      "minecraft:pink_concrete_powder",
+      "minecraft:cherry_planks",
+      "minecraft:pearlescent_froglight"
+    ],
+    "provenance": {
+      "kind": "community_adaptation",
+      "reference": "Somber Sakura",
+      "creator": "worldsingers",
+      "url": "https://palettinator.com/palette/83",
+      "adaptation": "Keeps a tighter band of tonal values. Adds pink wool, pink concrete powder to fill out that band."
     }
   },
   {
     "id": "wands:deep_purple",
-    "name": "Deep purple",
+    "name": "Dark purple",
     "entries": [
-      "minecraft:amethyst_block",
-      "minecraft:chiseled_quartz_block",
-      "minecraft:blue_terracotta",
       "minecraft:crying_obsidian",
+      "minecraft:blue_terracotta",
+      "minecraft:purple_concrete",
       "minecraft:purple_glazed_terracotta"
     ],
     "provenance": {
@@ -214,72 +294,86 @@
       "reference": "amethyst geode",
       "creator": "commuknit",
       "url": "https://palettinator.com/palette/1510",
-      "adaptation": "Omits the transparent purple glass accent."
+      "adaptation": "Keeps a tighter band of tonal values. Adds purple concrete to fill out that band."
+    }
+  },
+  {
+    "id": "wands:deep_purple_light",
+    "name": "Light purple",
+    "entries": [
+      "minecraft:magenta_terracotta",
+      "minecraft:magenta_concrete",
+      "minecraft:amethyst_block",
+      "minecraft:purpur_block"
+    ],
+    "provenance": {
+      "kind": "community_adaptation",
+      "reference": "amethyst geode",
+      "creator": "commuknit",
+      "url": "https://palettinator.com/palette/1510",
+      "adaptation": "Keeps a tighter band of tonal values. Adds magenta terracotta, magenta concrete, purpur block to fill out that band."
     }
   },
   {
     "id": "wands:clay_brown",
     "name": "Clay brown",
     "entries": [
-      "minecraft:packed_mud",
-      "minecraft:mud_bricks",
-      "minecraft:coarse_dirt",
-      "minecraft:stripped_spruce_wood",
       "minecraft:mangrove_wood",
-      "minecraft:muddy_mangrove_roots"
+      "minecraft:stripped_spruce_wood",
+      "minecraft:coarse_dirt",
+      "minecraft:mud_bricks",
+      "minecraft:packed_mud"
     ],
     "provenance": {
-      "kind": "community_palette",
+      "kind": "community_adaptation",
       "reference": "Browns",
       "creator": "nervous_rex",
-      "url": "https://palettinator.com/palette/1358"
+      "url": "https://palettinator.com/palette/1358",
+      "adaptation": "Keeps a tighter band of tonal values."
     }
   },
   {
     "id": "wands:copper_orange",
     "name": "Copper orange",
     "entries": [
-      "minecraft:muddy_mangrove_roots",
-      "minecraft:brown_concrete_powder",
       "minecraft:dripstone_block",
-      "minecraft:orange_concrete_powder",
+      "minecraft:waxed_cut_copper",
       "minecraft:orange_concrete",
-      "minecraft:waxed_cut_copper"
+      "minecraft:orange_concrete_powder"
     ],
     "provenance": {
       "kind": "community_adaptation",
       "reference": "Tangerine Stroll",
       "creator": "AilurusHush",
       "url": "https://palettinator.com/palette/297",
-      "adaptation": "Uses waxed cut copper in place of chiseled resin bricks for a stable orange face available across the supported releases."
+      "adaptation": "Keeps a tighter band of tonal values."
     }
   },
   {
     "id": "wands:blue_black",
     "name": "Blue-black",
     "entries": [
-      "minecraft:deepslate_diamond_ore",
-      "minecraft:stripped_warped_stem",
-      "minecraft:sculk_catalyst",
-      "minecraft:prismarine_bricks",
-      "minecraft:black_concrete"
+      "minecraft:black_concrete",
+      "minecraft:black_wool",
+      "minecraft:black_concrete_powder",
+      "minecraft:sculk",
+      "minecraft:blackstone"
     ],
     "provenance": {
       "kind": "community_adaptation",
       "reference": "Spilled Diamonds",
       "creator": "bobcat_pie",
       "url": "https://palettinator.com/palette/1221",
-      "adaptation": "Uses full prismarine bricks for the slab and omits the white quartz accent."
+      "adaptation": "Keeps a tighter band of tonal values. Adds black wool, black concrete powder, sculk, blackstone to fill out that band."
     }
   },
   {
     "id": "wands:cool_white",
     "name": "Cool white",
     "entries": [
-      "minecraft:deepslate",
-      "minecraft:tuff",
-      "minecraft:andesite",
       "minecraft:diorite",
+      "minecraft:polished_diorite",
+      "minecraft:white_concrete",
       "minecraft:calcite"
     ],
     "provenance": {
@@ -287,7 +381,7 @@
       "reference": "Stony white",
       "creator": "wuv",
       "url": "https://palettinator.com/palette/414",
-      "adaptation": "Omits pale moss block, which is unavailable on the earliest supported releases."
+      "adaptation": "Keeps a tighter band of tonal values. Adds polished diorite, white concrete to fill out that band."
     }
   }
 ]

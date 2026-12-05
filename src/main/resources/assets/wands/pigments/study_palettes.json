@@ -3,46 +3,42 @@
     "id": "cast_concrete",
     "name": "Cast concrete",
     "entries": [
-      "coal_block",
-      "stone",
-      "dead_fire_coral_block",
       "cyan_terracotta",
-      "clay",
-      "mushroom_stem",
-      "calcite"
+      "minecraft:gray_concrete_powder",
+      "stone",
+      "dead_fire_coral_block"
     ],
     "provenance": {
       "kind": "original_study",
       "reference": "Weathered Brutalist",
       "creator": "cole00cole00",
-      "url": "https://palettinator.com/palette/81"
+      "url": "https://palettinator.com/palette/81",
+      "adaptation": "Keeps a tighter band of tonal values. Adds gray concrete powder to fill out that band."
     }
   },
   {
     "id": "graphite_to_chalk",
     "name": "Graphite to chalk",
     "entries": [
-      "black_wool",
-      "gray_concrete_powder",
       "polished_deepslate",
-      "andesite",
-      "light_gray_wool",
-      "white_concrete_powder"
+      "gray_concrete_powder",
+      "minecraft:tuff",
+      "minecraft:deepslate"
     ],
     "provenance": {
       "kind": "original_study",
       "reference": "Noir Walk",
       "creator": "AilurusHush",
-      "url": "https://palettinator.com/palette/763"
+      "url": "https://palettinator.com/palette/763",
+      "adaptation": "Keeps a tighter band of tonal values. Adds tuff, deepslate to fill out that band."
     }
   },
   {
     "id": "dust_and_shale",
     "name": "Dust and shale",
     "entries": [
-      "brown_terracotta",
-      "dripstone_block",
       "light_gray_terracotta",
+      "dripstone_block",
       "dead_brain_coral_block",
       "polished_andesite",
       "smooth_stone"
@@ -51,27 +47,28 @@
       "kind": "original_study",
       "reference": "dripstone to stone gradient",
       "creator": "obsesseddeer",
-      "url": "https://palettinator.com/palette/1554"
+      "url": "https://palettinator.com/palette/1554",
+      "adaptation": "Keeps a tighter band of tonal values."
     }
   },
   {
     "id": "umber_wash",
     "name": "Umber wash",
     "entries": [
-      "spruce_wood",
+      "mud_bricks",
+      "packed_mud",
       {
         "id": "loom",
         "texture": "minecraft:block/loom_side"
       },
-      "mud_bricks",
-      "packed_mud",
       "brown_mushroom_block",
       "jungle_planks"
     ],
     "provenance": {
       "kind": "original_study",
       "reference": "Lil’ Experiment working with mud bricks",
-      "url": "https://www.reddit.com/r/HermitCraft/comments/w9lqla/"
+      "url": "https://www.reddit.com/r/HermitCraft/comments/w9lqla/",
+      "adaptation": "Keeps a tighter band of tonal values."
     }
   }
 ]

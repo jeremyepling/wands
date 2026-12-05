@@ -107,7 +107,8 @@ if __name__ == "__main__":
     families = read(SHARED / "palettes.json")
     studies = read(SHARED / "study_palettes.json")
     palettes = families + studies
-    assert len(families) == 16 and len(studies) == 4 and len({row["id"] for row in palettes}) == len(palettes)
+    assert len({row["id"] for row in palettes}) == len(palettes)
+    assert len({row["name"] for row in palettes}) == len(palettes)
     for family in families:
         credit = family["provenance"]
         assert family["name"] and credit["reference"] and credit["creator"] and credit["url"].startswith("https://"), family
