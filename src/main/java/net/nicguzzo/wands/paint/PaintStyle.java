@@ -6,7 +6,11 @@ import net.minecraft.world.item.ItemStack;
 import net.nicguzzo.wands.compat.Compat;
 
 public enum PaintStyle {
-    RANDOM(0), PATCHES(0), GRADIENT(0), SHADOW(3), RUNOFF(5), GROUND(3), ORGANIC_BLEND(0);
+    RANDOM(0), PATCHES(0), GRADIENT(0), SHADOW(3), RUNOFF(5), GROUND(3), ORGANIC_BLEND(0), TEXTURE(0);
+
+    private static final String SIMPLE = "PaintSimpleStyle";
+    private static final String EFFECT = "PaintEffect";
+    private static final PaintStyle[] SIMPLE_STYLES = {TEXTURE, SHADOW, RUNOFF, GROUND};
 
     private final int defaultReach;
     PaintStyle(int defaultReach) { this.defaultReach = defaultReach; }
@@ -15,26 +19,64 @@ public enum PaintStyle {
     public boolean requiresWall() { return this == GRADIENT || architectural(); }
     public boolean hasStrength() { return this == ORGANIC_BLEND || architectural(); }
 
+    public boolean simple(ItemStack brush) {
+        return this == TEXTURE || Compat.getInt(Compat.getTags(brush), SIMPLE).orElse(-1) == ordinal();
+    }
+
     public static PaintStyle current(Player player, ItemStack brush) {
-        int effect = Compat.getInt(Compat.getTags(brush), "PaintEffect").orElse(-1);
-        if (effect >= SHADOW.ordinal() && effect < values().length) return values()[effect];
+        var data = Compat.getTags(brush);
+        int simple = Compat.getInt(data, SIMPLE).orElse(-1);
+        for (PaintStyle style : SIMPLE_STYLES) {
+            if (simple == style.ordinal()) return style;
+        }
+        int effect = Compat.getInt(data, EFFECT).orElse(-1);
+        if (effect >= SHADOW.ordinal() && effect <= ORGANIC_BLEND.ordinal()) return values()[effect];
+        if (!data.contains("PaintDistribution") && !data.contains("paint_intensity")) return TEXTURE;
         return values()[PaintMaterials.distribution(player, brush).ordinal()];
     }
 
+    public static void cycleSimple(Player player, ItemStack brush, int step, boolean vertical) {
+        if (step == 0) return;
+        PaintStyle current = current(player, brush);
+        int index = 0;
+        if (vertical && current.simple(brush)) {
+            for (int i = 0; i < SIMPLE_STYLES.length; i++) {
+                if (SIMPLE_STYLES[i] == current) index = Math.floorMod(i + Integer.signum(step), SIMPLE_STYLES.length);
+            }
+        }
+        var data = Compat.getTags(brush);
+        data.putInt(SIMPLE, SIMPLE_STYLES[index].ordinal());
+        Compat.saveCustomData(brush, data);
+    }
+
+    /** Cycle the existing full controls without including Texture in the legacy order. */
     public static void cycle(Player player, ItemStack brush, int step, boolean vertical) {
         PaintStyle next = current(player, brush);
+        if (next == TEXTURE) next = RANDOM;
         do {
-            next = values()[Math.floorMod(next.ordinal() + Integer.signum(step), values().length)];
+            next = values()[Math.floorMod(next.ordinal() + Integer.signum(step), TEXTURE.ordinal())];
         } while (step != 0 && !vertical && next.requiresWall());
         var data = Compat.getTags(brush);
-        if (next.ordinal() >= SHADOW.ordinal()) data.putInt("PaintEffect", next.ordinal());
-        else data.remove("PaintEffect");
+        data.remove(SIMPLE);
+        if (next.ordinal() >= SHADOW.ordinal()) data.putInt(EFFECT, next.ordinal());
+        else data.remove(EFFECT);
         Compat.saveCustomData(brush, data);
         if (next.ordinal() < SHADOW.ordinal()) PaintMaterials.setDistribution(brush, PaintMaterials.Distribution.values()[next.ordinal()]);
     }
 
     public int reach(ItemStack brush) {
+        if (architectural() && simple(brush)) return defaultReach;
         return Mth.clamp(Compat.getInt(Compat.getTags(brush), "PaintReach" + name()).orElse(defaultReach), 1, 8);
+    }
+
+    public int amount(ItemStack brush) {
+        return Mth.clamp(Compat.getInt(Compat.getTags(brush), "PaintAmount" + name()).orElse(this == TEXTURE ? 20 : 35), 0, 100);
+    }
+
+    void adjustAmount(ItemStack brush, int step) {
+        var data = Compat.getTags(brush);
+        data.putInt("PaintAmount" + name(), Mth.clamp(amount(brush) + step * 5, 0, 100));
+        Compat.saveCustomData(brush, data);
     }
 
     public int strength(ItemStack brush) {

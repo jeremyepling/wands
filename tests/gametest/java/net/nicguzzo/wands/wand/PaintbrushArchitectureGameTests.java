@@ -146,7 +146,7 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
             player.setYRot((float) Math.toDegrees(Math.atan2(-delta.x, delta.z)));
             player.setXRot((float) Math.toDegrees(Math.atan2(-delta.y, Math.hypot(delta.x, delta.z))));
             for (int i = 0; i < 3; i++) {
-                WandsMod.process_keys(player, WandsMod.WandKeys.PAINT_DISTRIBUTION.ordinal(), false, false);
+                WandsMod.process_keys(player, WandsMod.WandKeys.PAINT_ADVANCED_NEXT.ordinal(), false, false);
             }
             test.assertTrue(PaintStyle.current(player, player.getMainHandItem()) == PaintStyle.SHADOW,
                     "Three normal distribution increments should select Shadow from a fresh brush");
@@ -205,7 +205,7 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
             player.setXRot((float) Math.toDegrees(Math.atan2(-delta.y, Math.hypot(delta.x, delta.z))));
             WandsMod.process_keys(player, WandsMod.WandKeys.PAINT_MATCH.ordinal(), false, false);
             test.assertTrue(PaintService.matchPalette(player.getMainHandItem()), "Match Palette should be active");
-            for (int i = 0; i < 14; i++) WandsMod.process_keys(player, WandsMod.WandKeys.PAINT_INTENSITY_UP.ordinal(), false, false);
+            for (int i = 0; i < 16; i++) WandsMod.process_keys(player, WandsMod.WandKeys.PAINT_INTENSITY_UP.ordinal(), false, false);
             WandsMod.process_keys(player, WandsMod.WandKeys.PAINT_SELECT.ordinal(), false, false);
             var locked = PlayerWand.get(player).paintLock;
             test.assertTrue(locked != null && locked.cells().size() == 24 && locked.sources().size() == 3,
