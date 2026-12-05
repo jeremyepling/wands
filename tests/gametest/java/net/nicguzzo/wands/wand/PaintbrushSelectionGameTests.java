@@ -4,8 +4,11 @@ import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.FurnaceBlock;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import net.minecraft.world.phys.AABB;
@@ -26,8 +29,10 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
+import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.paint.ArchitecturalEffects;
 import net.nicguzzo.wands.paint.PaintMaterials;
@@ -306,20 +311,21 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void savedFurnaceSidePlacesCorrectStateAndProtectsInventory(GameTestHelper test) {
+    public void savedBarrelTopPlacesCorrectStateAndAnExistingFurnaceKeepsItsInventory(GameTestHelper test) {
         var level = test.getLevel();
         var player = painter(test);
         var first = test.absolutePos(new BlockPos(1, 117, 4));
         var other = first.east();
-        var palette = PigmentPalette.automatic(Blocks.FURNACE.defaultBlockState(), Direction.WEST);
+        var barrel = Blocks.BARREL.defaultBlockState().setValue(BarrelBlock.FACING, Direction.WEST);
+        var palette = PigmentPalette.automatic(barrel, Direction.WEST);
         var draft = PigmentPalette.open(palette);
-        var side = draft.source();
+        var top = draft.source();
         while (draft.swatches().size() > 1) {
-            draft.edit(PigmentPalette.SELECT + (draft.swatches().get(0).equals(side) ? 1 : 0));
+            draft.edit(PigmentPalette.SELECT + (draft.swatches().getFirst().equals(top) ? 1 : 0));
             draft.edit(PigmentPalette.REMOVE);
         }
         draft.store(palette, level);
-        var swatch = Pigments.orient(side, Direction.NORTH);
+        var swatch = Pigments.orient(top, Direction.NORTH);
         var desired = Pigments.state(swatch);
         var sample = new ItemStack(Items.DIAMOND, 7);
         sample.set(DataComponents.CUSTOM_NAME, Component.literal("Paint custody"));
@@ -332,16 +338,19 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             var selection = PlayerWand.get(player).paintLock;
             test.assertTrue(selection != null && PaintService.plan(player, selection).equals(java.util.Map.of(first, desired, other, desired))
-                            && desired.getValue(FurnaceBlock.FACING) != Direction.NORTH,
-                    "A saved furnace side should preview its exact rotated state on both loom faces");
+                            && desired.getValue(BarrelBlock.FACING) == Direction.NORTH,
+                    "A saved barrel top should preview its exact outward-facing state on both loom faces");
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
             test.assertTrue(level.getBlockState(first) == desired && level.getBlockState(other) == desired,
-                    "Both replacement states must still expose the selected furnace side after commit");
+                    "Both replacement states must still expose the selected barrel top after commit");
+            var furnaceState = Blocks.FURNACE.defaultBlockState().setValue(FurnaceBlock.FACING, Direction.EAST);
+            level.setBlockAndUpdate(first, furnaceState);
+            level.setBlockAndUpdate(other, furnaceState);
             player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.CYAN_WOOL));
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             var locked = PlayerWand.get(player).paintLock;
             test.assertTrue(locked != null && PaintService.plan(player, locked).size() == 2,
-                    "Both pristine, item-backed functional blocks should be eligible for Creative paint");
+                    "Two existing empty furnaces should still be eligible as Creative sources");
             var storage = (FurnaceBlockEntity)level.getBlockEntity(first);
             storage.setItem(0, sample.copy());
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
@@ -361,6 +370,64 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             level.setBlockAndUpdate(other, Blocks.AIR.defaultBlockState());
             PlayerWand.remove_player(player);
         }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void creativePaintRejectsRestrictedExplicitMaterialsAndOldPersonalSwatches(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = painter(test);
+        var wall = test.absolutePos(new BlockPos(1, 124, 4));
+        var source = Blocks.STONE.defaultBlockState();
+        var allowed = Blocks.STONE_BRICKS.defaultBlockState();
+        var restricted = List.of(Blocks.FURNACE, Blocks.BLAST_FURNACE, Blocks.SMOKER, Blocks.LODESTONE, Blocks.FLETCHING_TABLE);
+        try {
+            level.setBlockAndUpdate(wall, source);
+            aim(player, wall);
+            for (int i = 0; i < 14; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+            for (Block block : restricted) {
+                player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(block.asItem()));
+                press(player, WandsMod.WandKeys.PAINT_SELECT);
+                var lock = PlayerWand.get(player).paintLock;
+                test.assertTrue(lock != null && PaintService.plan(player, lock).isEmpty(),
+                        "Explicit Creative material must not preview restricted output " + block);
+                press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+                test.assertTrue(level.getBlockState(wall) == source, "Explicit paint created " + block);
+            }
+
+            // Simulate an older saved copy by writing its original components before the current selection filters run.
+            var legacy = item("palette");
+            CompoundTag data = Compat.getTags(legacy);
+            data.put("PigmentSource", savedNorthFace(Blocks.FURNACE.defaultBlockState()
+                    .setValue(FurnaceBlock.FACING, Direction.EAST)));
+            ListTag tones = new ListTag();
+            for (Block block : restricted) tones.add(savedNorthFace(block.defaultBlockState()));
+            tones.add(savedNorthFace(allowed));
+            data.put("PigmentTones", tones);
+            Compat.saveCustomData(legacy, data);
+            PaletteItem.getOrCreateId(legacy);
+            player.setItemInHand(InteractionHand.OFF_HAND, legacy);
+            var reopened = PigmentPalette.open(legacy);
+            test.assertTrue(reopened != null && reopened.source().texture().equals("minecraft:block/furnace_side")
+                            && reopened.swatches().equals(List.of(Pigments.appearance(allowed, Direction.NORTH))),
+                    "Only allowed legacy swatches should remain selectable");
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var lock = PlayerWand.get(player).paintLock;
+            test.assertTrue(lock != null && PaintService.plan(player, lock).equals(java.util.Map.of(wall, allowed)),
+                    "The allowed old swatch should remain paintable after restricted swatches are removed");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(level.getBlockState(wall) == allowed, "The allowed legacy swatch did not commit");
+            test.succeed();
+        } finally {
+            level.setBlockAndUpdate(wall, Blocks.AIR.defaultBlockState());
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    private static CompoundTag savedNorthFace(BlockState state) {
+        CompoundTag face = new CompoundTag();
+        face.put("State", Compat.writeBlockState(state));
+        face.putInt("Face", Direction.NORTH.ordinal());
+        return face;
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
