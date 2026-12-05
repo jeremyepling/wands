@@ -133,17 +133,21 @@ In Creative, equip a fresh brush and aim at a wall with your offhand empty. The 
 
 Press {key:palette_menu} to inspect the tones. Select a tone to see its ten closest face colors, choose a replacement and save a personal copy. Shift + {key:palette_menu} inspects the target's automatic palette when you already have a palette selected.
 
-The brush outlines connected, exposed blocks of the same type and previews their new textures. Right-click to lock, scroll to change intensity in steps of 5%, then right-click to paint. Use {key:clear_wand} to cancel.
+The brush outlines connected, exposed blocks of the same type and previews their new textures. Right-click to lock the preview, scroll to adjust Amount in steps of 5%, then right-click to paint. Use {key:clear_wand} to cancel.
+
+A fresh brush starts in Texture at 20% Amount. Hold Alt and scroll to change how the brush paints a wall. Shadow darkens blocks beneath projecting beams or eaves. Runoff leaves trails under projecting edges. Ground Weathering follows nearby outdoor terrain. Each wall treatment starts at 35% Amount. Use Texture on walls, floors and ceilings.
 
 Use {key:wand_mode} to switch to Rectangle. Click two opposite corners on the same plane to include matching blocks on both sides of a beam. Air, windows and framing keep their shape.
 
 Press {key:cycle_palette} to choose a carried palette for this brush. Press {key:palette_menu} to edit that palette. To change to a single material, equip the replacement block in your offhand.
 
-Hold Alt and scroll to choose speckles, patches, Organic Blend, a gradient or an architectural treatment. In a gradient, earlier palette slots start at the bottom. Larger stacks give a material a larger share. Each wall uses its own height for the gradient. The brush remembers its material and intensity. Carry the appropriate mining tool in Survival or select specific tool slots with {key:wand_menu}.
+Carry the appropriate mining tool in Survival or select specific tool slots with {key:wand_menu}.
+
+Hold Shift and Alt while scrolling to choose advanced modes, including Random speckles, Organic Patches, Vertical Gradient and Organic Blend. Alt-scroll returns to the standard modes. In a gradient, earlier palette slots start at the bottom. Larger stacks give a material a larger share. Each wall uses its own height for the gradient.
 
 Use Organic Blend for broad patches of related tones on walls, floors or ceilings. After locking the surface, scroll to change patch size from 6 to 18 blocks. Shift-scroll changes blend strength in steps of 5%. Each brush starts at 9 blocks and 35% and remembers both settings.
 
-On a wall, Shadow darkens blocks beneath projecting beams or eaves. Runoff leaves trails under projecting edges. Ground Weathering follows nearby exterior terrain. Lock the surface and scroll to change how far the effect reaches. Shift-scroll adjusts its strength. Each style remembers its last adjustment.
+In advanced wall treatments, lock the surface and scroll to change how far the effect reaches. Shift-scroll adjusts its strength.
 
 Arrange the palette from dark to light, reading across each row. Include the wall's original block where it belongs in that order. If it is absent, the brush treats it as lighter than the listed tones. The bottom-right slot can hold an optional accent for runoff and ground weathering. The brush reads the same order on the server, including when players use different resource packs.
 

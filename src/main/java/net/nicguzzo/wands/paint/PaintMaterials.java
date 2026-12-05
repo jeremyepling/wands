@@ -65,6 +65,15 @@ public final class PaintMaterials {
             int index = materialIndex(distribution, weights, cell, minY, maxY);
             return index < 0 ? ItemStack.EMPTY : entries.get(index).copyWithCount(1);
         }
+
+        ItemStack materialAt(double fraction) {
+            int total = weights[weights.length - 1];
+            double value = Math.min(total - 1, fraction * total);
+            for (int i = 0; i < weights.length; i++) {
+                if (value < weights[i]) return entries.get(i);
+            }
+            return ItemStack.EMPTY;
+        }
     }
 
     private record PaletteLocation(int slot, int nestedSlot, ItemStack stack) {

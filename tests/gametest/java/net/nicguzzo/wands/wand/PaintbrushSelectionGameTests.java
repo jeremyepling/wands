@@ -60,7 +60,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             swatch(level, palette, new ItemStack(Items.COBBLESTONE));
             player.setItemInHand(InteractionHand.OFF_HAND, palette);
             aim(player, first);
-            for (int i = 0; i < 14; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+            for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             var wand = PlayerWand.get(player);
             test.assertTrue(wand.paintLock.cells().equals(List.of(first)),
@@ -227,7 +227,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
                 inventory.setItem(5, new ItemStack(family.middle(), 4));
                 player.giveExperiencePoints(100);
                 aim(player, first.above());
-                for (int i = 0; i < 3; i++) press(player, WandsMod.WandKeys.PAINT_DISTRIBUTION);
+                for (int i = 0; i < 3; i++) press(player, WandsMod.WandKeys.PAINT_ADVANCED_NEXT);
                 press(player, WandsMod.WandKeys.PAINT_INTENSITY_DOWN);
                 for (int i = 0; i < 5; i++) press(player, WandsMod.WandKeys.PAINT_STRENGTH_UP);
                 test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.SHADOW && PaintStyle.SHADOW.reach(brush) == 2
@@ -298,6 +298,8 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             test.assertTrue(!PaintService.automatic(player, brush) && PaintService.plan(player, PaintService.target(player, null)).isEmpty(),
                     "Survival should still require a selected material or palette");
             player.setGameMode(GameType.CREATIVE);
+            PaintMaterials.setDistribution(brush, PaintMaterials.Distribution.RANDOM);
+            var random = PaintService.plan(player, selection);
             PaintStyle.cycle(player, brush, -1, true);
             var blended = PaintService.plan(player, selection);
             test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.ORGANIC_BLEND && !blended.isEmpty()
@@ -306,7 +308,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             PaintStyle.cycle(player, brush, 1, true);
             var generated = PigmentPalette.automatic(wall, Direction.NORTH);
             test.assertTrue(PaintMaterials.savePigments(player, generated, PigmentPalette.open(generated))
-                            && changes.equals(PaintService.plan(player, selection)),
+                            && random.equals(PaintService.plan(player, selection)),
                     "Saving an unedited ramp must preserve the exact wall preview");
             PaintStyle.cycle(player, brush, -1, true);
             test.assertTrue(blended.equals(PaintService.plan(player, selection)),
@@ -343,7 +345,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             level.setBlockAndUpdate(other, Blocks.LOOM.defaultBlockState());
             player.setItemInHand(InteractionHand.OFF_HAND, palette);
             aim(player, first);
-            for (int i = 0; i < 14; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+            for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             var selection = PlayerWand.get(player).paintLock;
             test.assertTrue(selection != null && PaintService.plan(player, selection).equals(java.util.Map.of(first, desired, other, desired))
@@ -392,7 +394,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
         try {
             level.setBlockAndUpdate(wall, source);
             aim(player, wall);
-            for (int i = 0; i < 14; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+            for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
             for (Block block : restricted) {
                 player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(block.asItem()));
                 press(player, WandsMod.WandKeys.PAINT_SELECT);
@@ -451,7 +453,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             level.setBlockAndUpdate(other, Blocks.STONE_BRICKS.defaultBlockState());
             player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.TORCH));
             aim(player, first);
-            for (int i = 0; i < 14; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+            for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             var lock = PlayerWand.get(player).paintLock;
             test.assertTrue(lock != null && lock.cells().size() == 2

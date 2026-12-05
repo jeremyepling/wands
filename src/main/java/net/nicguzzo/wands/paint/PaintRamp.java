@@ -5,6 +5,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /** An ordered face-aware ramp. Ordinal interpolation preserves the artist's explicit ordering. */
@@ -32,6 +33,16 @@ final class PaintRamp {
     }
 
     List<BlockState> states() { return states; }
+
+    List<BlockState> textureTones(Pigments.Face base) {
+        if (base == null) return List.of();
+        return faces.stream()
+                .filter(face -> !face.id().equals(base.id()) && Math.abs(face.l() - base.l()) <= .085)
+                .sorted(Comparator.comparingDouble(face -> face.distance(base.l(), base.a(), base.b())))
+                .limit(3)
+                .sorted(Comparator.comparingDouble(Pigments.Face::l))
+                .map(Pigments::state).toList();
+    }
 
     private int anchor(Pigments.Face surface) {
         if (surface == null) return faces.size();

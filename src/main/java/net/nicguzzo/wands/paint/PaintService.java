@@ -28,6 +28,7 @@ import net.nicguzzo.wands.wand.Wand;
 import java.util.LinkedHashMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -113,6 +114,7 @@ public final class PaintService {
         PaintStyle style = PaintStyle.current(player, brush);
         Level level = Compat.player_level(player);
         PaintRamp ramp = ramp(player, brush, selection.anchorState(), selection.face());
+        if (style == PaintStyle.TEXTURE) return texture(player, brush, selection, level, ramp);
         if (style == PaintStyle.ORGANIC_BLEND) {
             var tones = ramp != null ? ramp.states() : PaintMaterials.resolve(player, brush).entries().stream()
                     .map(stack -> Block.byItem(stack.getItem()).defaultBlockState()).toList();
@@ -128,14 +130,17 @@ public final class PaintService {
             return changes;
         }
         if (style.architectural()) {
-            if (selection.face().getAxis() == Direction.Axis.Y || style.strength(brush) == 0) return Map.of();
+            boolean simple = style.simple(brush);
+            int amount = style.amount(brush);
+            double strength = simple ? .85 : style.strength(brush) / 100.0;
+            if (selection.face().getAxis() == Direction.Axis.Y || strength == 0 || simple && amount == 0) return Map.of();
             if (analysis == null) analysis = ArchitecturalEffects.analyze(level, selection, style, style.reach(brush));
             Map<Block, TonalPalette> palettes = new HashMap<>();
             Map<BlockPos, BlockState> changes = new LinkedHashMap<>();
-            double strength = style.strength(brush) / 100.0;
             for (BlockPos pos : selection.cells()) {
                 double influence = analysis.influence(pos);
-                if (influence <= 0 || !selection.stillEligible(level, pos)) continue;
+                if (influence <= 0 || simple && !OrganicBlend.covers(pos, amount * (.65 + influence))
+                        || !selection.stillEligible(level, pos)) continue;
                 if (ramp != null) {
                     var surface = Pigments.appearance(level.getBlockState(pos), selection.face());
                     addChange(level, selection, changes, pos, ramp.shadow(pos, surface, influence * strength));
@@ -169,6 +174,29 @@ public final class PaintService {
                 addChange(level, selection, changes, pos, ramp.ordinary(pos, surface, materials.distribution(), minY, maxY));
             } else {
                 addMaterial(level, selection, changes, pos, materials.materialAt(pos, minY, maxY));
+            }
+        }
+        return changes;
+    }
+
+    private static Map<BlockPos, BlockState> texture(Player player, ItemStack brush, PaintSelection selection,
+                                                      Level level, PaintRamp ramp) {
+        int amount = PaintStyle.TEXTURE.amount(brush);
+        if (amount == 0) return Map.of();
+        var tones = ramp == null ? List.<BlockState>of() : automatic(player, brush)
+                ? ramp.textureTones(Pigments.appearance(selection.anchorState(), selection.face())) : ramp.states();
+        var materials = ramp == null ? PaintMaterials.resolve(player, brush) : null;
+        if (tones.isEmpty() && (materials == null || materials.isEmpty())) return Map.of();
+
+        Map<BlockPos, BlockState> changes = new LinkedHashMap<>();
+        for (BlockPos pos : selection.cells()) {
+            if (!OrganicBlend.covers(pos, amount) || !selection.stillEligible(level, pos)) continue;
+            BlockPos swatch = pos.offset(113, -31, 67);
+            if (materials != null) {
+                addMaterial(level, selection, changes, pos, materials.materialAt(OrganicBlend.field(swatch, 6)));
+            } else {
+                int index = OrganicBlend.tone(swatch, tones.size(), 6, 35);
+                addChange(level, selection, changes, pos, tones.get(index));
             }
         }
         return changes;
@@ -244,11 +272,14 @@ public final class PaintService {
             case PAINT_INTENSITY_UP, PAINT_INTENSITY_DOWN, PAINT_STRENGTH_UP, PAINT_STRENGTH_DOWN -> {
                 adjust(player, brush, key);
             }
-            case PAINT_DISTRIBUTION, PAINT_DISTRIBUTION_PREVIOUS -> {
-                int step = key == WandKeys.PAINT_DISTRIBUTION ? 1 : -1;
+            case PAINT_DISTRIBUTION, PAINT_DISTRIBUTION_PREVIOUS, PAINT_ADVANCED_NEXT, PAINT_ADVANCED_PREVIOUS -> {
+                int step = key == WandKeys.PAINT_DISTRIBUTION || key == WandKeys.PAINT_ADVANCED_NEXT ? 1 : -1;
                 PaintSelection selected = wand.paintLock != null ? wand.paintLock :
                         wand.paintCorner != null ? wand.paintCorner : target(player, null);
-                PaintStyle.cycle(player, brush, step, selected == null || selected.face().getAxis() != Direction.Axis.Y);
+                boolean vertical = selected == null || selected.face().getAxis() != Direction.Axis.Y;
+                if (key == WandKeys.PAINT_ADVANCED_NEXT || key == WandKeys.PAINT_ADVANCED_PREVIOUS)
+                    PaintStyle.cycle(player, brush, step, vertical);
+                else PaintStyle.cycleSimple(player, brush, step, vertical);
             }
             default -> { return; }
         }
@@ -262,7 +293,9 @@ public final class PaintService {
         PaintStyle style = PaintStyle.current(player, brush);
         int step = key == WandKeys.PAINT_INTENSITY_UP || key == WandKeys.PAINT_STRENGTH_UP ? 1 : -1;
         boolean strength = key == WandKeys.PAINT_STRENGTH_UP || key == WandKeys.PAINT_STRENGTH_DOWN;
-        if (style.hasStrength()) style.adjust(brush, step, strength);
+        if (style.simple(brush)) {
+            if (!strength) style.adjustAmount(brush, step);
+        } else if (style.hasStrength()) style.adjust(brush, step, strength);
         else if (!strength) {
             CompoundTag tag = Compat.getTags(brush);
             tag.putInt(INTENSITY, Math.max(0, Math.min(100, intensity(brush) + 5 * step)));

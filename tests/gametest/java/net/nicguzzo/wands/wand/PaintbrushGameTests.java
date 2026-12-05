@@ -17,6 +17,7 @@ import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.paint.PaintMaterials;
 import net.nicguzzo.wands.paint.PaintService;
+import net.nicguzzo.wands.paint.PaintStyle;
 
 public class PaintbrushGameTests implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
@@ -106,17 +107,18 @@ public class PaintbrushGameTests implements FabricGameTest {
         try {
             var brush = player.getMainHandItem();
             test.assertTrue(!PaintService.rectangle(brush) && PaintService.intensity(brush) == 30,
-                    "A fresh brush should start in Surface with thirty percent intensity");
+                    "A fresh brush should retain the advanced default intensity");
+            PaintMaterials.setDistribution(brush, PaintMaterials.Distribution.RANDOM);
             fullIntensity(test, player);
             for (int i = 0; i < 24; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_DOWN);
             test.assertTrue(PaintService.intensity(brush) == 0, "Intensity should stop at zero");
             press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
             press(player, WandsMod.WandKeys.PAINT_MODE);
-            press(player, WandsMod.WandKeys.PAINT_DISTRIBUTION);
+            press(player, WandsMod.WandKeys.PAINT_ADVANCED_NEXT);
             test.assertTrue(PaintService.distribution(brush) == 1, "Cycle should select Organic Patches");
-            press(player, WandsMod.WandKeys.PAINT_DISTRIBUTION);
+            press(player, WandsMod.WandKeys.PAINT_ADVANCED_NEXT);
             test.assertTrue(PaintService.distribution(brush) == 2, "Cycle should select Vertical Gradient");
-            press(player, WandsMod.WandKeys.PAINT_DISTRIBUTION_PREVIOUS);
+            press(player, WandsMod.WandKeys.PAINT_ADVANCED_PREVIOUS);
             test.assertTrue(PaintService.distribution(brush) == 1, "Reverse scroll should restore Organic Patches");
             var saved = brush.copy();
             test.assertTrue(PaintService.rectangle(saved) && PaintService.intensity(saved) == 5
@@ -209,7 +211,9 @@ public class PaintbrushGameTests implements FabricGameTest {
 
     private static void fullIntensity(GameTestHelper test, ServerPlayer player) {
         for (int i = 0; i < 24; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
-        test.assertTrue(PaintService.intensity(player.getMainHandItem()) == 100,
+        var brush = player.getMainHandItem();
+        var style = PaintStyle.current(player, brush);
+        test.assertTrue((style.simple(brush) ? style.amount(brush) : PaintService.intensity(brush)) == 100,
                 "Intensity should stop at one hundred percent");
     }
 

@@ -20,17 +20,7 @@ final class OrganicBlend {
 
     static int tone(BlockPos pos, int count, int patchSize, int strength) {
         if (count <= 1) return 0;
-        double scale = 0.51 / patchSize;
-        double x = pos.getX() * scale, y = pos.getY() * scale, z = pos.getZ() * scale;
-
-        // Warp the broad contours smoothly. Offsets decorrelate the displacement along each axis.
-        double u = x + .30 * noise(x + 19.4, y, z);
-        double v = y + .30 * noise(x, y - 37.2, z);
-        double w = z + .30 * noise(x, y, z + 11.8);
-        double broad = noise(u + 8.3, v - 5.7, w + 14.2);
-        double edge = noise(2.7 * u - 31.7, 2.7 * v, 2.7 * w);
-        double value = Math.max(0, Math.min(1, .5 + .56 * broad + .095 * edge));
-        double tone = value * (count - 1);
+        double tone = field(pos, patchSize) * (count - 1);
         int lower = (int) tone;
         if (lower == count - 1) return lower;
 
@@ -42,5 +32,22 @@ final class OrganicBlend {
         }
         int chance = (int) Math.round(100 * ((fraction - .5) / width + .5));
         return PaintMaterials.affects(pos, chance) ? lower + 1 : lower;
+    }
+
+    static boolean covers(BlockPos pos, double amount) {
+        return amount >= 100 || amount > 0 && field(pos, 6) > .86 - .72 * amount / 100;
+    }
+
+    static double field(BlockPos pos, int patchSize) {
+        double scale = 0.51 / patchSize;
+        double x = pos.getX() * scale, y = pos.getY() * scale, z = pos.getZ() * scale;
+
+        // Warp the broad contours smoothly. Offsets decorrelate the displacement along each axis.
+        double u = x + .30 * noise(x + 19.4, y, z);
+        double v = y + .30 * noise(x, y - 37.2, z);
+        double w = z + .30 * noise(x, y, z + 11.8);
+        double broad = noise(u + 8.3, v - 5.7, w + 14.2);
+        double edge = noise(2.7 * u - 31.7, 2.7 * v, 2.7 * w);
+        return Math.max(0, Math.min(1, .5 + .56 * broad + .095 * edge));
     }
 }
