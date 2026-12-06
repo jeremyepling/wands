@@ -21,10 +21,17 @@ import net.nicguzzo.wands.paint.PaintStyle;
 
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 public final class PaintClient {
     private static PaintSelection hover, corner, lock;
     private static final PaintService.SelectionSync SELECTION_SYNC = new PaintService.SelectionSync();
+    private static final PaintService.SelectionSync MEMORY_SYNC = new PaintService.SelectionSync(PaintService.MEMORY_SYNC_KEY);
+    private static PaintSelection remembered;
+    private static Set<BlockPos> rememberedCells = Set.of();
+    private static boolean memoryReady, onRemembered, usingRemembered;
+    private static ItemStack previewBrush = ItemStack.EMPTY, previewOffhand = ItemStack.EMPTY, previewPalette = ItemStack.EMPTY;
     private static Map<BlockPos, BlockState> changes = Map.of();
     private static Component shortage;
     private static PaintMaterials.Selection material;
@@ -57,6 +64,7 @@ public final class PaintClient {
     }
 
     public static PaintSelection selection() { return lock == null ? hover : lock; }
+    public static boolean showingRemembered() { return !locked() && usingRemembered; }
     public static boolean locked() { return lock != null; }
     public static Map<BlockPos, BlockState> changes() { return changes; }
 
@@ -68,12 +76,18 @@ public final class PaintClient {
             if (!equipped(mc)) return;
             level = mc.level;
             slot = slot(mc);
+            send(WandKeys.PAINT_REQUEST_MEMORY);
         }
         update(mc, false);
     }
 
     private static void reset() {
         SELECTION_SYNC.reset();
+        MEMORY_SYNC.reset();
+        memoryReady = onRemembered = usingRemembered = false;
+        remembered = null;
+        rememberedCells = Set.of();
+        previewBrush = previewOffhand = previewPalette = ItemStack.EMPTY;
         level = null;
         material = null;
         geometry = null;
@@ -87,36 +101,72 @@ public final class PaintClient {
     }
 
     private static void update(Minecraft mc, boolean force) {
-        BlockHitResult hit = PaintService.targetHit(mc.player, ChalkClient.targetingRange());
-        BlockPos point = hit == null ? null : hit.getBlockPos();
-        Direction face = hit == null ? null : hit.getDirection();
-        boolean moved = !java.util.Objects.equals(point, lastHit) || face != lastFace;
-        if (moved) suppressHover = false;
-        if (!force && (lock != null || !moved) && mc.level.getGameTime() < refresh) return;
-        lastHit = point;
-        lastFace = face;
-        refresh = mc.level.getGameTime() + 4;
-        hover = lock != null || suppressHover ? null : PaintService.target(mc.player, corner, hit);
         ItemStack brush = mc.player.getMainHandItem();
+        if (pending) return;
+        if (lock == null) {
+            BlockHitResult hit = PaintService.targetHit(mc.player, ChalkClient.targetingRange());
+            BlockPos point = hit == null ? null : hit.getBlockPos();
+            Direction face = hit == null ? null : hit.getDirection();
+            boolean moved = !Objects.equals(point, lastHit) || face != lastFace;
+            if (moved) suppressHover = false;
+            onRemembered = corner == null && remembered != null && remembered.face() == face
+                    && point != null && rememberedCells.contains(point);
+            boolean reuse = onRemembered && !mc.player.isShiftKeyDown();
+            if (!moved && !force && reuse == usingRemembered && mc.level.getGameTime() < refresh) return;
+            if (!memoryReady || suppressHover) hover = null;
+            else if (reuse) hover = remembered;
+            else hover = PaintService.target(mc.player, corner, hit);
+            usingRemembered = reuse;
+            lastHit = point;
+            lastFace = face;
+        } else if (!force && mc.level.getGameTime() < refresh) {
+            return;
+        }
+        refresh = mc.level.getGameTime() + 4;
+        ItemStack offhand = mc.player.getOffhandItem();
+        ItemStack currentPalette = PaintMaterials.palette(mc.player, brush);
+        if (locked() && !force && Compat.is_same_with_components(previewBrush, brush)
+                && Compat.is_same_with_components(previewOffhand, offhand)
+                && Compat.is_same_with_components(previewPalette, currentPalette)) {
+            shortage = changes.isEmpty() ? null : PaintService.shortage(mc.player, changes);
+            return;
+        }
+        if (locked()) {
+            previewBrush = brush.copy();
+            previewOffhand = offhand.copy();
+            previewPalette = currentPalette.copy();
+        }
         style = PaintStyle.current(mc.player, brush);
         boolean simple = style.simple(brush);
         material = PaintMaterials.resolve(mc.player, brush);
         automatic = PaintService.automatic(mc.player, brush);
-        palette = !simple && !PaintMaterials.palette(mc.player, brush).isEmpty();
+        palette = !simple && !currentPalette.isEmpty();
         PaintSelection selected = selection();
         automaticName = !simple && selected != null && automatic
                 ? net.nicguzzo.wands.paint.Pigments.paletteName(selected.anchorState(), selected.face()) : "";
-        if (selected == null || !style.architectural()) geometry = null;
+        if (!locked() || !style.architectural()) geometry = null;
         else if (geometry == null || !geometry.matches(mc.level, selected, style, style.reach(brush))) {
             geometry = ArchitecturalEffects.analyze(mc.level, selected, style, style.reach(brush));
         }
-        changes = selected == null ? Map.of() : PaintService.plan(mc.player, selected, geometry);
+        changes = locked() ? PaintService.plan(mc.player, lock, geometry) : Map.of();
         shortage = changes.isEmpty() ? null : PaintService.shortage(mc.player, changes);
     }
 
     public static void receive(CompoundTag data) {
         Minecraft mc = Minecraft.getInstance();
         if (!equipped(mc) || level != mc.level || slot != slot(mc)) return;
+        if (data.contains(PaintService.MEMORY_SYNC_KEY)) {
+            if (!Compat.getString(data, PaintService.MEMORY_DIMENSION_KEY).orElse("")
+                    .equals(net.nicguzzo.wands.chalk.ChalkService.dimension(mc.level))) return;
+            var memory = MEMORY_SYNC.receive(data);
+            if (memory != null) {
+                remembered = memory.lock();
+                rememberedCells = remembered == null ? Set.of() : Set.copyOf(remembered.cells());
+                memoryReady = true;
+                refresh = 0;
+            }
+            return;
+        }
         var update = SELECTION_SYNC.receive(data);
         if (update == null) return;
         corner = update.corner();
@@ -128,16 +178,18 @@ public final class PaintClient {
     public static boolean use(Minecraft mc) {
         if (!equipped(mc)) return false;
         if (level != mc.level || slot != slot(mc)) tick(mc);
-        if (mc.player.isShiftKeyDown() && mc.hitResult instanceof BlockHitResult hit
+        if (!locked() && !onRemembered && mc.player.isShiftKeyDown() && mc.hitResult instanceof BlockHitResult hit
                 && net.nicguzzo.wands.compat.RefinedStorage.bind(new net.minecraft.world.item.context.UseOnContext(
                         mc.player, net.minecraft.world.InteractionHand.MAIN_HAND, hit))) return false;
-        if (pending || (used && mc.options.keyUse.isDown())) return true;
+        if (!memoryReady || pending || (used && mc.options.keyUse.isDown())) return true;
         used = mc.options.keyUse.isDown();
+        if (suppressHover) refresh = 0;
         suppressHover = false;
-        update(mc, true);
+        if (!locked()) update(mc, false);
         if (selection() != null) {
             pending = true;
-            ChalkClient.sendAim(mc.player, locked() ? WandKeys.PAINT_CONFIRM : WandKeys.PAINT_SELECT, false, false);
+            WandKeys action = locked() ? WandKeys.PAINT_CONFIRM : usingRemembered ? WandKeys.PAINT_RECALL : WandKeys.PAINT_SELECT;
+            ChalkClient.sendAim(mc.player, action, false, false);
         }
         return true;
     }
@@ -191,6 +243,7 @@ public final class PaintClient {
         if (!equipped(mc)) return false;
         ItemStack brush = mc.player.getMainHandItem();
         if (material == null) update(mc, true);
+        if (material == null) return true;
         boolean rectangle = PaintService.rectangle(brush);
         int y = mc.getWindow().getGuiScaledHeight() - 71;
         if (style.simple(brush)) {
@@ -201,7 +254,7 @@ public final class PaintClient {
         if (locked()) {
             if (style == PaintStyle.ORGANIC_BLEND) hint = "apply_blend";
             else hint = style.architectural() ? "apply_effect" : "apply";
-        } else hint = corner != null ? "opposite" : rectangle ? "corner" : "select";
+        } else hint = onRemembered ? "reuse" : corner != null ? "opposite" : rectangle ? "corner" : "select";
         draw(gui, mc, Compat.translatable("paint.wands." + hint), y, TEXT);
         if (shortage != null) { y -= 11; draw(gui, mc, shortage, y, WARNING); }
         if (material.isEmpty() && automaticName.isEmpty()) {
@@ -258,7 +311,9 @@ public final class PaintClient {
         PaintSelection selected = selection();
         String warning = null;
         String hint;
-        if (selected != null && style.requiresWall() && selected.face().getAxis() == Direction.Axis.Y) {
+        if (!locked() && onRemembered) {
+            hint = "reuse";
+        } else if (selected != null && style.requiresWall() && selected.face().getAxis() == Direction.Axis.Y) {
             warning = "effect_wall";
             hint = null;
         } else if (material.isEmpty() && !automatic) {

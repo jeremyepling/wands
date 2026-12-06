@@ -133,7 +133,9 @@ In Creative, equip a fresh brush and aim at a wall with your offhand empty. The 
 
 Press {key:palette_menu} to inspect the tones. Select a tone to see its ten closest face colors, or open the atlas to browse by hue, from dark to light. Suggestions include full blocks (including workstations), stairs, slabs and trapdoors. Click an atlas face to replace the selected tone, then save your palette. Shift + {key:palette_menu} inspects the target's automatic palette when you already have a palette selected.
 
-The brush can target a visible surface from the same distance as Chalk (40 blocks by default). It outlines connected, exposed blocks of the same type and previews their new textures. Right-click to lock the preview, scroll to adjust Amount in steps of 5%, then right-click to paint. Use {key:clear_wand} to cancel.
+The brush can target a visible surface from the same distance as Chalk (40 blocks by default). It outlines connected, exposed blocks of the same type on the targeted face. Right-click to lock that area and preview its new textures. You can look away while adjusting it. Scroll to adjust Amount in steps of 5%, then right-click to paint. Use {key:clear_wand} to cancel.
+
+Aim at the same face of your last surface and right-click to reuse its outline, even after painting it with several materials. Shift + right-click finds a fresh surface from the block under your crosshair.
 
 The atlas heading shows which face you sampled. A barrel lid can turn to face a wall. A smithing table's bottom can only face down, so aim at a ceiling from below to choose that texture. When painting another side with a saved palette, the brush skips swatches it cannot turn toward that side.
 

@@ -38,7 +38,8 @@ final class PaintRender {
         var camera = client.gameRenderer.getMainCamera();
         //?}
         if (!camera.isInitialized()) return;
-        if (outlined != selection) {
+        boolean drawBoundary = !PaintClient.locked() || PaintClient.changes().isEmpty();
+        if (drawBoundary && outlined != selection) {
             var cells = new HashSet<>(selection.cells());
             var border = new java.util.ArrayList<Edge>();
             Direction face = selection.face();
@@ -69,7 +70,7 @@ final class PaintRender {
             case NORTH, SOUTH -> 0.8f;
             case EAST, WEST -> 0.6f;
         };
-        ClientRender.submitGeometry(pose, 1, (matrices, vertices) -> {
+        if (!changes.isEmpty()) ClientRender.submitGeometry(pose, 1, (matrices, vertices) -> {
             for (var entry : changes.entrySet()) {
                 BlockPos cell = entry.getKey();
                 RenderUtils.random.setSeed(cell.asLong());
@@ -81,10 +82,10 @@ final class PaintRender {
                         cell.getY() - origin.getY(), cell.getZ() - origin.getZ(), face, light, shade);
             }
         });
-        Colorf color = PaintClient.locked() ? LOCKED : TARGET;
-        boolean rectangle = PaintService.rectangle(client.player.getMainHandItem());
+        Colorf color = PaintClient.locked() || PaintClient.showingRemembered() ? LOCKED : TARGET;
+        boolean rectangle = !PaintClient.showingRemembered() && PaintService.rectangle(client.player.getMainHandItem());
         List<Edge> boundary = edges;
-        ClientRender.submitGeometry(pose, 0, (matrices, vertices) -> {
+        if (drawBoundary) ClientRender.submitGeometry(pose, 0, (matrices, vertices) -> {
             if (rectangle) drawRectangle(matrices.last().pose(), vertices, selection, color);
             for (var edge : boundary) drawEdge(matrices.last().pose(), vertices, origin, face, edge, color);
         });
