@@ -29,7 +29,6 @@ public class PlayerWand{
         Wand wand=new Wand();
         wand.player=player;
         wand.player_data = getPersistentData(player);
-        WandsMod.log("player_data "+wand.player_data.toString(),true);
 
         player_wand.put(player.getStringUUID(), wand) ;
     }
