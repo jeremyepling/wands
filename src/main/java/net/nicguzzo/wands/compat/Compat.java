@@ -786,9 +786,14 @@ public class Compat {
         *///? }
     }
     static public void consumerAddVertexColor(VertexConsumer consumer, Matrix4f matrix, float x,float y,float z,Colorf c) {
-        //? if >= 1.21 {
-        consumer.addVertex(matrix, x, y, z).setColor(c.r, c.g, c.b, c.a);
-        //? } else {
+        //? if >= 26.1 {
+        // Use a mapped world shader pipeline for these quads. Iris does not override the debug-quads pipeline.
+        consumer.addVertex(matrix, x, y, z).setColor(c.r, c.g, c.b, c.a).setUv(0.5f, 0.5f)
+                .setOverlay(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY)
+                .setLight(0xF000F0).setNormal(0, 1, 0);
+        //? } else if >= 1.21 {
+        /*consumer.addVertex(matrix, x, y, z).setColor(c.r, c.g, c.b, c.a);
+        *///? } else {
 
         /*consumer.vertex(matrix, x, y, z).color(c.r, c.g, c.b, c.a).endVertex();
 
