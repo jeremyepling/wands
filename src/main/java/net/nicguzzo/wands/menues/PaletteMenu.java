@@ -147,7 +147,7 @@ public class PaletteMenu extends AbstractContainerMenu {
         if (pigments != null) {
             if (player.isSpectator() || !player.isAlive()) return false;
             if (id != PigmentPalette.SAVE) return pigments.edit(id);
-            if (player instanceof ServerPlayer server && server.containerMenu == this
+            if (pigments.enabled(id) && player instanceof ServerPlayer server && server.containerMenu == this
                     && PaintMaterials.savePigments(server, palette, pigments)) {
                 server.closeContainer();
                 return true;
