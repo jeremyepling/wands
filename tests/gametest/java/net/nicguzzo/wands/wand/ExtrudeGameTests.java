@@ -128,6 +128,94 @@ public class ExtrudeGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
+    public void contextualExtrudeLocksMarkedBlocksWithoutChangingTheWandMode(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.CREATIVE);
+        var wand = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "diamond_wand")));
+        WandProps.setMode(wand, WandProps.Mode.LINE);
+        WandProps.setAction(wand, WandProps.Action.REPLACE);
+        WandProps.setVal(wand, WandProps.Value.REACH_DISTANCE, 12);
+        player.setItemInHand(InteractionHand.MAIN_HAND, wand);
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_PLANKS));
+        BlockPos first = test.absolutePos(new BlockPos(1, 39, 2));
+        BlockPos end = first.east(3);
+        BlockPos adjoining = end.south(3);
+        BlockPos midpoint = first.east();
+        Vec3 offCenter = Vec3.atBottomCenterOf(midpoint).add(0.31, -0.002, 0.43);
+        var playerWand = PlayerWand.get(player);
+        try {
+            for (int x = 0; x <= 3; x++) {
+                for (int z = 0; z <= 3; z++) {
+                    level.setBlockAndUpdate(first.offset(x, -1, z), Blocks.STONE.defaultBlockState());
+                }
+            }
+            var layout = ChalkService.layout(player);
+            layout.applyPoint(first);
+            layout.applyPoint(end, ChalkColor.RED);
+            layout.applyPoint(adjoining, ChalkColor.YELLOW);
+            layout.finish();
+            player.setPos(midpoint.getX() + 0.5, first.getY(), midpoint.getZ() - 2.5);
+
+            aim(player, midpoint);
+            var marked = ChalkTargeting.clip(level, player, 12);
+            test.assertTrue(marked != null && marked.getBlockPos().equals(midpoint.below()),
+                    "The fixture should first aim directly at the marked floor block");
+            aim(player, midpoint.south(2));
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(playerWand.extrusion == null,
+                    "A lock request after aiming away from the marked block must not reuse the old guide");
+
+            var brush = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "paintbrush")));
+            player.setItemInHand(InteractionHand.MAIN_HAND, brush);
+            aim(player, offCenter);
+            var offCenterHit = ChalkTargeting.clip(level, player, 12);
+            test.assertTrue(offCenterHit != null && offCenterHit.getBlockPos().equals(midpoint.below())
+                            && offCenterHit.getLocation().z > midpoint.getZ() + 0.9,
+                    "The off-center test ray should stay on the marked block near its far edge");
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(playerWand.extrusion == null, "A Paintbrush cannot lock Extrude on a marked block");
+
+            player.setItemInHand(InteractionHand.MAIN_HAND, wand);
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            var lock = playerWand.extrusion;
+            test.assertTrue(lock != null && lock.selection().from().equals(first) && lock.selection().to().equals(end)
+                            && countWall(player, first, end) == 0,
+                    "A Line wand aimed near the edge of a chalk-marked block should lock just that wall");
+            test.assertTrue(WandProps.getMode(wand) == WandProps.Mode.LINE && WandProps.getAction(wand) == WandProps.Action.REPLACE,
+                    "Contextual lock should keep the saved mode and action");
+
+            WandProps.setMode(wand, WandProps.Mode.DIRECTION);
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            test.assertTrue(playerWand.extrusion == null && countWall(player, first, end) == 0,
+                    "Changing the saved mode should cancel the locked wall before confirmation");
+
+            WandProps.setMode(wand, WandProps.Mode.LINE);
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(playerWand.extrusion != null, "The same marked block should still offer contextual Extrude");
+            aim(player, midpoint.south(2));
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            var intended = ExtrudeGeometry.wall(first, end, 4);
+            test.assertTrue(playerWand.extrusion == null && intended.stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.OAK_PLANKS))
+                            && level.getBlockState(end.south()).isAir() && level.getBlockState(adjoining).isAir(),
+                    "Confirmation from away should finish only the locked wall and release it");
+            test.assertTrue(WandProps.getMode(wand) == WandProps.Mode.LINE && WandProps.getAction(wand) == WandProps.Action.REPLACE,
+                    "Building the contextual wall should keep the saved mode and action");
+            test.succeed();
+        } finally {
+            for (int x = 0; x <= 3; x++) {
+                for (int z = 0; z <= 3; z++) {
+                    for (int y = -1; y <= 3; y++) {
+                        level.setBlockAndUpdate(first.offset(x, y, z), Blocks.AIR.defaultBlockState());
+                    }
+                }
+            }
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
     public void extrudeRejectsBeyondGuideRangeAndStaleLocks(GameTestHelper test) {
         var level = test.getLevel();
         ServerPlayer player = test.makeMockServerPlayerInLevel();
@@ -343,7 +431,11 @@ public class ExtrudeGameTests implements FabricGameTest {
     }
 
     private static void aim(ServerPlayer player, BlockPos position) {
-        Vec3 direction = Vec3.atBottomCenterOf(position).add(0, -0.002, 0).subtract(player.getEyePosition());
+        aim(player, Vec3.atBottomCenterOf(position).add(0, -0.002, 0));
+    }
+
+    private static void aim(ServerPlayer player, Vec3 target) {
+        Vec3 direction = target.subtract(player.getEyePosition());
         player.setYRot((float) Math.toDegrees(Math.atan2(-direction.x, direction.z)));
         player.setXRot((float) Math.toDegrees(Math.atan2(-direction.y, Math.hypot(direction.x, direction.z))));
     }
