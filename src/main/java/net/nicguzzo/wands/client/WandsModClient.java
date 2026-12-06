@@ -246,7 +246,11 @@ public class WandsModClient {
                 boolean pressed = Compat.isKeyDown(window, keyCode);
                 boolean wasPressed = prevKeyState.contains(keyCode);
 
-                if (pressed && !wasPressed) {
+                // A tap can start and finish between ticks. Keep the queued Palette shortcut
+                // alongside raw polling, which also works when another binding uses the same key.
+                boolean paletteTap = !pressed && key == WandsMod.WandKeys.PALETTE_MENU && PaintClient.equipped(client)
+                        && km.consumeClick();
+                if ((pressed && !wasPressed) || paletteTap) {
                     if (PaintClient.key(client, key)) continue;
                     // Skip keys consumed by ModeSelector, BlueprintCarousel, or client-only Handbook
                     if (key == WandsMod.WandKeys.HANDBOOK || ModeSelectorScreen.consumesKey(key) || BlueprintCarouselScreen.consumesKey(key)) continue;
