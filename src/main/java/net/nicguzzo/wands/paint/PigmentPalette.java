@@ -23,12 +23,19 @@ public final class PigmentPalette {
     public static final int MATCHES = 10;
     public static final int SELECT = 0, CHOOSE = 64, REPLACE = 80, ADD = 81, REMOVE = 82,
             LEFT = 83, RIGHT = 84, SORT = 85, RESET = 86, SAVE = 87;
+    // Menu button IDs fit even the older one-byte protocol. Picks are relative to the open page.
+    public static final int ATLAS_PICK = 0, ATLAS_OPEN = 88, ATLAS_BACK = 89,
+            ATLAS_PREV = 90, ATLAS_NEXT = 91, ATLAS_HUE = 92;
+    public static final int ATLAS_PAGE_SIZE = 40;
+    private static final PigmentAtlas.Hue[] HUES = PigmentAtlas.Hue.values();
     private static final String SOURCE = "PigmentSource", TONES = "PigmentTones";
     private final Face source;
     private final List<Face> swatches;
     private final List<Face> automatic;
     private List<Face> alternatives;
     private int selected, candidate;
+    private PigmentAtlas.Hue atlasHue;
+    private int atlasPage;
 
     private PigmentPalette(Face source, List<Face> initial) {
         this.source = source;
@@ -106,6 +113,20 @@ public final class PigmentPalette {
     public List<Face> swatches() { return Collections.unmodifiableList(swatches); }
     public List<Face> alternatives() { return alternatives; }
 
+    public boolean atlasOpen() { return atlasHue != null; }
+    public PigmentAtlas.Hue atlasHue() { return atlasHue; }
+    public int atlasPage() { return atlasPage; }
+    public int atlasPages() {
+        if (!atlasOpen()) return 0;
+        return (PigmentAtlas.faces(source.face(), atlasHue).size() + ATLAS_PAGE_SIZE - 1) / ATLAS_PAGE_SIZE;
+    }
+    public List<Face> atlasFaces() {
+        if (!atlasOpen()) return List.of();
+        List<Face> group = PigmentAtlas.faces(source.face(), atlasHue);
+        int start = atlasPage * ATLAS_PAGE_SIZE;
+        return group.subList(start, Math.min(group.size(), start + ATLAS_PAGE_SIZE));
+    }
+
     private void select(int slot) {
         selected = slot;
         alternatives = Pigments.nearest(swatches.get(selected), source.face(), MATCHES);
@@ -113,13 +134,23 @@ public final class PigmentPalette {
     }
 
     public boolean enabled(int action) {
+        if (atlasOpen()) {
+            if (action >= ATLAS_HUE && action < ATLAS_HUE + HUES.length)
+                return !PigmentAtlas.faces(source.face(), HUES[action - ATLAS_HUE]).isEmpty();
+            return switch (action) {
+                case ATLAS_BACK -> true;
+                case ATLAS_PREV -> atlasPage > 0;
+                case ATLAS_NEXT -> atlasPage + 1 < atlasPages();
+                default -> action >= ATLAS_PICK && action < ATLAS_PICK + atlasFaces().size();
+            };
+        }
         return switch (action) {
             case LEFT -> selected > 0;
             case RIGHT -> selected + 1 < swatches.size();
             case REMOVE -> swatches.size() > 1;
             case REPLACE -> !alternatives.isEmpty() && !swatches.get(selected).equals(alternatives.get(candidate));
             case ADD -> swatches.size() < MAX_TONES && !alternatives.isEmpty();
-            case SORT, RESET, SAVE -> true;
+            case SORT, RESET, SAVE, ATLAS_OPEN -> true;
             default -> action >= SELECT && action < SELECT + swatches.size()
                     || action >= CHOOSE && action < CHOOSE + alternatives.size();
         };
@@ -127,7 +158,23 @@ public final class PigmentPalette {
 
     public boolean edit(int action) {
         if (!enabled(action)) return false;
-        if (action >= SELECT && action < SELECT + swatches.size()) {
+        if (atlasOpen()) {
+            if (action == ATLAS_BACK) atlasHue = null;
+            else if (action == ATLAS_PREV) atlasPage--;
+            else if (action == ATLAS_NEXT) atlasPage++;
+            else if (action >= ATLAS_HUE) {
+                atlasHue = HUES[action - ATLAS_HUE];
+                atlasPage = 0;
+            } else {
+                swatches.set(selected, atlasFaces().get(action - ATLAS_PICK));
+                atlasHue = null;
+                select(selected);
+            }
+        } else if (action == ATLAS_OPEN) {
+            Face tone = swatches.get(selected);
+            atlasHue = PigmentAtlas.hue(tone);
+            atlasPage = Math.max(0, PigmentAtlas.faces(source.face(), atlasHue).indexOf(tone)) / ATLAS_PAGE_SIZE;
+        } else if (action >= SELECT && action < SELECT + swatches.size()) {
             select(action - SELECT);
         } else if (action >= CHOOSE && action < CHOOSE + alternatives.size()) {
             candidate = action - CHOOSE;
