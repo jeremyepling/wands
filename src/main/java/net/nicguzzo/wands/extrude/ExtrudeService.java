@@ -3,6 +3,7 @@ package net.nicguzzo.wands.extrude;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.nicguzzo.wands.WandsMod.WandKeys;
@@ -12,6 +13,7 @@ import net.nicguzzo.wands.chalk.ChalkTargeting;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.WandItem;
 import net.nicguzzo.wands.networking.Networking;
+import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.utils.WandUtils;
 import net.nicguzzo.wands.wand.PlayerWand;
 import net.nicguzzo.wands.wand.Wand;
@@ -22,7 +24,7 @@ public final class ExtrudeService {
     private static final String HEIGHT = "Height";
 
     public record Lock(Level level, ItemStack stack, ExtrudeSelection selection,
-                       ChalkLayout.Drawing source) {}
+                       ChalkLayout.Drawing source, WandProps.Mode mode, WandProps.Action action) {}
 
     private ExtrudeService() {}
 
@@ -30,13 +32,26 @@ public final class ExtrudeService {
         return stack.getItem() instanceof WandItem && WandProps.getMode(stack) == WandProps.Mode.EXTRUDE;
     }
 
+    public static boolean canExtrude(ItemStack stack) {
+        return stack.getItem() instanceof WandItem && !PaintService.isBrush(stack)
+                && (!isExtrude(stack) || WandProps.getAction(stack) == WandProps.Action.PLACE);
+    }
+
+    public static ChalkTargeting.BuildTarget target(Level level, Player player,
+                                                   Wand wand, ChalkLayout layout, double range) {
+        ItemStack stack = player.getMainHandItem();
+        if (!canExtrude(stack) || layout.drawings().isEmpty()) return null;
+        if (isExtrude(stack)) return ChalkTargeting.extrudeTarget(level, player, layout, range);
+        if (wand == null || wand.pin.isActive() || wand.getP1() != null || player.isShiftKeyDown()) return null;
+        return ChalkTargeting.markedBlock(level, player, layout, range);
+    }
+
     public static void handle(ServerPlayer player, WandKeys command) {
         Wand wand = PlayerWand.get(player);
         if (wand == null) return;
         ItemStack stack = player.getMainHandItem();
         Lock lock = wand.extrusion;
-        if (!player.isAlive() || player.isSpectator() || !isExtrude(stack)
-                || WandProps.getAction(stack) != WandProps.Action.PLACE) {
+        if (!player.isAlive() || player.isSpectator() || !canExtrude(stack)) {
             cancel(player, wand);
             return;
         }
@@ -51,10 +66,10 @@ public final class ExtrudeService {
         switch (command) {
             case EXTRUDE_LOCK -> {
                 if (lock == null) {
-                    var target = ChalkTargeting.extrudeTarget(level, player, layout, ChalkService.range());
+                    var target = target(level, player, wand, layout, ChalkService.range());
                     ExtrudeSelection selection = ExtrudeSelection.from(layout, target);
                     if (selection != null) {
-                        wand.extrusion = new Lock(level, stack, selection, target.drawing());
+                        wand.extrusion = new Lock(level, stack, selection, target.drawing(), WandProps.getMode(stack), WandProps.getAction(stack));
                     }
                 }
             }
@@ -91,7 +106,7 @@ public final class ExtrudeService {
 
     private static boolean sameTool(ServerPlayer player, Lock lock) {
         ItemStack held = player.getMainHandItem();
-        return held == lock.stack() && Compat.player_level(player) == lock.level() && isExtrude(held);
+        return held == lock.stack() && Compat.player_level(player) == lock.level() && WandProps.getMode(held) == lock.mode() && WandProps.getAction(held) == lock.action();
     }
 
     private static void cancel(ServerPlayer player, Wand wand) {
