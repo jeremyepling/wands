@@ -99,7 +99,8 @@ public class ClientNetworking {
         }
     }
     static public void ReceivePlayerData(CompoundTag player_data) {
-        if (player_data != null && player_data.contains(net.nicguzzo.wands.paint.PaintService.SYNC_KEY)) {
+        if (player_data != null && (player_data.contains(net.nicguzzo.wands.paint.PaintService.SYNC_KEY)
+                || player_data.contains(net.nicguzzo.wands.paint.PaintService.MEMORY_SYNC_KEY))) {
             net.nicguzzo.wands.client.PaintClient.receive(player_data);
             return;
         }

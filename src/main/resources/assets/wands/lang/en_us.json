@@ -504,6 +504,7 @@
   "paint.wands.rectangle": "Rectangle",
   "paint.wands.surface": "Surface",
   "paint.wands.choose": "Hold a block or palette in your offhand",
+  "paint.wands.reuse": "Right-click: Last surface  ·  Shift + right-click: Find new",
   "paint.wands.select": "Right-click to select surface",
   "paint.wands.corner": "Right-click to mark first corner",
   "paint.wands.opposite": "Right-click the opposite corner",
