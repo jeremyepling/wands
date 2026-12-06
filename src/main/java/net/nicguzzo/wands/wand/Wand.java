@@ -5,7 +5,6 @@ import net.minecraft.world.entity.EquipmentSlot;
 //?}
 //?if  >= 1.20.5 {
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.world.item.component.Tool;
 import net.minecraft.advancements.AdvancementHolder;
 //?}
 //?if  >= 1.21.11 {
@@ -27,12 +26,12 @@ import net.minecraft.server.ServerAdvancementManager;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
+import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.stats.Stats;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
-import net.minecraft.tags.ItemTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -48,15 +47,16 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.properties.SlabType;
-import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
+import net.nicguzzo.wands.compat.PoweredMining;
 import net.nicguzzo.wands.compat.RcId;
 import net.nicguzzo.wands.compat.claims.ClaimDispatch;
 import net.nicguzzo.wands.config.WandsConfig;
@@ -127,19 +127,13 @@ public class Wand {
     public Vec3 hit;
     public ItemStack wand_stack;
     private boolean restricted_destroy=false;
-
-    enum ToolType {
-        PICKAXE,
-        AXE,
-        SHOVEL,
-        HOE,
-        SHEAR
-    }
+    private boolean claimDenied;
+    public boolean unloadedChunkDenied;
 
     static class WandTool {
         boolean empty = true;
         ItemStack tool = null;
-        ToolType tooltype = null;
+        EnumSet<ToolHelper.ToolType> toolTypes = EnumSet.noneOf(ToolHelper.ToolType.class);
     }
     //ItemStack[] tools = new ItemStack[9 + 27];
     WandTool[] tools = new WandTool[9 + 27];
@@ -332,6 +326,34 @@ public class Wand {
     public boolean paletteCycleActive = false;
     public int paletteCycleIndex = 0;
 
+    // Blueprint / Paste tracking
+    public int pasteRemainingBlocks = 0;
+    public int pasteTotalBlocks = 0;
+
+    public String getActiveBlueprintId() {
+        if (this.player_data == null) return "";
+        return Compat.getString(this.player_data, "ActiveBlueprint").orElse("");
+    }
+
+    public void setActiveBlueprintId(String id) {
+        if (this.player_data == null) {
+            this.player_data = new CompoundTag();
+        }
+        this.player_data.putString("ActiveBlueprint", id != null ? id : "");
+        this.force_render = true;
+    }
+
+    public List<CopyBuffer> getActivePasteBuffer() {
+        String activeId = getActiveBlueprintId();
+        if (!activeId.isEmpty() && this.player != null) {
+            InventoryManager.BlueprintEntry entry = InventoryManager.findBlueprintById(this.player, activeId);
+            if (entry != null) {
+                return net.nicguzzo.wands.items.BlueprintItem.getCopyBuffer(entry.stack);
+            }
+        }
+        return this.copy_paste_buffer;
+    }
+
     private final BlockPos.MutableBlockPos tmp_pos = new BlockPos.MutableBlockPos();
     InventoryManager inventory;
     public int MAX_COPY_VOL = WandsConfig.max_limit;
@@ -344,7 +366,6 @@ public class Wand {
     public boolean prnt = false;
     public int limit = WandsConfig.max_limit;
     public boolean slab_stair_bottom = true;
-    static boolean once = true;
 
     WandMode[] modes = null;
 
@@ -399,13 +420,15 @@ public class Wand {
     public void do_or_preview(Player player, Level level, BlockState block_state, BlockPos pos, Direction side,
                               Vec3 hit, ItemStack wand_stack, WandItem wand_item,
                               boolean prnt) {
-        if (wand_stack == null || wand_item == null)
+        if (!WandUtils.is_wand(wand_stack) || wand_item == null)
             return;
         this.limit = wand_item.limit;
         if (limit > WandsConfig.max_limit) {
             this.limit = WandsConfig.max_limit;
         }
         this.restricted_destroy=false;
+        this.claimDenied = false;
+        this.unloadedChunkDenied = false;
         this.unbreakable = wand_item.unbreakable;
         this.removes_water = wand_item.removes_water;
         this.removes_lava = wand_item.removes_lava;
@@ -475,20 +498,22 @@ public class Wand {
             return;
         }
 
-        if (once) {
-            once = false;
-            WandsMod.config.generate_lists();
+        if (WandsMod.config != null) {
+            WandsMod.config.ensureListsGenerated();
         }
         boolean is_copy_paste = mode == Mode.COPY || mode == Mode.PASTE;
 
         valid = false;
 
 
+        offhand_block = null;
         offhand = player.getOffhandItem();
         has_offhand = false;
+        has_pickaxe = false;
         has_hoe = false;
         has_shovel = false;
         has_axe = false;
+        has_shear = false;
         update_tools();
         if (offhand != null && WandUtils.is_shulker(offhand)) {
             offhand = null;
@@ -524,19 +549,16 @@ public class Wand {
             }
         }
         detect_bucket();
-        this.has_water_potion = false;
-        if (offhand != null && offhand.getItem() instanceof PotionItem) {
-
-            this.has_water_potion=WandUtils.hasWaterPotion(offhand);
-
-            if (!creative && has_water_potion) {
-                if (inventory.n_water_buckets_in_inventory < 2) {
-                    has_water_potion = false;
-                    if (!preview) {
-                        Compat.displayClientMessage(player,Compat.translatable("wands.message.need_water_buckets").withStyle(ChatFormatting.RED), false);
-                    }
-                    return;
+        has_water_potion = use && offhand != null && offhand.getItem() instanceof PotionItem
+                && WandUtils.hasWaterPotion(offhand);
+        if (!creative && ((has_water_bucket && mode != Mode.COPY) || has_water_potion)) {
+            inventory.n_water_buckets_in_inventory = inventory.countWaterBuckets();
+            if (has_water_potion && inventory.n_water_buckets_in_inventory < 2) {
+                has_water_potion = false;
+                if (!preview) {
+                    Compat.displayClientMessage(player,Compat.translatable("wands.message.need_water_buckets").withStyle(ChatFormatting.RED), false);
                 }
+                return;
             }
         }
         boolean has_torch = false;
@@ -590,6 +612,8 @@ public class Wand {
         }
         inventory.update_inv_aux();
         inventory.resetBlocksSentToInv();
+        // Modes may return early with no targets. Only the client reuses a preview.
+        if (!preview) block_buffer.reset();
         //process the current mode
         int m = mode.ordinal();
         if ( m < modes.length && modes[m] != null) {
@@ -603,6 +627,7 @@ public class Wand {
 
         // Notify player when keep-start is active but mode and action have nothing to do
         if (!preview && block_buffer.get_length() == 0
+                && !unloadedChunkDenied
                 && !WandProps.getFlag(wand_stack, WandProps.Flag.CLEAR_P1)
                 && mode != Mode.COPY && mode != Mode.BLAST) {
             Compat.displayClientMessage(player,
@@ -612,102 +637,32 @@ public class Wand {
                 true);
         }
 
-        // Copy and Paste modes use global limit instead of wand limit
-        int effectiveLimit = (mode == Mode.COPY || mode == Mode.PASTE) ? WandsConfig.max_limit : limit;
+        // Copy mode uses global limit; Paste mode uses wand tier limit so incremental pasting works
+        int effectiveLimit = (mode == Mode.COPY) ? WandsConfig.max_limit : limit;
 
-        //server stuff
-        //WandsMod.log(" using palette seed: " + palette.seed,prnt);
         if (!preview) {
+            boolean materialAction = !destroy && !use && mode != Mode.COPY && mode != Mode.BLAST;
+            if (materialAction) {
+                preparePlacementMaterials(effectiveLimit);
+            }
+            if (!creative && (mode == Mode.BLAST || (materialAction && !has_water_bucket && !has_empty_bucket))) {
+                inventory.accountMaterials(this, false);
+                if (materialAction && !has_bucket) inventory.countExternalMaterials(this);
+                block_accounting.forEach((item, count) -> {
+                    if (count.needed > count.available()) {
+                        Compat.displayClientMessage(player, Compat.translatable("wands.message.material_shortage",
+                                Compat.translatable(item.getDescriptionId()), count.available(), count.needed)
+                                .withStyle(ChatFormatting.RED), false);
+                    }
+                });
+            }
             undoManager.beginAction();
-            //log(" using palette seed: " + palette_seed);
-            if (limit_reached && (mode != Mode.VEIN)) {
-                Compat.displayClientMessage(player,Compat.translatable("wands.message.wand_limit_reached").withStyle(ChatFormatting.RED), false);
+            if (limit_reached && mode != Mode.VEIN) {
+                Compat.displayClientMessage(player, Compat.translatable("wands.message.wand_limit_reached")
+                        .withStyle(ChatFormatting.RED), false);
             }
-            if (mode != Mode.BLAST) {
-                if (palette.has_palette && !destroy && !use && !is_copy_paste) {
-                    for (int a = 0; a < block_buffer.get_length() && a < effectiveLimit; a++) {
-                        if (!replace && replace_mode != 2 && !can_place(level.getBlockState(block_buffer.get(a)), block_buffer.get(a))) {
-                            block_buffer.state[a] = null;
-                            block_buffer.item[a] = null;
-                            continue;
-                        }
-                        BlockState st = block_buffer.state[a];
-                        if (st == null) {
-                            continue;
-                        }
-                        Item it = block_buffer.item[a];
-                        if (it == null) {
-                            continue;
-                        }
-                        BlockAccounting pa = block_accounting.get(it);
-                        if (pa == null) {
-                            //log("no palette accounting found for "+ps.stack.getItem());
-                            continue;
-                        }
-                        pa.needed++;
-
-                        if (st.getBlock() instanceof SlabBlock) {
-                            if (st.getValue(SlabBlock.TYPE) == SlabType.DOUBLE) {
-                                pa.needed++;
-                            }
-                        } else {
-                            if (st.getBlock() instanceof SnowLayerBlock) {
-                                int sn = st.getValue(SnowLayerBlock.LAYERS);
-                                pa.needed += sn - 1;
-                            }
-                        }
-                    }
-                } else {
-                    if (!is_copy_paste) {
-                        if (has_bucket) {
-                            if (!validate_bucket_for_server()) return;
-                        }
-                        boolean buckets= has_empty_bucket || has_water_bucket || has_lava_bucket || has_powder_snow_bucket;
-                        if (buckets) {
-                            BlockAccounting lava_pa = new BlockAccounting();
-                            BlockAccounting snow_pa = new BlockAccounting();
-                            for (int a = 0; a < block_buffer.get_length() && a < effectiveLimit; a++) {
-                                apply_bucket_accounting(lava_pa, snow_pa, a);
-                            }
-                            block_accounting.put(Items.LAVA_BUCKET, lava_pa);
-                            block_accounting.put(Items.POWDER_SNOW_BUCKET, snow_pa);
-                        } else {
-                            BlockAccounting pa = new BlockAccounting();
-                            for (int a = 0; a < block_buffer.get_length() && a < effectiveLimit; a++) {
-                                if (!replace && replace_mode != 2 && !destroy && !use && !can_place(level.getBlockState(block_buffer.get(a)), block_buffer.get(a))) {
-                                    block_buffer.state[a] = null;
-                                    block_buffer.item[a] = null;
-                                } else {
-                                    pa.needed++;
-                                }
-                            }
-                            if (block_buffer.get_length() > 0 && pa.needed > 0) {
-                                block_accounting.put(block_buffer.item[0], pa);
-                            }
-                        }
-                    } else {
-                        //copy paste
-                        for (int a = 0; a < block_buffer.get_length() && a < effectiveLimit; a++) {
-                            if (!replace && replace_mode != 2 && !destroy && !can_place(level.getBlockState(block_buffer.get(a)), block_buffer.get(a))) {
-                                block_buffer.state[a] = null;
-                                block_buffer.item[a] = null;
-                            } else {
-                                BlockAccounting pa = block_accounting.get(block_buffer.item[a]);
-                                if (pa == null) {
-                                    pa = new BlockAccounting();
-                                    pa.needed++;
-                                    block_accounting.put(block_buffer.item[a], pa);
-                                } else {
-                                    pa.needed++;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            //deal with inventory
-            inventory.check_inventory(this);
-
+            float initialXpProgress = player.experienceProgress;
+            int initialXpLevel = player.experienceLevel;
             int placed = 0;
             no_use_action = false;
 
@@ -737,13 +692,11 @@ public class Wand {
                         if (item != null) {
                             pa = block_accounting.get(item);
                         }
-                        if ((destroy || use || creative || has_empty_bucket ||
-                                (has_water_bucket && inventory.n_water_buckets_in_inventory>0) ||
-                                (pa != null && pa.placed < pa.in_player))//survival has blocks in inventory
-                        ) {
-                            if (place_block(tmp_pos, block_buffer.state[a])) {
-                                if (pa != null)
-                                    pa.placed++;
+                        boolean needsMaterials = !destroy && !use && !creative && !has_empty_bucket && !has_water_bucket;
+                        if (destroy || use || creative || has_empty_bucket ||
+                                (has_water_bucket && inventory.n_water_buckets_in_inventory > 0) ||
+                                (pa != null && pa.placed < pa.available())) {
+                            if (place_block(tmp_pos, block_buffer.state[a], item, needsMaterials ? pa : null)) {
                                 placed++;
                             }
                         }
@@ -757,12 +710,17 @@ public class Wand {
                 }
                 modes[m].action(this);
 
+                undoManager.finishAction(level);
                 inventory.remove_from_inventory(this, placed);
                 player.inventoryMenu.broadcastChanges();
+                if (initialXpProgress != player.experienceProgress || initialXpLevel != player.experienceLevel) {
+                    ((ServerPlayer) player).connection.send(new ClientboundSetExperiencePacket(
+                            player.experienceProgress, player.totalExperience, player.experienceLevel));
+                }
             }
             //System.out.println("placed " + placed);
             // Use action produced no results: check the clicked block for warnings
-            if (use && placed == 0 && !no_tool && !damaged_tool && !creative) {
+            if (use && placed == 0 && !no_tool && !damaged_tool && !creative && WandUtils.isChunkLoaded(level, pos)) {
                 BlockState clickedState = level.getBlockState(pos);
                 if (!WandUtils.has_use_action(clickedState) && !can_shear(clickedState)) {
                     no_use_action = true;
@@ -789,6 +747,14 @@ public class Wand {
                         }
                     }
                 }
+                if (mode == Mode.PASTE && placed > 0 && !WandsMod.config.disable_info_messages) {
+                    int rem = Math.max(0, pasteRemainingBlocks - placed);
+                    if (rem > 0) {
+                        Compat.displayClientMessage(player, Compat.literal("Pasted " + placed + " blocks (" + rem + " remaining)"), true);
+                    } else if (pasteTotalBlocks > 0) {
+                        Compat.displayClientMessage(player, Compat.literal("Paste complete! (" + placed + " placed)"), true);
+                    }
+                }
                 if (!is.isEmpty()) {
                     Networking.SendSndPacket((ServerPlayer) player,pos, destroy, is, send_sound);
 
@@ -799,6 +765,12 @@ public class Wand {
                 no_tool = false;
                 damaged_tool = false;
                 needed_tool = "";
+            }
+            if (claimDenied) {
+                Compat.displayClientMessage(player, Compat.translatable("wands.message.claimed_chunk").withStyle(ChatFormatting.RED), true);
+            }
+            if (unloadedChunkDenied) {
+                Compat.displayClientMessage(player, Compat.translatable("wands.message.unloaded_chunks").withStyle(ChatFormatting.RED), true);
             }
         }
         // Clear P1/P2 after placement, but Copy mode keeps them for bbox extension
@@ -832,7 +804,14 @@ public class Wand {
                 this.use = false;
             }
         }
-        inventory.detect_water_bucket(this);
+    }
+
+    private boolean canConvertToMud(BlockState state) {
+        //?if < 26.3 {
+        return use && has_water_potion && state.is(BlockTags.CONVERTABLE_TO_MUD);
+        //?} else {
+        /*return use && has_water_potion && state.is(BlockTags.CONVERTIBLE_TO_MUD);
+        *///?}
     }
 
     /** Maps bucket type to the corresponding block_state for preview and placement. */
@@ -869,62 +848,72 @@ public class Wand {
         }
     }
 
-    /**
-     * Re-validates bucket state on the server side before placement.
-     * In creative mode, always allows. In survival, checks for a second water bucket.
-     * Returns false if placement should be aborted.
-     */
-    private boolean validate_bucket_for_server() {
-        has_bucket = false;
-        if (has_water_bucket || has_lava_bucket || has_powder_snow_bucket) {
-            if (creative) {
-                has_bucket = true;
-                if (has_water_bucket) {
-                    block_state = Blocks.WATER.defaultBlockState();
+    private void preparePlacementMaterials(int limit) {
+        for (int i = 0; i < block_buffer.get_length() && i < limit; i++) {
+            BlockState state = block_buffer.state[i];
+            Item item = block_buffer.item[i];
+            if (state == null || item == null) continue;
+            BlockPos pos = block_buffer.get(i);
+            if (!WandUtils.isChunkLoaded(level, pos)) {
+                block_buffer.state[i] = null;
+                block_buffer.item[i] = null;
+                continue;
+            }
+            BlockState existing = level.getBlockState(pos);
+            if (!has_bucket && !replace && replace_mode != 2 && !can_place(existing, pos)) {
+                block_buffer.state[i] = null;
+                block_buffer.item[i] = null;
+                continue;
+            }
+            if (!creative && !has_empty_bucket && !has_water_bucket) {
+                BlockPos targetPos = pos;
+                BlockState resolved = state;
+                if (!has_bucket) {
+                    if (state.getBlock() instanceof SnowLayerBlock) {
+                        BlockState below = level.getBlockState(pos.below());
+                        if (below.getBlock() instanceof SnowLayerBlock && below.getValue(SnowLayerBlock.LAYERS) < 8) {
+                            targetPos = pos.below();
+                            existing = below;
+                            resolved = state.setValue(SnowLayerBlock.LAYERS, below.getValue(SnowLayerBlock.LAYERS) + 1);
+                        }
+                    }
+                    resolved = resolvePlacementState(targetPos, resolved);
+                    if (resolved == null) continue;
                 }
-                if (has_lava_bucket) {
-                    block_state = Blocks.LAVA.defaultBlockState();
-                }
-                if (has_powder_snow_bucket) {
-                    block_state = Blocks.POWDER_SNOW.defaultBlockState();
-                }
-            } else {
-                has_bucket = true;
-                if (has_water_bucket) {
-                    block_state = Blocks.WATER.defaultBlockState();
-                }
-                if (has_lava_bucket) {
-                    block_state = Blocks.LAVA.defaultBlockState();
-                }
-                if (has_powder_snow_bucket) {
-                    block_state = Blocks.POWDER_SNOW.defaultBlockState();
-                }
+                boolean needsReplace = (replace_mode == 2) && !existing.isAir() && !replace_fluid(existing);
+                boolean breaksExisting = (replace || needsReplace) && !existing.isAir();
+                block_accounting.computeIfAbsent(item, ignored -> new BlockAccounting()).needed += placementCost(existing, resolved, breaksExisting);
             }
         }
-        if (has_empty_bucket) {
-            has_bucket = true;
-            block_state = Blocks.AIR.defaultBlockState();
-        }
-        return true;
     }
 
-    /** Sets buffer state/item for a single bucket entry and increments accounting for lava/powder snow. */
-    private void apply_bucket_accounting(BlockAccounting lava_pa,BlockAccounting snow_pa, int a) {
-        //if ( has_empty_bucket ) {
-
-            if(block_buffer.item[a]==Items.LAVA_BUCKET){
-                lava_pa.needed++;
-            } else if(block_buffer.item[a]==Items.POWDER_SNOW_BUCKET){
-                snow_pa.needed++;
+    private int placementCost(BlockState existing, BlockState target, boolean breaksExisting) {
+        int cost = materialCost(target);
+        if (!breaksExisting && !has_bucket && existing != null && target != null && existing.is(target.getBlock())) {
+            int existingCost = materialCost(existing);
+            if (cost > existingCost) {
+                return cost - existingCost;
             }
-        //}else {
-        //       block_buffer.state[a] = block_state;
-//            if (has_lava_bucket || has_powder_snow_bucket) {
-//                block_buffer.item[a] = bucket.getItem();
-//                pa.needed++;
-//            }
-        //}
+        }
+        return cost;
+    }
 
+    private int materialCost(BlockState state) {
+        if (state != null && !has_bucket) {
+            Block blk = state.getBlock();
+            if (blk instanceof SlabBlock && state.getValue(SlabBlock.TYPE) == SlabType.DOUBLE) return 2;
+            if (blk instanceof SnowLayerBlock) return state.getValue(SnowLayerBlock.LAYERS);
+            if (blk instanceof CandleBlock) return state.getValue(CandleBlock.CANDLES);
+            if (blk instanceof SeaPickleBlock) return state.getValue(SeaPickleBlock.PICKLES);
+            if (blk instanceof TurtleEggBlock) return state.getValue(TurtleEggBlock.EGGS);
+            //?if >= 1.21.5 {
+            if (blk instanceof SegmentableBlock seg) return state.getValue(seg.getSegmentAmountProperty());
+            //?} else {
+            /*if (blk instanceof PinkPetalsBlock) return state.getValue(PinkPetalsBlock.AMOUNT);
+            *///?}
+            if (blk instanceof MultifaceBlock) return Math.max(1, MultifaceBlock.availableFaces(state).size());
+        }
+        return 1;
     }
 
     public void skip() {
@@ -1010,12 +999,17 @@ public class Wand {
     }
 
     public BlockState get_state(int y, BlockState state_behind_block) {
+        return get_state(pos.getX(), y, pos.getZ(), state_behind_block);
+    }
+
+    public BlockState get_state(int x, int y, int z, BlockState state_behind_block) {
         BlockState st = block_state;
+        BlockPos bp = new BlockPos(x, y, z);
         if (palette.has_palette) {
             int min_y = Compat.isInsideBuildHeight(level,block_buffer.min_y) ? block_buffer.min_y : 0;
             int max_y = Compat.isInsideBuildHeight(level,block_buffer.max_y) ? block_buffer.max_y : 0;
 
-            st = palette.get_state(this, min_y, max_y, y);
+            st = palette.get_state(this, min_y, max_y, bp, y);
         } else {
             if (offhand_state != null && !offhand_state.isAir()) {
 
@@ -1034,7 +1028,9 @@ public class Wand {
                     }
                 }
             }
-            st = state_for_placement(st, null);
+            if (!destroy && !use) {
+                st = state_for_placement(st, bp);
+            }
         }
 
         return st;
@@ -1045,6 +1041,38 @@ public class Wand {
             return state.getBlock().asItem();
         }
         return null;
+    }
+
+    private BlockPlaceContext placementContext(BlockState st, BlockPos bp) {
+        BlockPos target = bp != null ? bp : pos;
+        Vec3 clickLoc = new Vec3(
+                target.getX() + (hit.x - Math.floor(hit.x)),
+                target.getY() + (hit.y - Math.floor(hit.y)),
+                target.getZ() + (hit.z - Math.floor(hit.z))
+        );
+        BlockHitResult hit_res = new BlockHitResult(clickLoc, side, target, true);
+        return new ReplaceClickedContext(level, player, st.getBlock().asItem().getDefaultInstance(), hit_res);
+    }
+
+    private BlockState resolvePlacementState(BlockPos blockPos, BlockState state) {
+        if (state == null) return null;
+        Block blk = state.getBlock();
+        if (blk instanceof CrossCollisionBlock || blk instanceof DoorBlock) {
+            BlockHitResult hit_res = new BlockHitResult(
+                    new Vec3(blockPos.getX() + 0.5, blockPos.getY() + 1.0, blockPos.getZ() + 0.5),
+                    side, blockPos, true);
+            BlockPlaceContext pctx = new ReplaceClickedContext(level, player, blk.asItem().getDefaultInstance(), hit_res);
+            state = blk.getStateForPlacement(pctx);
+            if (state == null) return null;
+        }
+        return state_for_placement(state, blockPos);
+    }
+
+    private static final class ReplaceClickedContext extends BlockPlaceContext {
+        private ReplaceClickedContext(Level level, Player player, ItemStack stack, BlockHitResult hitResult) {
+            super(level, player, InteractionHand.OFF_HAND, stack, hitResult);
+            this.replaceClicked = true;
+        }
     }
 
     BlockState state_for_placement(BlockState st, BlockPos bp) {
@@ -1059,15 +1087,11 @@ public class Wand {
             return blk.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
         }
         if (blk instanceof WallBlock || blk instanceof CrossCollisionBlock) {
-            BlockHitResult hit_res = new BlockHitResult(hit, side, (bp != null ? bp : pos), true);
-            BlockPlaceContext pctx = new BlockPlaceContext(player, InteractionHand.OFF_HAND, st.getBlock().asItem().getDefaultInstance(), hit_res);
-            return st.getBlock().getStateForPlacement(pctx);
+            return blk.getStateForPlacement(placementContext(st, bp));
         }
         switch (state_mode) {
             case TARGET: {
-                BlockHitResult hit_res = new BlockHitResult(hit, side, (bp != null ? bp : pos), true);
-                BlockPlaceContext pctx = new BlockPlaceContext(player, InteractionHand.OFF_HAND, st.getBlock().asItem().getDefaultInstance(), hit_res);
-                return st.getBlock().getStateForPlacement(pctx);
+                return blk.getStateForPlacement(placementContext(st, bp));
             }
             case APPLY:
             case APPLY_FLIP:
@@ -1094,9 +1118,7 @@ public class Wand {
                         if (blk instanceof RotatedPillarBlock) {
                             return blk.defaultBlockState().setValue(RotatedPillarBlock.AXIS, this.axis);
                         } else {
-                            BlockHitResult hit_res = new BlockHitResult(hit, side, (bp != null ? bp : pos), true);
-                            BlockPlaceContext pctx = new BlockPlaceContext(player, InteractionHand.OFF_HAND, st.getBlock().asItem().getDefaultInstance(), hit_res);
-                            return st.getBlock().getStateForPlacement(pctx);
+                            return blk.getStateForPlacement(placementContext(st, bp));
                         }
                     }
                 }
@@ -1107,8 +1129,24 @@ public class Wand {
         return st;
     }
 
-    private void recordUndo(BlockPos pos, BlockState originalState, boolean destroyed, BlockState newState) {
-        undoManager.record(pos, originalState, destroyed, newState, mode != null ? mode.toString() : null);
+    private void recordUndo(BlockPos pos, BlockSnapshot before) {
+        if (before != null) recordUndo(pos, before, null, null);
+    }
+
+    private void recordUndo(BlockPos pos, BlockSnapshot before, BlockPos partnerPos, BlockSnapshot partnerBefore) {
+        var block = new UndoManager.Edit(pos, before, BlockSnapshot.capture(level, pos));
+        var doorPartner = partnerPos == null ? null
+                : new UndoManager.Edit(partnerPos, partnerBefore, BlockSnapshot.capture(level, partnerPos));
+        undoManager.record(block, doorPartner, WandProps.getAction(wand_stack).toString(), mode.toString());
+    }
+
+    private BlockPos doorPartnerForEdit(BlockPos pos, BlockState before, BlockState target) {
+        if (target.getBlock() instanceof DoorBlock) return pos.above();
+        if (!(before.getBlock() instanceof DoorBlock)) return null;
+        DoubleBlockHalf half = before.getValue(DoorBlock.HALF);
+        BlockPos partner = half == DoubleBlockHalf.LOWER ? pos.above() : pos.below();
+        BlockState other = level.getBlockState(partner);
+        return other.is(before.getBlock()) && other.getValue(DoorBlock.HALF) != half ? partner : null;
     }
 
     public void validate_buffer() {
@@ -1119,69 +1157,86 @@ public class Wand {
     }
 
     public void fill(BlockPos from, BlockPos to, boolean hollow, int xskip, int yskip, int zskip) {
-        int xs, ys, zs, xe, ye, ze;
-        xs = from.getX();
-        xe = to.getX();
-        ys = from.getY();
-        ye = to.getY();
-        zs = from.getZ();
-        ze = to.getZ();
+        int xs = from.getX();
+        int xe = to.getX();
+        int ys = from.getY();
+        int ye = to.getY();
+        int zs = from.getZ();
+        int ze = to.getZ();
         int ox = (xs >= xe) ? -1 : 1;
         int oy = (ys >= ye) ? -1 : 1;
         int oz = (zs >= ze) ? -1 : 1;
-        int nx = (xs >= xe) ? xs - xe : xe - xs;
-        int ny = (ys >= ye) ? ys - ye : ye - ys;
-        int nz = (zs >= ze) ? zs - ze : ze - zs;
-        int limit = this.limit;
+        long nx = Math.abs((long) xe - (long) xs);
+        long ny = Math.abs((long) ye - (long) ys);
+        long nz = Math.abs((long) ze - (long) zs);
+        int maxBlocks = Math.min(this.limit, WandsConfig.max_limit);
         int ll = 0;
         block_buffer.reset();
         // Pre-set min/max Y for gradient palette mode
         block_buffer.min_y = Math.min(ys, ye);
         block_buffer.max_y = Math.max(ys, ye);
-        fill_nx = nx;
-        fill_ny = ny;
-        fill_nz = nz;
-        Direction.Axis axis=Direction.Axis.Y;
-        switch(this.plane){
-            case XY -> axis=Direction.Axis.Z;
-            case YZ -> axis=Direction.Axis.X;
+        fill_nx = (int) Math.min(nx, Integer.MAX_VALUE);
+        fill_ny = (int) Math.min(ny, Integer.MAX_VALUE);
+        fill_nz = (int) Math.min(nz, Integer.MAX_VALUE);
+        if (maxBlocks <= 0) {
+            return;
         }
-        for (int z = zs, z0 = 0; z0 <= nz; z += oz, z0++) {
-            if (zskip != 0 && (z0 % (zskip + 1)) != 0) {
-                continue;
-            }
-            for (int y = ys, y0 = 0; y0 <= ny; y += oy, y0++) {
-                if (yskip != 0 && (y0 % (yskip + 1)) != 0) {
+        long xStep = Math.max(1L, (long) xskip + 1L);
+        long yStep = Math.max(1L, (long) yskip + 1L);
+        long zStep = Math.max(1L, (long) zskip + 1L);
+        long maxAxis = Math.max((long) WandsConfig.max_limit, 4096L);
+        if ((nx / xStep + 1) > maxAxis || (ny / yStep + 1) > maxAxis || (nz / zStep + 1) > maxAxis) {
+            limit_reached = true;
+            return;
+        }
+        Direction.Axis axis = Direction.Axis.Y;
+        switch (this.plane) {
+            case XY -> axis = Direction.Axis.Z;
+            case YZ -> axis = Direction.Axis.X;
+        }
+        long maxScan = Math.max((long) maxBlocks * 64L, 262_144L);
+        long scanned = 0;
+        outer:
+        for (long z0 = 0; z0 <= nz; z0 += zStep) {
+            int z = (int) (zs + z0 * oz);
+            for (long y0 = 0; y0 <= ny; y0 += yStep) {
+                int y = (int) (ys + y0 * oy);
+                if (level.isOutsideBuildHeight(y)) {
                     continue;
                 }
-                for (int x = xs, x0 = 0; x0 <= nx; x += ox, x0++) {
-                    if (hollow) {
-                        switch (axis) {
-                            case X:
-                                //if (y > ys && y < ye && z > zs && z < ze)
-                                if (y != ys && y != ye && z != zs && z != ze)
-                                    continue;
-                                break;
-                            case Y:
-                                //if (x > xs && x < xe && z > zs && z < ze)
-                                if (x != xs && x != xe && z != zs && z != ze)
-                                    continue;
-                                break;
-                            case Z:
-                                //if (x > xs && x < xe && y > ys && y < ye)
-                                if (x != xs && x != xe && y != ys && y != ye)
-                                    continue;
-                                break;
+                if (hollow && axis == Direction.Axis.X && z != zs && z != ze && y != ys && y != ye) {
+                    continue;
+                }
+                boolean xEdgesOnly = hollow && (
+                        (axis == Direction.Axis.Y && z != zs && z != ze) ||
+                        (axis == Direction.Axis.Z && y != ys && y != ye));
+                if (xEdgesOnly) {
+                    if (add_to_buffer(xs, y, z, null)) {
+                        if (++ll >= maxBlocks) break outer;
+                    }
+                    if (++scanned >= maxScan) {
+                        limit_reached = true;
+                        break outer;
+                    }
+                    if (xs != xe && (nx % xStep) == 0) {
+                        if (add_to_buffer(xe, y, z, null)) {
+                            if (++ll >= maxBlocks) break outer;
+                        }
+                        if (++scanned >= maxScan) {
+                            limit_reached = true;
+                            break outer;
                         }
                     }
-                    if (xskip != 0 && (x0 % (xskip + 1)) != 0) {
-                        continue;
+                    continue;
+                }
+                for (long x0 = 0; x0 <= nx; x0 += xStep) {
+                    int x = (int) (xs + x0 * ox);
+                    if (add_to_buffer(x, y, z, null)) {
+                        if (++ll >= maxBlocks) break outer;
                     }
-                    if (ll < limit && ll < WandsMod.config.max_limit) {
-                        boolean added=add_to_buffer(x, y, z, null);
-                        if(added){
-                            ll++;
-                        }
+                    if (++scanned >= maxScan) {
+                        limit_reached = true;
+                        break outer;
                     }
                 }
             }
@@ -1202,6 +1257,9 @@ public class Wand {
     }
 
     void hurt_tool(ItemStack stack, int tool_slot) {
+        if (stack == null || stack.isEmpty() || !stack.isDamageableItem()) {
+            return;
+        }
         //?if >= 1.21 {
             stack.hurtAndBreak(1, player, EquipmentSlot.OFFHAND);
         //?}else{
@@ -1211,24 +1269,63 @@ public class Wand {
         *///?}
     }
 
-    boolean place_block(BlockPos block_pos, BlockState state) {
+    public boolean skipsEmptyPasteTarget(BlockState existing) {
+        return replace && !target_air && existing.isAir();
+    }
+
+    boolean place_block(BlockPos block_pos, BlockState state, Item material, BlockAccounting pa) {
         boolean placed = false;
-        if (!ClaimDispatch.claimCanInteract((ServerLevel) level, block_pos, player)) {
-            Compat.displayClientMessage(player,Compat.translatable("wands.message.claimed_chunk").withStyle(ChatFormatting.RED), true);
-            return false;
-        }
         if (state == null) {
             //log("state is null");
             return false;
         }
+        if (!WandUtils.isChunkLoaded(level, block_pos)) {
+            unloadedChunkDenied = true;
+            return false;
+        }
+        if (mode == Mode.PASTE && skipsEmptyPasteTarget(level.getBlockState(block_pos))) return false;
         Block blk = state.getBlock();
-        if (WandsConfig.denied.contains(blk)) {
+        boolean addingSnow = false;
+        if (!destroy && !use && blk instanceof SnowLayerBlock) {
+            BlockState below = level.getBlockState(block_pos.below());
+            if (below.getBlock() instanceof SnowLayerBlock && below.getValue(SnowLayerBlock.LAYERS) < 8) {
+                block_pos = block_pos.below();
+                state = state.setValue(SnowLayerBlock.LAYERS, below.getValue(SnowLayerBlock.LAYERS) + 1);
+                addingSnow = true;
+            }
+        }
+        if (WandsConfig.isDenied(state)) {
             //WandsMod.log("block ("+blk+") is in the denied list",true);
             return false;
         }
         BlockState st = level.getBlockState(block_pos);
+        boolean needs_replace = (replace_mode == 2) && !st.isAir() && !replace_fluid(st);
+        boolean breaksExisting = destroy || ((replace || needs_replace) && !st.isAir());
+        int cost = 0;
+        int externalCost = 0;
+        if (!destroy && !use) {
+            if (!has_bucket) {
+                state = resolvePlacementState(block_pos, state);
+                if (state == null) return false;
+            }
+            if (pa != null) {
+                cost = placementCost(st, state, breaksExisting);
+                if (cost > pa.available() - pa.placed) return false;
+                externalCost = (int) Math.max(0, cost - (pa.in_player - pa.placed));
+            }
+        }
+        ClaimDispatch.Action action = ClaimDispatch.Action.PLACE;
+        if (destroy || has_empty_bucket) {
+            action = ClaimDispatch.Action.BREAK;
+        } else if (use || (!addingSnow && !st.isAir() && (replace || replace_mode == 2 || !st.canBeReplaced()))) {
+            action = ClaimDispatch.Action.REPLACE;
+        }
+        if (!ClaimDispatch.canChange((ServerLevel) level, block_pos, player, st, action, destroy || use || has_empty_bucket ? null : state)) {
+            claimDenied = true;
+            return false;
+        }
         Block actual_blk = st.getBlock();
-        if (WandsConfig.denied.contains(actual_blk)) {
+        if (WandsConfig.isDenied(st)) {
             //WandsMod.log("actual block ("+actual_blk+") is in the denied list",true);
             return false;
         }
@@ -1238,17 +1335,21 @@ public class Wand {
             restricted_destroy=true;
             return false;
         }
+        if (!destroy && !use && ClaimDispatch.placesOtherHalf(state)) {
+            // Preflight both positions before Survival replacement destroys the old block.
+            if (!ClaimDispatch.canPlaceOtherHalf((ServerLevel) level, block_pos, player, state)) {
+                claimDenied = true;
+                return false;
+            }
+        }
 
-        //CommonPro
-        int wand_durability = wand_stack.getMaxDamage() - wand_stack.getDamageValue();
-        int tool_durability = -1;
-
-
-        boolean needs_replace = (replace_mode == 2) && !st.isAir() && !replace_fluid(st);
+        float blocksPerXp = WandsConfig.getBlocksPerXp();
+        double xpCost = !creative && blocksPerXp > 0 ? 1.0 / blocksPerXp : 0;
         boolean _can_destroy = creative;
         no_tool = false;
         boolean _tool_would_break = false;
         boolean _wand_would_break = wand_would_break();
+        Runnable poweredMining = null;
         if (!creative) {
             if (has_water_bucket && inventory.n_water_buckets_in_inventory < 1 ){
                 return false;
@@ -1257,10 +1358,17 @@ public class Wand {
                 damaged_tool = true;
                 return false;
             }
-            if (destroy || replace || needs_replace || (use && !has_water_potion)) {
-                _can_destroy = can_destroy_or_use(st, true);
+            if (breaksExisting) {
+                BlockState target = destroy ? level.getFluidState(block_pos).createLegacyBlock() : state;
+                if (st.isAir() || st == target || (!destroy && !state.canSurvive(level, block_pos))) return false;
+            }
+            if (breaksExisting || (use && !has_water_potion)) {
+                SelectedTool selected = selectTool(st, block_pos, true, breaksExisting);
+                _can_destroy = applySelectedTool(selected);
+                if (stop) return false;
+                poweredMining = selected == null ? null : selected.charge();
                 if (digger_item != null) {
-                    _tool_would_break = tool_would_break(digger_item);
+                    _tool_would_break = poweredMining == null && tool_would_break(digger_item);
                 } else {
                     if (use && !WandUtils.has_use_action(st) && !can_shear(st)) {
                         no_use_action = true;
@@ -1292,72 +1400,51 @@ public class Wand {
                 }
             }
         }
+        if (xpCost > 0 && !canAffordXp(xpCost)) {
+            Compat.displayClientMessage(player, Compat.translatable("wands.message.not_enough_xp")
+                    .withStyle(ChatFormatting.RED), false);
+            stop = true;
+            return false;
+        }
         if ((use) && (has_shear || creative) && state.is(Blocks.PUMPKIN)) {
-            BlockState originalState = level.getBlockState(block_pos);
+            BlockSnapshot before = creative ? BlockSnapshot.capture(level, block_pos) : null;
             BlockState carved_pumpkin = Blocks.CARVED_PUMPKIN.defaultBlockState().setValue(CarvedPumpkinBlock.FACING, player.getDirection().getOpposite());
-            level.setBlockAndUpdate(block_pos, carved_pumpkin);
-            recordUndo(block_pos, originalState, true, carved_pumpkin);
+            if (!level.setBlockAndUpdate(block_pos, carved_pumpkin)) return false;
+            recordUndo(block_pos, before);
             if (!creative) {
                 ItemStack pumpkin_seeds = Items.PUMPKIN_SEEDS.getDefaultInstance();
                 pumpkin_seeds.setCount(4);
-                drop(block_pos, state, null, pumpkin_seeds);
+                drop(block_pos, state, List.of(pumpkin_seeds));
                 if (!_wand_would_break) {
                     hurt_main_hand(wand_stack);
                 }
-                consume_xp();
+                consumeXp(xpCost);
             }
             return true;
         }
 
-        //?if < 26.3 {
-        if ((use) && has_water_potion && state.is(BlockTags.CONVERTABLE_TO_MUD)) {
-        //?} else {
-        /*if ((use) && has_water_potion && state.is(BlockTags.CONVERTIBLE_TO_MUD)) {
-        *///?}
-            BlockState originalState = level.getBlockState(block_pos);
+        if (canConvertToMud(st)) {
+            BlockSnapshot before = creative ? BlockSnapshot.capture(level, block_pos) : null;
             BlockState mudState = Blocks.MUD.defaultBlockState();
-            level.setBlockAndUpdate(block_pos, mudState);
-            recordUndo(block_pos, originalState, true, mudState);
+            if (!level.setBlockAndUpdate(block_pos, mudState)) return false;
+            recordUndo(block_pos, before);
             send_sound = Sounds.SPLASH.ordinal();
             if (!creative) {
                 if (!_wand_would_break) {
                     hurt_main_hand(wand_stack);
                 }
-                consume_xp();
+                consumeXp(xpCost);
             }
             return true;
         }
 
         p1_state = state;
-        if (!destroy) {
-            if (offhand != null) {
-                blk = Block.byItem(offhand.getItem());
-            }
-
-            //if(!replace && !blk.canSurvive(state, level, block_pos)){
-            if (!(replace || needs_replace) && !state.canSurvive(level, block_pos)) {
-                return false;
-            }
-            if (blk instanceof SnowLayerBlock) {
-                BlockState below = level.getBlockState(block_pos.below());
-                if (below.getBlock() instanceof SnowLayerBlock) {
-                    int layers = below.getValue(SnowLayerBlock.LAYERS);
-                    if (layers < 8) {
-                        block_pos = block_pos.below();
-                        state = state.setValue(SnowLayerBlock.LAYERS, layers + 1);
-                    }
-                }
-            } else {
-                if (blk instanceof CrossCollisionBlock || blk instanceof DoorBlock) {
-                    BlockHitResult hit_res = new BlockHitResult(new Vec3(block_pos.getX() + 0.5, block_pos.getY() + 1.0, block_pos.getZ() + 0.5), side, block_pos, true);
-                    UseOnContext uctx = new UseOnContext(player, InteractionHand.OFF_HAND, hit_res);
-                    BlockPlaceContext pctx = new BlockPlaceContext(uctx);
-                    state = state.getBlock().getStateForPlacement(pctx);
-                }
-            }
+        if (!destroy && !use && !(replace || needs_replace) && !state.canSurvive(level, block_pos)) {
+            return false;
         }
 
         if (use && digger_item != null && (has_hoe || has_shovel || has_axe || has_shear || creative)) {
+            BlockSnapshot before = creative ? BlockSnapshot.capture(level, block_pos) : null;
             BlockState originalState = level.getBlockState(block_pos);
             BlockHitResult hit_res = new BlockHitResult(new Vec3(block_pos.getX() + 0.5, block_pos.getY() + 1.0, block_pos.getZ() + 0.5), Direction.UP, block_pos, true);
 
@@ -1366,11 +1453,10 @@ public class Wand {
             UseOnContext ctx = new UseOnContext(player, InteractionHand.OFF_HAND, hit_res);
             InteractionResult interaction_result = digger_item.useOn(ctx);
             player.setItemInHand(InteractionHand.OFF_HAND,tmp_item);
-            if ( interaction_result != InteractionResult.PASS) {
-                BlockState afterState = level.getBlockState(block_pos);
-                recordUndo(block_pos, originalState, true, afterState);
+            if (interaction_result.consumesAction()) {
+                recordUndo(block_pos, before);
                 // Vanilla useOn() excludes the acting player from sounds/particles, so send them directly
-                if (has_axe || (creative && WandUtils.can_axe_use(originalState))) {
+                if ((has_axe || creative) && WandUtils.can_axe_use(originalState)) {
                     if (HoneycombItem.WAX_OFF_BY_BLOCK.get().containsKey(originalState.getBlock())) {
                         ((ServerPlayer) player).connection.send(new ClientboundLevelEventPacket(3004, block_pos, 0, false));
                         send_sound = Sounds.AXE_WAX_OFF.ordinal();
@@ -1385,10 +1471,7 @@ public class Wand {
                     if (!_wand_would_break) {
                         hurt_main_hand(wand_stack);
                     }
-                    if (!_tool_would_break) {
-                        hurt_tool(digger_item, digger_item_slot);
-                    }
-                    consume_xp();
+                    consumeXp(xpCost);
                 }
             } else {
                 return false;
@@ -1396,149 +1479,107 @@ public class Wand {
             return true;
         }
 
+        if (state == null) return false;
         if (creative) {
+            BlockSnapshot before = BlockSnapshot.capture(level, block_pos);
             if (destroy) {
-                BlockState stateBeforeDestroy = level.getBlockState(block_pos);
-                if (destroyBlock(block_pos, false)) {
-                    recordUndo(block_pos, stateBeforeDestroy, true, null);
-                    return true;
-                }
+                if (before.state().isAir()) return false;
+                state = level.getFluidState(block_pos).createLegacyBlock();
             } else {
-                if (!use) {
-                    state = state_for_placement(state, block_pos);
-                    if (state != null && state.canSurvive(level, block_pos) && level.setBlockAndUpdate(block_pos, state)) {
-                        blk.setPlacedBy(level, block_pos, state, player, blk.asItem().getDefaultInstance());
-                        recordUndo(block_pos, state, false, null);
-                        return true;
-                    }
-                }
+                if (use) return false;
+                if (!state.canSurvive(level, block_pos)) return false;
             }
-        } else {
-            //if (destroy)
-            {
+            BlockPos doorPartner = doorPartnerForEdit(block_pos, before.state(), state);
+            BlockSnapshot partnerBefore = doorPartner == null ? null : BlockSnapshot.capture(level, doorPartner);
+            if (!before.changeState(level, block_pos, state)) return false;
+            if (destroy) {
+                player.awardStat(Stats.BLOCK_MINED.get(before.state().getBlock()));
+                player.causeFoodExhaustion(0.005F);
+            } else {
+                state.getBlock().setPlacedBy(level, block_pos, state, player, state.getBlock().asItem().getDefaultInstance());
+            }
+            recordUndo(block_pos, before, doorPartner, partnerBefore);
+            return true;
+        }
 
-                float xp = WandUtils.calc_xp(player.experienceLevel, player.experienceProgress);
-                float dec = 0.0f;
-                float BLOCKS_PER_XP = WandsMod.config.blocks_per_xp;
-                if (BLOCKS_PER_XP != 0) {
-                    dec = (1.0f / BLOCKS_PER_XP);
-                }
-                if ((BLOCKS_PER_XP == 0 || (xp - dec) >= 0)) {
-                    if (WandsMod.config.destroy_in_survival_drop && (destroy || replace || needs_replace)) {
-                        if (_can_destroy) {
-                            placed = destroyBlock(block_pos, true);
-                        }
-                    }
-                    if (!destroy || ((replace || needs_replace) && placed)) {
-                        if (!use) {
-                            state = state_for_placement(state, block_pos);
-                            if (state != null && state.canSurvive(level, block_pos) && level.setBlockAndUpdate(block_pos, state)) {
-                                blk.setPlacedBy(level, block_pos, state, player, blk.asItem().getDefaultInstance());
-                                placed = true;
-                            }
-                        }
-                    }
-                    if ((replace || needs_replace) && !placed) {
-                        if (digger_item.getItem() == Items.AIR)
-                            Compat.displayClientMessage(player,Compat.translatable("wands.message.incorrect_tool").withStyle(ChatFormatting.RED), false);
-                        stop = true;
-                    }
-                } else {
-                    if (BLOCKS_PER_XP != 0 && (xp - dec) < 0) {
-                        Compat.displayClientMessage(player,Compat.translatable("wands.message.not_enough_xp").withStyle(ChatFormatting.RED), false);
-                        stop = true;
-                    }
-                    if (wand_durability == 1) {
-                        Compat.displayClientMessage(player,Compat.translatable("wands.message.wand_damaged").withStyle(ChatFormatting.RED), false);
-                        if (this.allow_wand_to_break &&
-                                digger_item != null && digger_item.getItem() == Items.AIR
-                        ) {
-
-                        } else {
-                            stop = true;
-                        }
-                    }
-                }
-
-                if (placed) {
-                    if ((destroy || replace || needs_replace) && digger_item != null && !_tool_would_break) {
-                        hurt_tool(digger_item, digger_item_slot);
-                    }
-                    if (!this.unbreakable && !_wand_would_break) {
-                        hurt_main_hand(wand_stack);
-                    }
-                    consume_xp();
-                }
+        if (breaksExisting && !_can_destroy) return false;
+        boolean dropLoot = breaksExisting && WandsConfig.isDestroyInSurvivalDrop();
+        if (destroy) {
+            placed = destroyBlock(block_pos, dropLoot);
+        } else if (!use) {
+            if (!state.canSurvive(level, block_pos)) return false;
+            var withdrawals = externalCost > 0 ? inventory.reserveExternalMaterials(material, pa, externalCost)
+                    : List.<InventoryManager.Withdrawal>of();
+            if (withdrawals == null) return false;
+            try {
+                placed = breaksExisting ? changeMinedBlock(block_pos, state, dropLoot)
+                        : level.setBlockAndUpdate(block_pos, state);
+            } finally {
+                if (!placed && !withdrawals.isEmpty()) inventory.returnExternalMaterials(material, pa, withdrawals);
+            }
+            if (placed) {
+                if (pa != null) pa.placed += cost - externalCost;
+                state.getBlock().setPlacedBy(level, block_pos, state, player, state.getBlock().asItem().getDefaultInstance());
             }
         }
-        //log("place_block placed: "+placed);
+        if (placed) {
+            if (breaksExisting && digger_item != null && !_tool_would_break) {
+                if (poweredMining != null) {
+                    poweredMining.run();
+                    if (digger_item_slot >= 0 && digger_item_slot < tools.length && player != null) {
+                        tools[digger_item_slot].tool = player.getInventory().getItem(digger_item_slot);
+                    }
+                } else {
+                    hurt_tool(digger_item, digger_item_slot);
+                }
+            }
+            if (!this.unbreakable && !_wand_would_break) hurt_main_hand(wand_stack);
+            consumeXp(xpCost);
+        }
         return placed;
     }
 
-    public boolean destroyBlock(BlockPos blockPos, boolean bl) {
-        BlockState blockState = level.getBlockState(blockPos);
-        if (blockState.isAir()) {
-            return false;
-        } else {
-            FluidState fluidState = level.getFluidState(blockPos);
-            if (!(blockState.getBlock() instanceof BaseFireBlock)) {
-                //level.levelEvent(2001, blockPos, Block.getId(blockState));
-            }
-
-            if (bl) {
-                BlockEntity blockEntity = blockState.hasBlockEntity() ? level.getBlockEntity(blockPos) : null;
-                //System.out.println("destroyBlock "+bl);
-                if (this.mine_to_inventory) {
-                    if (level instanceof ServerLevel) {
-                        if (!drop(blockPos, blockState, blockEntity, null)) {
-                            return false;
-                        }
-
-                    }
-                } else {
-                    //?if < 26.3 {
-                    blockState.getBlock().playerDestroy(level, player, pos, blockState, blockEntity, digger_item);
-                    //?} else {
-                    /*if (level instanceof ServerLevel slevel && player instanceof ServerPlayer splayer) {
-                        blockState.getBlock().playerDestroy(slevel, splayer, pos, blockState, blockEntity, digger_item);
-                    }
-                    *///?}
-                }
-
-            }
-            player.awardStat(Stats.BLOCK_MINED.get(blockState.getBlock()));
-            player.causeFoodExhaustion(0.005F);
-            boolean bl2 = level.setBlock(blockPos, fluidState.createLegacyBlock(), 3, 512);
-            if (bl2) {
-                //level.gameEvent(GameEvent.BLOCK_DESTROY, blockPos, GameEvent.Context.of(entity, blockState));
-            }
-            return bl2;
-        }
+    public boolean destroyBlock(BlockPos blockPos, boolean dropLoot) {
+        return changeMinedBlock(blockPos, level.getFluidState(blockPos).createLegacyBlock(), dropLoot);
     }
 
-    boolean drop(BlockPos blockPos, BlockState blockState, BlockEntity blockEntity, ItemStack drop_item) {
-        BlockPos drop_pos;
-        if (drop_on_player) {
-            drop_pos = player.getOnPos().above();
-        } else {
-            drop_pos = blockPos;
-        }
-        if (drop_item != null) {
-            if (!inventory.place_into(this, drop_item)) {
-                if (!this.stop) {
-                    Block.popResource(level, drop_pos, drop_item);
-                }
+    // Roll loot against the original state, then deliver it only after the single world write succeeds.
+    private boolean changeMinedBlock(BlockPos blockPos, BlockState target, boolean dropLoot) {
+        BlockState blockState = level.getBlockState(blockPos);
+        if (blockState.isAir() || blockState == target) return false;
+
+        BlockEntity blockEntity = dropLoot ? level.getBlockEntity(blockPos) : null;
+        List<ItemStack> drops = List.of();
+        if (dropLoot && mine_to_inventory) {
+            drops = Block.getDrops(blockState, (ServerLevel) level, blockPos, blockEntity, player, digger_item);
+            if (!inventory.canCollectDrops(this, player.getOffhandItem(), drops)) {
+                if (!preview) Compat.displayClientMessage(player, Compat.translatable("wands.message.inventory_full").withStyle(ChatFormatting.RED), false);
+                return false;
             }
+        }
+        if (!level.setBlock(blockPos, target, 3, 512)) return false;
+
+        if (dropLoot && !mine_to_inventory) {
+            // playerDestroy awards the mining stat and exhaustion along with the drops.
+            //?if < 26.3 {
+            blockState.getBlock().playerDestroy(level, player, blockPos, blockState, blockEntity, digger_item);
+            //?} else {
+            /*if (level instanceof ServerLevel slevel && player instanceof ServerPlayer splayer) {
+                blockState.getBlock().playerDestroy(slevel, splayer, blockPos, blockState, blockEntity, digger_item);
+            }
+            *///?}
         } else {
-            Block.getDrops(blockState, (ServerLevel) level, blockPos, blockEntity, player, digger_item).forEach(
-                    (itemStackx) -> {
-                        //Compat.displayClientMessage(player,Compat.literal(itemStackx.getDescriptionId()),false);
-                        if (!inventory.place_into(this, itemStackx)) {
-                            if (!this.stop) {
-                                Block.popResource(level, drop_pos, itemStackx);
-                            }
-                        }
-                    });
+            if (dropLoot) drop(blockPos, blockState, drops);
+            player.awardStat(Stats.BLOCK_MINED.get(blockState.getBlock()));
+            player.causeFoodExhaustion(0.005F);
+        }
+        return true;
+    }
+
+    private void drop(BlockPos blockPos, BlockState blockState, List<ItemStack> drops) {
+        BlockPos drop_pos = drop_on_player ? player.getOnPos().above() : blockPos;
+        for (ItemStack stack : drops) {
+            if (!inventory.place_into(this, stack)) Block.popResource(level, drop_pos, stack);
         }
 
         if (!this.stop && digger_item != null && blockState.getBlock() instanceof DropExperienceBlock && !Compat.has_silktouch(digger_item, level)) {
@@ -1560,9 +1601,7 @@ public class Wand {
             if (!preview) {
                 Compat.displayClientMessage(player,Compat.translatable("wands.message.inventory_full").withStyle(ChatFormatting.RED), false);
             }
-            return false;
         }
-        return true;
     }
 
 
@@ -1571,14 +1610,27 @@ public class Wand {
     }
 
     public boolean add_to_buffer(int x, int y, int z, BlockState with_state) {
-        if (!level.isOutsideBuildHeight(y) && block_buffer.get_length() < limit) {
+        if (level.isOutsideBuildHeight(y)) {
+            return false;
+        }
+        if (block_buffer.get_length() < limit) {
+            if (!WandUtils.isChunkLoaded(level, x, z)) {
+                return false;
+            }
             BlockState st = level.getBlockState(tmp_pos.set(x, y, z));
             if (destroy || replace || use) {
                 if (!st.isAir() || mode == Mode.AREA) {
                     if(use){
                         // Area mode adds offset positions (above surface), so check the actual target block
-                        BlockState useTarget = (mode == Mode.AREA) ? level.getBlockState(tmp_pos.set(x, y, z).move(side, -1)) : st;
-                        if(can_destroy_or_use(useTarget,false) ||
+                        BlockState useTarget = st;
+                        if (mode == Mode.AREA) {
+                            tmp_pos.set(x, y, z).move(side, -1);
+                            if (!WandUtils.isChunkLoaded(level, tmp_pos)) {
+                                return false;
+                            }
+                            useTarget = level.getBlockState(tmp_pos);
+                        }
+                        if (canConvertToMud(useTarget) || can_destroy_or_use(useTarget, false) ||
                            (creative && (WandUtils.has_use_action(useTarget) || can_shear(useTarget)))) {
                             return block_buffer.add(x, y, z, this, with_state);
                         // Set warning flags when block can't be used (mirrors place_block logic)
@@ -1603,32 +1655,41 @@ public class Wand {
         return false;
     }
 
-    void consume_xp() {
-        float BLOCKS_PER_XP = WandsMod.config.blocks_per_xp;
-        if (BLOCKS_PER_XP != 0) {
-            float diff = WandUtils.calc_xp_to_next_level(player.experienceLevel);
-            float prog = player.experienceProgress;
-            if (diff > 0 && BLOCKS_PER_XP != 0.0f) {
-                float a = (1.0f / diff) / BLOCKS_PER_XP;
-                if (prog - a > 0) {
-                    prog = prog - a;
-                } else {
-                    if (prog > 0.0f) {
-                        prog = 1.0f + (a - prog);
-                    } else {
-                        prog = 1.0f;
-                    }
-                    if (player.experienceLevel > 0) {
-                        player.experienceLevel--;
-                        a = (1.0f / diff) / BLOCKS_PER_XP;
-                        if (prog - a > 0) {
-                            prog = prog - a;
-                        }
-                    }
-                }
-                player.experienceProgress = prog;
+    private double xpInCurrentLevel() {
+        int width = player.getXpNeededForNextLevel();
+        double points = (double) player.experienceProgress * width;
+        // An integral XP award can be stored just above or below the integer in vanilla's float bar.
+        double nearest = Math.rint(points);
+        return Math.abs(points - nearest) <= Math.ulp(player.experienceProgress) * width ? nearest : points;
+    }
+
+    private boolean canAffordXp(double cost) {
+        double balance = WandUtils.xpAtLevel(player.experienceLevel) + xpInCurrentLevel();
+        return balance + Math.ulp(player.experienceProgress) * player.getXpNeededForNextLevel() >= cost;
+    }
+
+    private void consumeXp(double cost) {
+        if (cost == 0) return;
+        double points = xpInCurrentLevel();
+        double remaining = points - cost;
+        double nearest = Math.rint(remaining);
+        double precision = Math.ulp(player.experienceProgress) * player.getXpNeededForNextLevel();
+        if (Math.abs(remaining - nearest) <= precision) remaining = nearest;
+        double wholePointsSpent = Math.floor(points) - Math.floor(remaining);
+        if (remaining < 0) {
+            double total = Math.max(0, WandUtils.xpAtLevel(player.experienceLevel) + remaining);
+            int low = 0;
+            int high = player.experienceLevel;
+            while (low + 1 < high) {
+                int mid = low + (high - low) / 2;
+                if (WandUtils.xpAtLevel(mid) <= total) low = mid;
+                else high = mid;
             }
+            player.experienceLevel = low;
+            remaining = total - WandUtils.xpAtLevel(low);
         }
+        player.experienceProgress = Math.min((float) (remaining / player.getXpNeededForNextLevel()), Math.nextDown(1.0f));
+        player.totalExperience = (int) Math.max(0, player.totalExperience - wholePointsSpent);
     }
 
     public void update_tools() {
@@ -1640,6 +1701,9 @@ public class Wand {
         has_axe = false;
         has_shear = false;
 
+        if (WandsMod.config != null) {
+            WandsMod.config.ensureListsGenerated();
+        }
         if (this.player_data == null) {
             return;
         }
@@ -1656,68 +1720,95 @@ public class Wand {
         for (int t = 0; t < tools.length; t++) {
             tools[t].empty = true;
             tools[t].tool = null;
+            tools[t].toolTypes.clear();
         }
         for (int t = 0; t < tools_slots.length; t++) {
             int slot = tools_slots[t];
-            tools[slot].empty = true;
+            if (slot < 0 || slot >= tools.length) {
+                continue;
+            }
             ItemStack tool_item = player.getInventory().getItem(slot);
             tools[slot].tool = tool_item;
             if (tool_item.isEmpty()) continue;
             tools[slot].empty = false;
-            Item item = tool_item.getItem();
-            if (tool_item.is(ItemTags.PICKAXES) || WandsConfig.extra_pickaxes_list.contains(item)) {
+            EnumSet<ToolHelper.ToolType> classified = ToolHelper.classifyTool(tool_item);
+            tools[slot].toolTypes.addAll(classified);
+            if (classified.contains(ToolHelper.ToolType.PICKAXE)) {
                 has_pickaxe = true;
-                tools[slot].tooltype = ToolType.PICKAXE;
             }
-            if (tool_item.is(ItemTags.HOES) || WandsConfig.extra_hoes_list.contains(item)) {
+            if (classified.contains(ToolHelper.ToolType.HOE)) {
                 has_hoe = true;
-                tools[slot].tooltype = ToolType.HOE;
             }
-            if (tool_item.is(ItemTags.SHOVELS) || WandsConfig.extra_shovels_list.contains(item)) {
+            if (classified.contains(ToolHelper.ToolType.SHOVEL)) {
                 has_shovel = true;
-                tools[slot].tooltype = ToolType.SHOVEL;
             }
-            if (tool_item.is(ItemTags.AXES) || WandsConfig.extra_axes_list.contains(item)) {
+            if (classified.contains(ToolHelper.ToolType.AXE)) {
                 has_axe = true;
-                tools[slot].tooltype = ToolType.AXE;
             }
-            if (item instanceof ShearsItem || WandsConfig.extra_shears_list.contains(item)) {
+            if (classified.contains(ToolHelper.ToolType.SHEAR)) {
                 has_shear = true;
-                tools[slot].tooltype = ToolType.SHEAR;
             }
             n_tools++;
         }
     }
 
+    private record SelectedTool(ItemStack stack, int slot, Runnable charge) {}
+
     public boolean can_destroy_or_use(BlockState state, boolean check_speed) {
-        digger_item = null;
-        boolean _needs_replace = (replace_mode == 2) && !state.isAir() && !replace_fluid(state);
-        //WandItem wand_item=(WandItem)this.wand_stack.getItem();
+        return applySelectedTool(selectTool(state, pos, check_speed, false));
+    }
+
+    private boolean applySelectedTool(SelectedTool selected) {
+        digger_item = selected == null ? null : selected.stack();
+        if (selected == null) return false;
+        digger_item_slot = selected.slot();
+        return true;
+    }
+
+    private SelectedTool selectTool(BlockState state, BlockPos blockPos, boolean checkSpeed, boolean stopOnLowEnergy) {
+        ItemStack underchargedTool = ItemStack.EMPTY;
+        boolean needsReplace = replace_mode == 2 && !state.isAir() && !replace_fluid(state);
+        boolean mining = destroy || replace || needsReplace;
         for (int i = 0; i < tools.length; i++) {
-            if (!tools[i].empty && tools[i] != null) {
-                if (!tool_would_break(tools[i].tool)) {
-                    if (((destroy || replace || _needs_replace) && can_dig(state, check_speed, tools[i].tool)) ||
-                            ((use) && (
-                                    (tools[i].tooltype == ToolType.HOE && WandUtils.is_tillable(state)) ||
-                                    (tools[i].tooltype == ToolType.AXE && WandUtils.can_axe_use(state)) ||
-                                    (tools[i].tooltype == ToolType.SHOVEL && WandUtils.is_flattenable(state)) ||
-                                    (tools[i].tooltype == ToolType.SHEAR && can_shear(state))
-                            ))
-                    ) {
-                        if (digger_item == null) {
-                            digger_item = tools[i].tool;
-                            digger_item_slot = i;
-                        }
-                        return true;
+            var slot = tools[i];
+            if (slot == null || slot.empty) continue;
+            boolean eligibleMining = mining && !use && can_dig(state, checkSpeed, slot.tool, slot.toolTypes, i);
+            if (mining && !use) {
+                var check = PoweredMining.prepare(slot.tool, level, blockPos, state, player, i, eligibleMining);
+                switch (check.status()) {
+                    case READY -> { return new SelectedTool(slot.tool, i, check.charge()); }
+                    case INSUFFICIENT_ENERGY -> {
+                        if (underchargedTool.isEmpty()) underchargedTool = slot.tool;
+                        continue;
                     }
+                    case INELIGIBLE -> { continue; }
+                    case UNRECOGNIZED -> { }
                 }
             }
+            if (tool_would_break(slot.tool)) continue;
+            if (eligibleMining ||
+                (use && ((slot.toolTypes.contains(ToolHelper.ToolType.HOE) && WandUtils.is_tillable(state)) ||
+                         (slot.toolTypes.contains(ToolHelper.ToolType.AXE) && WandUtils.can_axe_use(state)) ||
+                         (slot.toolTypes.contains(ToolHelper.ToolType.SHOVEL) && WandUtils.is_flattenable(state)) ||
+                         (slot.toolTypes.contains(ToolHelper.ToolType.SHEAR) && can_shear(state))))) {
+                return new SelectedTool(slot.tool, i, null);
+            }
         }
-        return false;
+        if (stopOnLowEnergy && !underchargedTool.isEmpty()) {
+            Compat.displayClientMessage(player, Compat.translatable("wands.message.tool_low_energy", underchargedTool.getHoverName())
+                    .withStyle(ChatFormatting.RED), false);
+            stop = true;
+        }
+        return null;
     }
 
     boolean can_dig(BlockState state, boolean check_speed, ItemStack digger) {
-        if (digger == null) {
+        return can_dig(state, check_speed, digger, null, -1);
+    }
+
+    private boolean can_dig(BlockState state, boolean check_speed, ItemStack digger,
+            EnumSet<ToolHelper.ToolType> toolTypes, int slotIndex) {
+        if (digger == null || state == null) {
             return false;
         }
         //?if >=1.21 {
@@ -1726,69 +1817,12 @@ public class Wand {
         /*boolean is_glass = state.getBlock() instanceof GlassBlock;
         *///?}
         boolean is_snow_layer = false;
-        boolean can_shear = false;
         Block blk = state.getBlock();
         if (blk instanceof SnowLayerBlock) {
             is_snow_layer = state.getValue(SnowLayerBlock.LAYERS) == 1;
         }
-        Item item_digger = digger.getItem();
-        //?if >=1.20.5 {
-            boolean is_tool = digger.get(DataComponents.TOOL)  != null ;
-        //?}else{
-          /*boolean is_tool=item_digger instanceof DiggerItem ;
-        *///?}
-        if ( !digger.isEmpty() && (is_tool || item_digger instanceof ShearsItem)) {
-            boolean is_allowed = false;
-            boolean minable = false;
-            if (item_digger instanceof ShearsItem) {
-                can_shear = can_shear(state);
-                is_allowed = WandsConfig.shears_allowed.contains(blk);
-            } else {
-                //?if < 26.3 {
-                if (item_digger instanceof AxeItem) {
-                    is_allowed = WandsConfig.axe_allowed.contains(blk);
-                } else {
-                    if (item_digger instanceof ShovelItem) {
-                        is_allowed = WandsConfig.shovel_allowed.contains(blk);
-                    } else {
-                        if (item_digger instanceof HoeItem) {
-                            is_allowed = WandsConfig.hoe_allowed.contains(blk);
-                        }else{
-                            //TODO: find a new way to check if it's a pickaxe
-                            is_allowed = WandsConfig.pickaxe_allowed.contains(blk);
-                        }
-                    }
-                }
-                //?} else {
-                /*if (digger.is(ItemTags.AXES)) {
-                    is_allowed = WandsConfig.axe_allowed.contains(blk);
-                } else if (digger.is(ItemTags.SHOVELS)) {
-                    is_allowed = WandsConfig.shovel_allowed.contains(blk);
-                } else if (digger.is(ItemTags.HOES)) {
-                    is_allowed = WandsConfig.hoe_allowed.contains(blk);
-                } else {
-                    is_allowed = WandsConfig.pickaxe_allowed.contains(blk);
-                }
-                *///?}
-            }
-            if (check_speed) {
-                float destroy_speed = item_digger.getDestroySpeed(digger, state);
-                boolean correct_tool = false;
-                if (!digger.isEmpty()) {
-                    //?if >=1.20.5 {
-                    Tool dtool = digger.get(DataComponents.TOOL);
-                    correct_tool = dtool != null && dtool.isCorrectForDrops(state);
-                    //?}else{
-                    /*correct_tool = item_digger.isCorrectToolForDrops(state);
-                    *///?}
-                }
-                return creative || (destroy_speed > 1.0f && correct_tool)
-                        || is_glass || is_snow_layer || is_allowed || can_shear;
-            } else {
-                return true;
-            }
-        }
-        return false;
+        return ToolHelper.canDig(digger, toolTypes, state, check_speed, creative,
+                is_glass, is_snow_layer, can_shear(state), player, slotIndex);
     }
 
     public boolean replace_fluid(BlockState state) {
@@ -1869,7 +1903,7 @@ public class Wand {
     }
 
     void check_advancements() {
-        if (!creative && WandsMod.config.check_advancements && !level.isClientSide()) {
+        if (!creative && WandsMod.config.check_advancements && !level.isClientSide() && WandUtils.is_wand(wand_stack)) {
             PlayerAdvancements advs = ((ServerPlayer) player).getAdvancements();
 
             MinecraftServer server = player.level().getServer();
@@ -1937,80 +1971,31 @@ public class Wand {
     }
 
     public void copy() {
-        if (mode == Mode.COPY) {
-            int m = mode.ordinal();
-            modes[m].place_in_buffer(this);
+        if (mode == Mode.COPY && modes != null && modes[mode.ordinal()] instanceof net.nicguzzo.wands.wand.modes.CopyMode copyMode) {
+            copyMode.copyBlocks(this);
         }
     }
 
     private boolean tool_would_break(ItemStack tool) {
-        if (tool == null) {
+        if (tool == null || tool.isEmpty()) {
             return true;
         }
+        if (!tool.isDamageableItem() || tool.getMaxDamage() <= 0) {
+            return false;
+        }
         int dmg = tool.getMaxDamage() - tool.getDamageValue();
-        boolean would_break = dmg <= TOOL_DAMAGE_STOP;
-        Item tool_item = tool.getItem();
-        if (WandsMod.config.allow_wooden_tools_to_break) {
-            if (Items.WOODEN_PICKAXE.getDefaultInstance().is(tool_item) ||
-                    Items.WOODEN_AXE.getDefaultInstance().is(tool_item) ||
-                    Items.WOODEN_SHOVEL.getDefaultInstance().is(tool_item) ||
-                    Items.WOODEN_HOE.getDefaultInstance().is(tool_item)
-            ) {
-                return false;
-            }
+        if (dmg > TOOL_DAMAGE_STOP) {
+            return false;
         }
-        if (WandsMod.config.allow_stone_tools_to_break) {
-            if (Items.STONE_PICKAXE.getDefaultInstance().is(tool_item) ||
-                    Items.STONE_AXE.getDefaultInstance().is(tool_item) ||
-                    Items.STONE_SHOVEL.getDefaultInstance().is(tool_item) ||
-                    Items.STONE_HOE.getDefaultInstance().is(tool_item)
-            ) {
-                return false;
-            }
+        Boolean extraCanBreak = WandsConfig.canExtraToolBreak(tool);
+        if (extraCanBreak != null) {
+            return !extraCanBreak;
         }
-        //?if >=1.21.9 {
-        if (WandsMod.config.allow_copper_tools_to_break) {
-            if (Items.COPPER_PICKAXE.getDefaultInstance().is(tool_item) ||
-                    Items.COPPER_AXE.getDefaultInstance().is(tool_item) ||
-                    Items.COPPER_SHOVEL.getDefaultInstance().is(tool_item) ||
-                    Items.COPPER_HOE.getDefaultInstance().is(tool_item)
-            ) {
-                return false;
-            }
-        }
-        //?}
-        if (WandsMod.config.allow_iron_tools_to_break) {
-            if (Items.IRON_PICKAXE.getDefaultInstance().is(tool_item) ||
-                    Items.IRON_AXE.getDefaultInstance().is(tool_item) ||
-                    Items.IRON_SHOVEL.getDefaultInstance().is(tool_item) ||
-                    Items.IRON_HOE.getDefaultInstance().is(tool_item)
-            ) {
-                return false;
-            }
-        }
-        if (WandsMod.config.allow_diamond_tools_to_break) {
-            if (Items.DIAMOND_PICKAXE.getDefaultInstance().is(tool_item) ||
-                    Items.DIAMOND_AXE.getDefaultInstance().is(tool_item) ||
-                    Items.DIAMOND_SHOVEL.getDefaultInstance().is(tool_item) ||
-                    Items.DIAMOND_HOE.getDefaultInstance().is(tool_item)
-            ) {
-                return false;
-            }
-        }
-        if (WandsMod.config.allow_netherite_tools_to_break) {
-            if (Items.NETHERITE_PICKAXE.getDefaultInstance().is(tool_item) ||
-                    Items.NETHERITE_AXE.getDefaultInstance().is(tool_item) ||
-                    Items.NETHERITE_SHOVEL.getDefaultInstance().is(tool_item) ||
-                    Items.NETHERITE_HOE.getDefaultInstance().is(tool_item)
-            ) {
-                return false;
-            }
-        }
-        return would_break;
+        return !ToolHelper.isVanillaToolAllowedToBreak(tool.getItem(), WandsMod.config);
     }
 
     private boolean wand_would_break() {
-        if (this.wand_stack == null) {
+        if (!WandUtils.is_wand(this.wand_stack)) {
             return true;
         }
         this.allow_wand_to_break = false;

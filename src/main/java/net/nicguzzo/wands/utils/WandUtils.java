@@ -1,12 +1,12 @@
 package net.nicguzzo.wands.utils;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
-import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.MagicBagItem;
 import net.nicguzzo.wands.items.WandItem;
 //?if < 26.3 {
@@ -14,14 +14,12 @@ import net.nicguzzo.wands.mixin.AxeItemAccessor;
 import net.nicguzzo.wands.mixin.HoeItemAccessor;
 import net.nicguzzo.wands.mixin.ShovelItemAccessor;
 //?}
-import java.util.List;
 //?if  >= 1.20.5 {
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.core.component.DataComponents;
 //?}else{
 /*import net.minecraft.world.item.alchemy.PotionUtils;
 *///?}
-import java.util.Optional;
 
 public class WandUtils{
 
@@ -63,26 +61,6 @@ public class WandUtils{
     static public boolean is_magicbag(ItemStack item_stack){
         return item_stack.getItem() instanceof MagicBagItem;
     }
-    static public int count_in_shulker(ItemStack shulker, Item item, Level level){
-        int n=0;
-        if(item!=null){
-            List<ItemStack> contents = Compat.get_shulker_contents(shulker);
-            for (ItemStack s : contents) {
-                if( WandUtils.is_magicbag(s)) {
-                    int total=MagicBagItem.getTotal(s);
-                    ItemStack stack2=MagicBagItem.getItem(s,level);
-                    if(!stack2.isEmpty()&& total >0 && stack2.getItem()==item){
-                        n+=total;
-                    }
-                }else{
-                    if(!s.isEmpty() && Compat.has_no_custom_data(s) && s.getItem()== item){
-                        n+=s.getCount();
-                    }
-                }
-            }
-        }
-        return n;
-    }
     static public boolean is_plant(BlockState state) {
         return (state.getBlock() instanceof BushBlock)|| (state.getBlock() instanceof VineBlock);
     }
@@ -92,36 +70,14 @@ public class WandUtils{
             b = 1.0f + b;
         return b;
     }
-    public static float calc_xp(final int level,float prog) {
-        float xp=calc_xp_level(level);
-        if(prog>0){
-            xp=xp+ prog * (calc_xp_level(level+1)-xp);
-        }
-        return xp;
+    /** Total XP needed to reach the start of a vanilla experience level. */
+    public static double xpAtLevel(int level) {
+        double square = (double) level * level;
+        if (level >= 32) return 4.5 * square - 162.5 * level + 2220;
+        if (level >= 17) return 2.5 * square - 40.5 * level + 360;
+        return square + 6.0 * level;
     }
-    public static float calc_xp_level(final int level) {
-        float xp_points;
-        final int level2 = level * level;
-        if(level>=32){
-            xp_points=4.5f*level2 - 162.5f *level + 2220.0f;
-        }else if(level>=17){
-            xp_points=2.5f*level2 - 40.5f *level + 360.0f;
-        }else {
-            xp_points=level2 + 6*level;
-        }
-        return xp_points;
-    }
-    public static int calc_xp_to_next_level(int level){
-        int xp;
-        if(level>=32){
-            xp = 9 * level - 158;
-        }else if(level>=17){
-            xp = 5 * level - 38 ;
-        }else {
-            xp = 2  *level + 7 ;
-        }
-        return xp;
-    }
+
     public static boolean pickaxe_minable(BlockState state) {
         return state.is(BlockTags.MINEABLE_WITH_PICKAXE);
     }
@@ -133,6 +89,49 @@ public class WandUtils{
         if(den==0) return b1;
 		return b1 + ((s - a1)*(b2 - b1))/den;
 	}
+    public static boolean isChunkLoaded(Level level, int blockX, int blockZ) {
+        return level != null && level.getChunkSource().getChunkNow(blockX >> 4, blockZ >> 4) != null;
+    }
+
+    public static boolean isChunkLoaded(Level level, BlockPos pos) {
+        return pos != null && isChunkLoaded(level, pos.getX(), pos.getZ());
+    }
+
+    public static boolean areChunksLoaded(Level level, int minX, int minZ, int maxX, int maxZ) {
+        if (level == null) {
+            return false;
+        }
+        int minCx = Math.min(minX, maxX) >> 4;
+        int maxCx = Math.max(minX, maxX) >> 4;
+        int minCz = Math.min(minZ, maxZ) >> 4;
+        int maxCz = Math.max(minZ, maxZ) >> 4;
+        for (int cz = minCz; cz <= maxCz; cz++) {
+            for (int cx = minCx; cx <= maxCx; cx++) {
+                if (level.getChunkSource().getChunkNow(cx, cz) == null) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Overflow-safe check that (lx + 1) * (ly + 1) * (lz + 1) <= maxVolume. */
+    public static boolean withinVolumeLimit(long lx, long ly, long lz, int maxVolume) {
+        if (maxVolume <= 0 || lx < 0 || ly < 0 || lz < 0) {
+            return false;
+        }
+        if (lx >= maxVolume || ly >= maxVolume || lz >= maxVolume) {
+            return false;
+        }
+        long dx = lx + 1;
+        long dy = ly + 1;
+        if (dy > maxVolume / dx) {
+            return false;
+        }
+        long dz = lz + 1;
+        return dz <= maxVolume / (dx * dy);
+    }
+
     public static boolean hasWaterPotion(ItemStack offhand) {
         //?if  >= 1.20.5 {
             if (offhand.has(DataComponents.POTION_CONTENTS)) {

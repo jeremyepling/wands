@@ -101,10 +101,10 @@ public class BlockBuffer{
     }
     public boolean add(int x, int y, int z, Wand w,BlockState with_state){
         if(length<max){
-            BlockState st=w.get_state(y,with_state);
+            BlockState st=w.get_state(x,y,z,with_state);
             if(st!=null){
                 Item it=w.get_item(st);
-                if(!WandsConfig.denied.contains(st.getBlock())){
+                if(!WandsConfig.isDenied(st)){
                     add(x,y,z,st,it);
                     //buffer_x[length]=x;
                     //buffer_y[length]=y;

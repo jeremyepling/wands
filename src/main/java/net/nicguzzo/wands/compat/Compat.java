@@ -12,7 +12,6 @@ package net.nicguzzo.wands.compat;
 //?if fabric {
 import net.fabricmc.fabric.api.menu.v1.ExtendedMenuProvider;
 //?}
-import net.minecraft.world.item.ItemStackTemplate;
 //?}
 //?if >1.20.5{
 
@@ -49,7 +48,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.toasts.Toast;
 
 import net.minecraft.core.*;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
@@ -59,6 +60,9 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.player.Inventory;
@@ -192,6 +196,8 @@ public class Compat {
                             return new PaletteMenu(containerId, playerInventory, item);
                         case 2:
                             return new MagicBagMenu(containerId, playerInventory, item);
+                        case 3:
+                            return new BlueprintMenu(containerId, playerInventory, item);
                     }
                     return null;
                 },
@@ -213,6 +219,8 @@ public class Compat {
                             return new PaletteMenu(containerId, playerInventory, item);
                         }case 2: {
                             return new MagicBagMenu(containerId, playerInventory, item);
+                        }case 3: {
+                            return new BlueprintMenu(containerId, playerInventory, item);
                         }
                     }
                     return null;
@@ -252,6 +260,9 @@ public class Compat {
                         }
                         case 2: {
                             return new MagicBagMenu(containerId, playerInventory, item);
+                        }
+                        case 3: {
+                            return new BlueprintMenu(containerId, playerInventory, item);
                         }
                     }
 
@@ -310,7 +321,41 @@ public class Compat {
                         }
                     });
                     break;
+                case 3:
+                    player.openMenu(new ExtendedMenuProvider<BlueprintMenuData>() {
+                        @Override
+                        public BlueprintMenuData getScreenOpeningData(ServerPlayer player) {
+                            return new BlueprintMenuData(item);
+                        }
+                        @Override
+                        public Component getDisplayName() {
+                            return Component.literal("");
+                        }
+                        @Override
+                        public AbstractContainerMenu createMenu(int containerId, Inventory playerInventory, Player player) {
+                            return new BlueprintMenu(containerId, playerInventory, new BlueprintMenuData(item));
+                        }
+                    });
+                    break;
             }
+        //?}
+    }
+
+    /**
+     * Normalizes a raw mouse button id to the legacy GLFW numbering
+     * (0 = left, 1 = right, 2 = middle, 3/4 = side buttons).
+     * Since 26.3 Minecraft uses SDL numbering (1 = left, 2 = middle, 3 = right, 4/5 = side).
+     */
+    static public int mouseButton(int raw){
+        //? if >= 26.3 {
+        /*return switch (raw) {
+            case 1 -> 0;
+            case 2 -> 2;
+            case 3 -> 1;
+            default -> raw >= 4 ? raw - 1 : raw;
+        };
+        *///?} else {
+        return raw;
         //?}
     }
 
@@ -334,7 +379,13 @@ public class Compat {
         return Component.literal(msg);
     }
     static public void register_key(KeyMapping k){
-        //KeyMappingRegistry.register(k);
+        //?if fabric {
+            //?if >= 26.1 {
+            net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping(k);
+            //?} else {
+            /*net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper.registerKeyBinding(k);
+            *///?}
+        //?}
     }
     static public void render_info(){
             //ClientGuiEvent.RENDER_HUD.register((e,d)->{ WandsModClient.render_wand_info(e);});
@@ -373,6 +424,16 @@ public class Compat {
         }else{
             return new CompoundTag();
         }
+        //? }
+    }
+    static public CompoundTag getExistingTags(ItemStack stack){
+        //? if < 1.20.5 {
+
+            /*return stack.getTag();
+
+        *///? } else {
+        var data = stack.get(DataComponents.CUSTOM_DATA);
+        return data != null ? data.copyTag() : null;
         //? }
     }
     static public void toast(Toast toast){
@@ -552,6 +613,100 @@ public class Compat {
 
         *///? }
     }
+    static public Optional<String> getString(CompoundTag tag, String key) {
+        //? if >= 1.21.11 {
+        return tag.getString(key);
+        //? } else {
+
+        /*if(tag.contains(key)) {
+            return Optional.of(tag.getString(key));
+        }else{
+            return Optional.empty();
+        }
+
+        *///? }
+    }
+    static public Optional<int[]> getIntArray(CompoundTag tag, String key) {
+        //? if >= 1.21.11 {
+        return tag.getIntArray(key);
+        //? } else {
+
+        /*if(tag.contains(key)) {
+            return Optional.of(tag.getIntArray(key));
+        }else{
+            return Optional.empty();
+        }
+
+        *///? }
+    }
+    static public Optional<CompoundTag> getListCompound(ListTag list, int index) {
+        //? if >= 1.21.11 {
+        return list.getCompound(index);
+        //? } else {
+
+        /*if(index >= 0 && index < list.size()) {
+            return Optional.of(list.getCompound(index));
+        }else{
+            return Optional.empty();
+        }
+
+        *///? }
+    }
+    static public Block getBlockById(String idStr) {
+        if (idStr == null || idStr.isEmpty()) return Blocks.AIR;
+        RcId rcid = RcId.tryParse(idStr);
+        if (rcid == null || rcid.id() == null) return Blocks.AIR;
+        //? if >= 1.21.11 {
+        return BuiltInRegistries.BLOCK.get(rcid.id()).map(ref -> ref.value()).orElse(Blocks.AIR);
+        //? } else {
+
+        /*Block blk = BuiltInRegistries.BLOCK.get(rcid.id());
+        return blk != null ? blk : Blocks.AIR;
+
+        *///? }
+    }
+    static public String getBlockId(Block block) {
+        if (block == null || block == Blocks.AIR) return "";
+        return BuiltInRegistries.BLOCK.getKey(block).toString();
+    }
+    static public net.minecraft.world.item.Item getItemById(String idStr) {
+        if (idStr == null || idStr.isEmpty()) return net.minecraft.world.item.Items.AIR;
+        RcId rcid = RcId.tryParse(idStr);
+        if (rcid == null || rcid.id() == null) return net.minecraft.world.item.Items.AIR;
+        //? if >= 1.21.11 {
+        return BuiltInRegistries.ITEM.get(rcid.id()).map(ref -> ref.value()).orElse(net.minecraft.world.item.Items.AIR);
+        //? } else {
+        /*net.minecraft.world.item.Item item = BuiltInRegistries.ITEM.get(rcid.id());
+        return item != null ? item : net.minecraft.world.item.Items.AIR;
+        *///? }
+    }
+    static public CompoundTag writeBlockState(BlockState state) {
+        if (state == null) return new CompoundTag();
+        return NbtUtils.writeBlockState(state);
+    }
+    static public BlockState readBlockState(CompoundTag tag) {
+        if (tag == null || tag.isEmpty()) return Blocks.AIR.defaultBlockState();
+        // Blueprint palettes live in custom item data, so vanilla's 26.3 field rename
+        // does not migrate them. Adapt a foreign palette entry without modifying the item.
+        //? if >= 26.3 {
+        /*tag = adaptBlockStateTag(tag, "Name", "Properties", "id", "properties");
+        *///? } else {
+        tag = adaptBlockStateTag(tag, "id", "properties", "Name", "Properties");
+        //? }
+        //? if >= 1.21.11 {
+        return NbtUtils.readBlockState(BuiltInRegistries.BLOCK, tag);
+        //? } else {
+        /*return NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), tag);
+        *///? }
+    }
+    private static CompoundTag adaptBlockStateTag(CompoundTag tag, String fromId, String fromProperties,
+                                                  String toId, String toProperties) {
+        if (tag.contains(toId) || !tag.contains(fromId)) return tag;
+        CompoundTag adapted = new CompoundTag();
+        adapted.put(toId, tag.get(fromId));
+        if (tag.contains(fromProperties)) adapted.put(toProperties, tag.get(fromProperties));
+        return adapted;
+    }
     static public long getWindow() {
         //? if >= 1.21.11 {
             return Minecraft.getInstance().getWindow().handle();
@@ -577,7 +732,11 @@ public class Compat {
         *///? }
     }
     static public int getKeyCode(KeyMapping km) {
-        return ((net.nicguzzo.wands.mixin.KeyMappingAccessor) km).wands_getKey().getValue();
+        com.mojang.blaze3d.platform.InputConstants.Key key = ((net.nicguzzo.wands.mixin.KeyMappingAccessor) km).wands_getKey();
+        if (key.getType() == com.mojang.blaze3d.platform.InputConstants.Type.MOUSE) {
+            return -1;
+        }
+        return key.getValue();
     }
 //? if >= 1.21.11 {
     static public KeyMapping newKeyMapping(String name,int key,KeyMapping.Category tab) {
@@ -617,40 +776,16 @@ public class Compat {
         *///? }
     }
     static public List<ItemStack> get_shulker_contents(ItemStack shulker) {
+        NonNullList<ItemStack> slots = NonNullList.withSize(27, ItemStack.EMPTY);
         //? if >= 1.21.1 {
-            ItemContainerContents contents = shulker.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY);
-            List<ItemStack> list = new ArrayList<>();
-            //? if >= 26.1 {
-            Iterator<ItemStackTemplate> it = contents.nonEmptyItems().iterator();
-            //? } else {
-            /*Iterator<ItemStack> it = contents.nonEmptyItems().iterator();
-            *///?}
-            while (it.hasNext()) {
-                //? if >= 26.1 {
-                list.add(it.next().create());
-                //? } else {
-                /*list.add(it.next());
-                *///?}
-            }
-            return list;
+        shulker.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY).copyInto(slots);
         //? } else {
-
-            /*CompoundTag entity_tag = shulker.getTagElement("BlockEntityTag");
-            if (entity_tag == null) {
-                return Collections.emptyList();
-            }
-            ListTag shulker_items = entity_tag.getList("Items", NbtType.COMPOUND);
-            List<ItemStack> list = new ArrayList<>();
-            for (int i = 0, len = shulker_items.size(); i < len; ++i) {
-                CompoundTag itemTag = shulker_items.getCompound(i);
-                ItemStack s = ItemStack.of(itemTag);
-                if (!s.isEmpty()) {
-                    list.add(s);
-                }
-            }
-            return list;
-
+        /*CompoundTag tag = shulker.getTagElement("BlockEntityTag");
+        if (tag != null) {
+            net.minecraft.world.ContainerHelper.loadAllItems(tag, slots);
+        }
         *///? }
+        return slots;
     }
     static public void set_shulker_contents(ItemStack shulker, List<ItemStack> items) {
         //? if >= 1.21.1 {
@@ -836,15 +971,20 @@ public class Compat {
     public static final int TEXT_GRAY = -2039584;
     //?if < 26.3 {
     public static final int KEY_ESCAPE = org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
+    public static final int KEY_ENTER = org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
+    public static final int KEY_KP_ENTER = org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER;
     //?} else {
     /*public static final int KEY_ESCAPE = com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE;
+    public static final int KEY_ENTER = com.mojang.blaze3d.platform.InputConstants.KEY_RETURN;
+    public static final int KEY_KP_ENTER = com.mojang.blaze3d.platform.InputConstants.KEY_NUMPADENTER;
     *///?}
 
     public static boolean isKeyDown(long window, int keyCode) {
         //?if < 26.3 {
         return org.lwjgl.glfw.GLFW.glfwGetKey(window, keyCode) == org.lwjgl.glfw.GLFW.GLFW_PRESS;
         //?} else {
-        /*return com.mojang.blaze3d.platform.InputConstants.isKeyDown(keyCode);
+        /*java.nio.ByteBuffer state = org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyboardState();
+        return state != null && keyCode > 0 && keyCode < state.limit() && state.get(keyCode) != 0;
         *///?}
     }
 }

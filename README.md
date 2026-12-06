@@ -6,7 +6,7 @@ Powerful building, mining, and terraforming tools for Minecraft.
 [![Discord](https://i.imgur.com/NyP9y98.jpg)](https://discord.gg/T9VbYBNYCR "Join the Discord")
 [![CurseForge](https://img.shields.io/badge/Download-CurseForge-orange)](https://www.curseforge.com/minecraft/mc-mods/building-wands)
 
-**Supported platforms:** Forge (1.20.1) · Fabric (1.20.1, 1.21.1, 1.21.11) · NeoForge (1.21.1, 1.21.11) · Quilt (via Fabric)
+**Supported platforms:** Forge (1.20.1) · Fabric (1.20.1, 1.21.1, 1.21.11, 26.1.2, 26.2, 26.3) · NeoForge (1.21.1, 1.21.11, 26.1.2, 26.2, 26.3) · Quilt (via Fabric)
 
 ## Shader Note
 
@@ -22,7 +22,7 @@ Building Wands lets you place, destroy, or replace hundreds of blocks at once so
 - **Shulkers boxes and magic bags** in your inventory are used to pull blocks for building and store blocks for mining 
 - **Creative and Survival** support (consumes blocks from your inventory in survival)
 - **Real-time ghost preview** shows exactly what will change before you commit
-- **Undo** support — press U to undo the last operation
+- **Creative Undo** — press U to undo the last operation or Shift+U to redo it in the same dimension
 - **Tiered progression** from Stone to Netherite, with configurable block limits
 
 ---
@@ -129,6 +129,20 @@ Shulker boxes and magic bags work seamlessly with both building and mining:
 - **Placement:** When placing blocks, the wand pulls from shulker boxes and magic bags in your inventory automatically
 - **Mining:** When destroying blocks, mined items are routed into shulker boxes and magic bags instead of cluttering your inventory
 - **Offhand priority:** A shulker box or magic bag in your offhand is checked first for both pulling and storing
+
+### Applied Energistics 2
+
+Available on Minecraft 1.20.1 (Fabric and Forge) and 1.21.1, 26.1.2, 26.2, and 26.3 (NeoForge).
+
+To link a building wand, open an ME Wireless Access Point connected to your network, put the wand in the linking slot, then take it out. In Survival, the wand uses blocks from your inventory, shulker boxes, and magic bags first. Within wireless range, it takes any remaining blocks it needs from the linked network. You can also build with blocks stored entirely in ME storage.
+
+### Refined Storage
+
+On Minecraft 1.21.1 NeoForge with Refined Storage 2, crouch and right-click the Controller with the wand in your main hand. Build within range of a powered Wireless Transmitter. The wand uses carried blocks first and draws the shortfall from the linked network. See [storage and modpack integrations](INTEGRATIONS.md) for compatibility and source selection.
+
+### Sophisticated Backpacks
+
+On Minecraft 1.21.1 NeoForge, carry a Sophisticated Backpack, equip it in the chest slot, or equip it through Curios. Survival building uses backpack materials after the usual carried storage and before a linked network. Backpack storage can also collect eligible drops when mine-to-inventory is enabled.
 
 ### Pin
 

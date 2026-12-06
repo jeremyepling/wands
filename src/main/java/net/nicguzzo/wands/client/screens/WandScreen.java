@@ -30,6 +30,7 @@ import net.nicguzzo.wands.wand.WandMode;
 import net.nicguzzo.wands.wand.WandProps;
 import net.nicguzzo.wands.wand.WandProps.Value;
 import net.nicguzzo.wands.compat.Compat;
+import net.nicguzzo.wands.utils.WandUtils;
 
 import org.jetbrains.annotations.NotNull;
 //?if < 26.3 {
@@ -102,6 +103,10 @@ public class WandScreen extends Screen {
     CycleToggle<Integer> replaceModeCycle;
     CycleToggle<Boolean> dropPositionToggle;
     Btn pickToolsButton;
+    Btn blueprintsButton;
+    Btn modeBlueprintsButton;
+    Btn handbookButton;
+    Btn modeHelpButton;
     Btn configButton;
 
     // Mode Options Section
@@ -241,16 +246,17 @@ public class WandScreen extends Screen {
             .withOnChange(value -> syncWandValue(val, value));
     }
 
+    private boolean isHoldingMainHandWand() {
+        return Minecraft.getInstance().player != null
+            && WandUtils.is_wand(Minecraft.getInstance().player.getMainHandItem());
+    }
+
     /** Get the player's actual held wand item (not the menu's copy) */
     private ItemStack getPlayerHeldWand() {
         if (Minecraft.getInstance().player != null) {
             ItemStack mainHand = Minecraft.getInstance().player.getMainHandItem();
-            if (mainHand.getItem() instanceof WandItem) {
+            if (WandUtils.is_wand(mainHand)) {
                 return mainHand;
-            }
-            ItemStack offHand = Minecraft.getInstance().player.getOffhandItem();
-            if (offHand.getItem() instanceof WandItem) {
-                return offHand;
             }
         }
         return wandStack;  // Fallback to menu's copy
@@ -275,7 +281,9 @@ public class WandScreen extends Screen {
 
     /** Sync wand to server and force client redraw */
     private void syncWand(ItemStack wand) {
-        ClientNetworking.SendWand(wand);
+        if (isHoldingMainHandWand() && WandUtils.is_wand(wand)) {
+            ClientNetworking.SendWand(wand);
+        }
         forceClientRedraw();
     }
 
@@ -358,8 +366,10 @@ public class WandScreen extends Screen {
         Btn btn = new Btn(0, 0, Tabs.TAB_SIZE, Tabs.TAB_SIZE, label, (mouseX, mouseY) -> {
             isToolsTabSelected = false;
             ItemStack actualWand = getPlayerHeldWand();
-            WandProps.switchMode(actualWand, mode);
-            ClientNetworking.SendWand(actualWand);
+            if (isHoldingMainHandWand() && WandUtils.is_wand(actualWand)) {
+                WandProps.switchMode(actualWand, mode);
+                ClientNetworking.SendWand(actualWand);
+            }
         });
         btn.withTooltip(Compat.translatable(titleKey), Compat.translatable(descKey));
         return btn;
@@ -461,6 +471,25 @@ public class WandScreen extends Screen {
         });
         pickToolsButton.withTooltip(Compat.translatable("screen.wands.pick_tools"), Compat.translatable("tooltip.wands.pick_tools"));
         section.add(pickToolsButton);
+
+        // Blueprints button - opens Blueprint Selector Screen
+        blueprintsButton = new Btn(0, 0, CONTENT_WIDTH, 14, Compat.translatable("screen.wands.blueprints").copy().append("..."), (mouseX, mouseY) -> {
+            //?if >=26.2{
+            /*Minecraft.getInstance().gui.setScreen(new BlueprintSelectorScreen());
+            *///?}else{
+            Minecraft.getInstance().setScreen(new BlueprintSelectorScreen());
+            //?}
+        });
+        blueprintsButton.withTooltip(Compat.translatable("screen.wands.blueprints"), Compat.translatable("tooltip.wands.blueprints"));
+        section.add(blueprintsButton);
+
+        // Handbook button - opens in-game guide book
+        Screen handbookParent = this;
+        handbookButton = new Btn(0, 0, CONTENT_WIDTH, 14, Compat.translatable("screen.wands.handbook").copy().append("..."), (mouseX, mouseY) -> {
+            HandbookScreen.openLast(handbookParent);
+        });
+        handbookButton.withTooltip(Compat.translatable("screen.wands.handbook"), Compat.translatable("tooltip.wands.handbook"));
+        section.add(handbookButton);
 
         // Config button - text button with "..."
         if (WandsMod.platform != 2) {
@@ -785,6 +814,16 @@ public class WandScreen extends Screen {
         // Divider between shared and mode-specific options
         sectionDivider = new Divider(layoutColWidth);
 
+        // Mode-specific Blueprints button (for COPY and PASTE modes)
+        modeBlueprintsButton = new Btn(0, 0, layoutColWidth, 14, Compat.translatable("screen.wands.blueprints").copy().append("..."), (mouseX, mouseY) -> {
+            //?if >=26.2{
+            /*Minecraft.getInstance().gui.setScreen(new BlueprintSelectorScreen());
+            *///?}else{
+            Minecraft.getInstance().setScreen(new BlueprintSelectorScreen());
+            //?}
+        });
+        modeBlueprintsButton.withTooltip(Compat.translatable("screen.wands.blueprints"), Compat.translatable("tooltip.wands.blueprints"));
+
         // ===== Add widgets to section in display order =====
 
         // --- Shared options (used by 2+ modes) ---
@@ -807,6 +846,7 @@ public class WandScreen extends Screen {
         section.add(sectionDivider);
 
         // --- Mode-specific options (unique to 1 mode) ---
+        section.add(modeBlueprintsButton);
         section.add(mirrorLRToggle);
         section.add(mirrorFBToggle);
         section.add(orientationCycle);
@@ -846,6 +886,7 @@ public class WandScreen extends Screen {
         registerModeWidgets(EnumSet.of(WandProps.Mode.ROW_COL), orientationCycle);
         registerModeWidgets(EnumSet.of(WandProps.Mode.CIRCLE, WandProps.Mode.FILL), planeCycle);
         registerModeWidgets(EnumSet.of(WandProps.Mode.GRID, WandProps.Mode.PASTE), rotationCycle);
+        registerModeWidgets(EnumSet.of(WandProps.Mode.COPY, WandProps.Mode.PASTE), modeBlueprintsButton);
 
         // Replace mode cycle - visible for modes that support PLACE action
         registerModeWidgets(WandProps.VALUE_MODES.get(WandProps.Value.REPLACE_MODE), replaceModeCycle);
@@ -880,27 +921,16 @@ public class WandScreen extends Screen {
         // This ensures we read the current values, not stale ones
         if (Minecraft.getInstance().player != null) {
             ItemStack mainHand = Minecraft.getInstance().player.getMainHandItem();
-            if (mainHand.getItem() instanceof WandItem) {
+            if (WandUtils.is_wand(mainHand)) {
                 wandStack = mainHand;
-            } else {
-                ItemStack offHand = Minecraft.getInstance().player.getOffhandItem();
-                if (offHand.getItem() instanceof WandItem) {
-                    wandStack = offHand;
-                }
             }
         }
 
-        if(wandStack==null){
+        if (!WandUtils.is_wand(wandStack)) {
+            onClose();
             return;
         }
-        if(wandStack.getItem() instanceof WandItem){
-            wandItem =(WandItem)wandStack.getItem();
-        }else{
-            return;
-        }
-        if(wandItem ==null){
-            return;
-        }
+        wandItem = (WandItem) wandStack.getItem();
         screenXOffset = WandsMod.config.wand_screen_x_offset;
         screenYOffset = WandsMod.config.wand_screen_y_offset;
 
@@ -943,6 +973,15 @@ public class WandScreen extends Screen {
         toolsSection.layout();
         toolsSection.recalculateBounds();
         wdgets.add(toolsSection);
+
+        // Compact '?' button to jump directly to the active mode's handbook entry
+        Screen helpParent = this;
+        modeHelpButton = new Btn(0, 0, 16, 14, Compat.literal("?"), (mouseX, mouseY) -> {
+            WandProps.Mode activeMode = WandProps.getMode(getPlayerHeldWand());
+            HandbookScreen.openForMode(helpParent, activeMode);
+        });
+        modeHelpButton.centerText = true;
+        wdgets.add(modeHelpButton);
 
         // Add tabs LAST so section widgets get click priority over tabs
         wdgets.add(modeTabs);
@@ -989,11 +1028,21 @@ public class WandScreen extends Screen {
                 toolsSection.visible = false;
             }
 
+            if (modeHelpButton != null) {
+                modeHelpButton.visible = !isToolsTabSelected;
+                Component modeTitle = Compat.translatable(currentMode.toString());
+                modeHelpButton.withTooltip(
+                    Compat.translatable("tooltip.wands.handbook_mode_title", modeTitle),
+                    Compat.translatable("tooltip.wands.handbook_mode")
+                );
+            }
+
             // Update mode-specific widget visibility using the map
             modeWidgets.forEach((widget, modes) -> widget.visible = modes.contains(currentMode));
 
             // Show divider only when there are mode-specific widgets visible below it
-            sectionDivider.visible = mirrorLRToggle.visible || mirrorFBToggle.visible
+            sectionDivider.visible = modeBlueprintsButton.visible
+                || mirrorLRToggle.visible || mirrorFBToggle.visible
                 || orientationCycle.visible || rowColumnLimitSpinner.visible
                 || multiplierSpinner.visible || invertToggle.visible
                 || boxFillToggle.visible || boxInvertToggle.visible
@@ -1046,6 +1095,14 @@ public class WandScreen extends Screen {
         }
     }
     @Override
+    public void tick() {
+        super.tick();
+        if (!isHoldingMainHandWand()) {
+            onClose();
+        }
+    }
+
+    @Override
     //?if >=26.1 {
     public void extractBackground(GuiGraphicsExtractor gui, int mouseX, int mouseY, float delta){
         super.extractBackground(gui, mouseX, mouseY, delta);
@@ -1053,6 +1110,9 @@ public class WandScreen extends Screen {
     /*public void render(GuiGraphicsExtractor gui, int mouseX, int mouseY, float delta){
         super.render(gui, mouseX, mouseY, delta);
     *///?}
+        if (wandItem == null || modeTabs == null) {
+            return;
+        }
         // Draw semi-transparent background panel (extends to bottom with same margin as top/sides)
         // Tabs have no left/right inner padding, section has INNER_PADDING
         Section visibleContent = isToolsTabSelected ? toolsSection : modeOptionsSection;
@@ -1075,6 +1135,10 @@ public class WandScreen extends Screen {
         }
 
         update_selections();
+        if (modeHelpButton != null) {
+            modeHelpButton.x = panelRight - INNER_PADDING - modeHelpButton.width;
+            modeHelpButton.y = panelBottom - INNER_PADDING - modeHelpButton.height;
+        }
         for (Wdgt wdget : wdgets) {
             if (wdget.visible) {
                     wdget.render(gui, this.font, mouseX, mouseY);

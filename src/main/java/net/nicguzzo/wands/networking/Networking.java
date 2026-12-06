@@ -2,6 +2,7 @@ package net.nicguzzo.wands.networking;
 
 
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 
@@ -17,8 +18,6 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.world.item.component.CustomData;
 //? } else {
 /*import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
@@ -27,12 +26,16 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.compat.RcId;
+import net.nicguzzo.wands.items.BlueprintItem;
 import net.nicguzzo.wands.items.WandItem;
+import net.nicguzzo.wands.menues.BlueprintMenu;
 import net.nicguzzo.wands.utils.WandUtils;
+import net.nicguzzo.wands.wand.InventoryManager;
 import net.nicguzzo.wands.wand.PlayerWand;
 import net.nicguzzo.wands.wand.Wand;
 import net.nicguzzo.wands.wand.WandMode;
@@ -53,6 +56,8 @@ public class Networking {
     static public RcId WAND_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "wand_packet");
     static public RcId POS_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "pos_packet");
     static public RcId SYNC_ROCK_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "sync_rock_packet");
+    static public RcId BLUEPRINT_ACTION_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "blueprint_action_packet");
+    public static final int SYNC_BLUEPRINT_IDS = 6;
 
     //S2C
     static public RcId SND_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "sound_packet");
@@ -307,6 +312,24 @@ public class Networking {
             return TYPE;
         }
     }
+
+    public record BlueprintActionPacket(int action, String arg1, String arg2) implements CustomPacketPayload {
+        public static final CustomPacketPayload.Type<BlueprintActionPacket> TYPE = new CustomPacketPayload.Type<>(BLUEPRINT_ACTION_PACKET.id());
+        public static final StreamCodec<ByteBuf, BlueprintActionPacket> STREAM_CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT,
+                BlueprintActionPacket::action,
+                ByteBufCodecs.STRING_UTF8,
+                BlueprintActionPacket::arg1,
+                ByteBufCodecs.STRING_UTF8,
+                BlueprintActionPacket::arg2,
+                BlueprintActionPacket::new
+        );
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
     //? }
 
     static public void SendStatePacket(ServerPlayer player, int mode, int slot, boolean xp, int levels, float prog) {
@@ -425,6 +448,20 @@ public class Networking {
         WandsMod.process_palette(player, next_mode,toggle_rotate,grad_h);
     }
 
+    public static void ReceiveWandPacket(Player player, ItemStack clientStack) {
+        if (player == null) {
+            return;
+        }
+        ItemStack wand_stack = player.getMainHandItem();
+        if (!WandUtils.is_wand(wand_stack) || !WandUtils.is_wand(clientStack)) {
+            return;
+        }
+        if (wand_stack.getItem() != clientStack.getItem()) {
+            return;
+        }
+        WandProps.copyProps(clientStack, wand_stack);
+    }
+
     public static void ReceivePosPacket(ServerPlayer player, Direction side,boolean has_p1,boolean has_p2,BlockPos p1, BlockPos p2, Vec3 hit, long seed) {
 
         if (player == null) {
@@ -443,8 +480,12 @@ public class Networking {
             return;
         }
 
-        if (!has_p1) {
+        if (!has_p1 || p1 == null || side == null || hit == null) {
             //WandsMod.LOGGER.info("needs at least 1 position");
+            return;
+        }
+        if (!WandUtils.isChunkLoaded(level, p1) || (has_p2 && p2 != null && !WandUtils.isChunkLoaded(level, p2))) {
+            Compat.displayClientMessage(player, Compat.translatable("wands.message.unloaded_chunks").withStyle(ChatFormatting.RED), true);
             return;
         }
         BlockState block_state;
@@ -464,7 +505,9 @@ public class Networking {
         boolean modeSupportsIncSel = WandProps.flagAppliesTo(WandProps.Flag.INCSELBLOCK, mode);
         if (block_state.isAir() && modeSupportsIncSel && !WandProps.getFlag(stack, WandProps.Flag.INCSELBLOCK)) {
             for (Direction dir : Direction.values()) {
-                BlockState adjacent = level.getBlockState(p1.relative(dir));
+                BlockPos adjPos = p1.relative(dir);
+                if (!WandUtils.isChunkLoaded(level, adjPos)) continue;
+                BlockState adjacent = level.getBlockState(adjPos);
                 if (!adjacent.isAir()) {
                     block_state = adjacent;
                     break;
@@ -511,6 +554,127 @@ public class Networking {
         }
     }
 
+    public static void ReceiveBlueprintAction(ServerPlayer player, int action, String arg1, String arg2) {
+        if (player == null) return;
+        Wand wand = PlayerWand.get(player);
+        switch (action) {
+            case 0: { // SAVE_COPY_TO_OPEN_BLUEPRINT
+                ItemStack target = null;
+                if (player.containerMenu instanceof BlueprintMenu bm && bm.blueprint.getItem() instanceof BlueprintItem) {
+                    target = bm.blueprint;
+                } else if (player.getMainHandItem().getItem() instanceof BlueprintItem) {
+                    target = player.getMainHandItem();
+                }
+                if (target != null && wand != null && !wand.copy_paste_buffer.isEmpty()) {
+                    BlueprintItem.saveCopyBufferToBlueprint(target, wand.copy_paste_buffer);
+                    String id = BlueprintItem.getOrCreateId(target);
+                    if (player.getMainHandItem().getItem() instanceof BlueprintItem && player.getMainHandItem() != target) {
+                        BlueprintItem.saveBlueprintTag(player.getMainHandItem(), BlueprintItem.getBlueprintTag(target).copy());
+                    }
+                    if (player.containerMenu instanceof BlueprintMenu bm) {
+                        bm.updateRowCount(0);
+                    }
+                    wand.setActiveBlueprintId(id);
+                    if (wand.player_data != null) {
+                        SendPlayerData(player, wand.player_data);
+                    }
+                    player.inventoryMenu.broadcastChanges();
+                    if (player.containerMenu != player.inventoryMenu) {
+                        player.containerMenu.broadcastChanges();
+                    }
+                    Compat.displayClientMessage(player, Compat.literal("Saved " + wand.copy_paste_buffer.size() + " blocks to Blueprint"), true);
+                }
+                break;
+            }
+            case 1: { // SET_REPLACEMENT on open blueprint
+                ItemStack target = null;
+                if (player.containerMenu instanceof BlueprintMenu bm && bm.blueprint.getItem() instanceof BlueprintItem) {
+                    target = bm.blueprint;
+                } else if (player.getMainHandItem().getItem() instanceof BlueprintItem) {
+                    target = player.getMainHandItem();
+                }
+                if (target != null) {
+                    Block origBlock = Compat.getBlockById(arg1);
+                    Block replBlock = Compat.getBlockById(arg2);
+                    BlueprintItem.setReplacement(target, origBlock, replBlock);
+                    if (player.getMainHandItem().getItem() instanceof BlueprintItem && player.getMainHandItem() != target) {
+                        BlueprintItem.saveBlueprintTag(player.getMainHandItem(), BlueprintItem.getBlueprintTag(target).copy());
+                    }
+                    if (player.containerMenu instanceof BlueprintMenu bm) {
+                        bm.updateRowCount(bm.scrollOffset);
+                    }
+                    player.inventoryMenu.broadcastChanges();
+                    if (player.containerMenu != player.inventoryMenu) {
+                        player.containerMenu.broadcastChanges();
+                    }
+                }
+                break;
+            }
+            case 2: { // SET_NAME on open blueprint
+                ItemStack target = null;
+                if (player.containerMenu instanceof BlueprintMenu bm && bm.blueprint.getItem() instanceof BlueprintItem) {
+                    target = bm.blueprint;
+                } else if (player.getMainHandItem().getItem() instanceof BlueprintItem) {
+                    target = player.getMainHandItem();
+                }
+                if (target != null) {
+                    BlueprintItem.setBlueprintName(target, arg1);
+                    if (player.getMainHandItem().getItem() instanceof BlueprintItem && player.getMainHandItem() != target) {
+                        BlueprintItem.saveBlueprintTag(player.getMainHandItem(), BlueprintItem.getBlueprintTag(target).copy());
+                    }
+                    player.inventoryMenu.broadcastChanges();
+                    if (player.containerMenu != player.inventoryMenu) {
+                        player.containerMenu.broadcastChanges();
+                    }
+                }
+                break;
+            }
+            case 5: { // SET_SCROLL_OFFSET on open blueprint
+                if (player.containerMenu instanceof BlueprintMenu bm) {
+                    try {
+                        int offset = Integer.parseInt(arg1);
+                        bm.updateRowCount(Math.max(0, offset));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                break;
+            }
+            case 3: { // SET_ACTIVE_BLUEPRINT
+                if (wand != null) {
+                    wand.setActiveBlueprintId(arg1);
+                    if (wand.player_data != null) {
+                        SendPlayerData(player, wand.player_data);
+                    }
+                }
+                break;
+            }
+            case 4: { // SAVE_COPY_TO_BLUEPRINT_BY_ID
+                if (wand != null && !wand.copy_paste_buffer.isEmpty() && arg1 != null && !arg1.isEmpty()) {
+                    InventoryManager.BlueprintEntry entry = InventoryManager.findBlueprintById(player, arg1);
+                    if (entry != null) {
+                        boolean updated = InventoryManager.updateBlueprintEntry(player, entry, stack -> {
+                            BlueprintItem.saveCopyBufferToBlueprint(stack, wand.copy_paste_buffer);
+                        });
+                        if (updated) {
+                            wand.setActiveBlueprintId(arg1);
+                            player.inventoryMenu.broadcastChanges();
+                            if (wand.player_data != null) {
+                                SendPlayerData(player, wand.player_data);
+                            }
+                            Compat.displayClientMessage(player, Compat.literal("Saved " + wand.copy_paste_buffer.size() + " blocks to Blueprint"), true);
+                        }
+                    }
+                }
+                break;
+            }
+            case SYNC_BLUEPRINT_IDS: {
+                InventoryManager.initializeBlueprintIds(player);
+                player.inventoryMenu.broadcastChanges();
+                break;
+            }
+        }
+    }
+
     public static void RegisterS2C() {
         //?if >= 1.20.5 {
             //?if fabric {
@@ -533,6 +697,7 @@ public class Networking {
                 PayloadTypeRegistry.serverboundPlay().register(Networking.PosPacket.TYPE, Networking.PosPacket.STREAM_CODEC);
                 PayloadTypeRegistry.serverboundPlay().register(Networking.KbPacket.TYPE, Networking.KbPacket.STREAM_CODEC);
                 PayloadTypeRegistry.serverboundPlay().register(Networking.WandPacket.TYPE, Networking.WandPacket.STREAM_CODEC);
+                PayloadTypeRegistry.serverboundPlay().register(Networking.BlueprintActionPacket.TYPE, Networking.BlueprintActionPacket.STREAM_CODEC);
 
                 ServerPlayNetworking.registerGlobalReceiver(Networking.SyncRockPacket.TYPE,(payload, context) -> {
                     context.server().execute(()->{
@@ -546,7 +711,9 @@ public class Networking {
                 });
                 ServerPlayNetworking.registerGlobalReceiver(Networking.PosPacket.TYPE,(payload, context) -> {
                     context.server().execute(()->{
-                        Direction side = Direction.values()[payload.dir()];
+                        Direction[] dirs = Direction.values();
+                        if (payload.dir() < 0 || payload.dir() >= dirs.length) return;
+                        Direction side = dirs[payload.dir()];
                         Vec3 hit = new Vec3(payload.hit().x, payload.hit().y, payload.hit().z);
 
                         Networking.ReceivePosPacket(context.player(), side,payload.p1()!=null,payload.has_p2(),payload.p1(),payload.p2(),hit,payload.seed());
@@ -559,12 +726,12 @@ public class Networking {
                 });
                 ServerPlayNetworking.registerGlobalReceiver(Networking.WandPacket.TYPE,(payload, context) -> {
                     context.server().execute(()->{
-                        ItemStack wand_stack = context.player().getMainHandItem();
-                        var custom_data=payload.item_stack().get(DataComponents.CUSTOM_DATA);
-                        if(custom_data!=null) {
-                            CompoundTag tag = custom_data.copyTag();
-                            CustomData.set(DataComponents.CUSTOM_DATA, wand_stack, tag);
-                        }
+                        Networking.ReceiveWandPacket(context.player(), payload.item_stack());
+                    });
+                });
+                ServerPlayNetworking.registerGlobalReceiver(Networking.BlueprintActionPacket.TYPE,(payload, context) -> {
+                    context.server().execute(()->{
+                        Networking.ReceiveBlueprintAction(context.player(), payload.action(), payload.arg1(), payload.arg2());
                     });
                 });
             //?}
@@ -573,6 +740,14 @@ public class Networking {
         //? if >= 1.20.5 {
         //?}else{
             /*//?if fabric {
+            ServerPlayNetworking.registerGlobalReceiver(Networking.BLUEPRINT_ACTION_PACKET.id(), (server, player, handler, buf, responseSender) -> {
+                int action = buf.readInt();
+                String arg1 = buf.readUtf();
+                String arg2 = buf.readUtf();
+                server.execute(() -> {
+                    Networking.ReceiveBlueprintAction(player, action, arg1, arg2);
+                });
+            });
             ServerPlayNetworking.registerGlobalReceiver(Networking.SYNC_ROCK_PACKET.id(), (server,player, handler, buf, responseSender) -> {
                 int x=buf.readInt();
                 int y=buf.readInt();
@@ -601,7 +776,11 @@ public class Networking {
                 double hit_y = buf.readDouble();
                 double hit_z = buf.readDouble();
                 Vec3 hit = new Vec3(hit_x, hit_y, hit_z);
-                Direction side = Direction.values()[d];
+                Direction[] dirs = Direction.values();
+                if (d < 0 || d >= dirs.length) {
+                    return;
+                }
+                Direction side = dirs[d];
                 long seed = buf.readLong();
 
                 if (!has_p1) {
@@ -624,11 +803,7 @@ public class Networking {
             ServerPlayNetworking.registerGlobalReceiver(Networking.WAND_PACKET.id(), (server,player, handler, buf, responseSender) -> {
                 ItemStack item=buf.readItem();
                 server.execute(() -> {
-                    ItemStack wand_stack=player.getMainHandItem();
-                    CompoundTag tag=item.getTag();
-                    if(tag!=null) {
-                        wand_stack.setTag(tag);
-                    }
+                    Networking.ReceiveWandPacket(player, item);
                 });
             });
             //?}
@@ -648,7 +823,9 @@ public class Networking {
             });
             registrar.playToServer(Networking.PosPacket.TYPE, Networking.PosPacket.STREAM_CODEC, (payload, context) -> {
                 context.enqueueWork(()->{
-                    Direction side = Direction.values()[payload.dir()];
+                    Direction[] dirs = Direction.values();
+                    if (payload.dir() < 0 || payload.dir() >= dirs.length) return;
+                    Direction side = dirs[payload.dir()];
                     Vec3 hit = new Vec3(payload.hit().x, payload.hit().y, payload.hit().z);
                     Networking.ReceivePosPacket((net.minecraft.server.level.ServerPlayer)context.player(), side,payload.p1()!=null,payload.has_p2(),payload.p1(),payload.p2(),hit,payload.seed());
                 });
@@ -660,12 +837,12 @@ public class Networking {
             });
             registrar.playToServer(Networking.WandPacket.TYPE, Networking.WandPacket.STREAM_CODEC, (payload, context) -> {
                 context.enqueueWork(()->{
-                    ItemStack wand_stack = context.player().getMainHandItem();
-                    var custom_data=payload.item_stack().get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
-                    if(custom_data!=null) {
-                        CompoundTag tag = custom_data.copyTag();
-                        net.minecraft.world.item.component.CustomData.set(net.minecraft.core.component.DataComponents.CUSTOM_DATA, wand_stack, tag);
-                    }
+                    Networking.ReceiveWandPacket(context.player(), payload.item_stack());
+                });
+            });
+            registrar.playToServer(Networking.BlueprintActionPacket.TYPE, Networking.BlueprintActionPacket.STREAM_CODEC, (payload, context) -> {
+                context.enqueueWork(()->{
+                    Networking.ReceiveBlueprintAction((net.minecraft.server.level.ServerPlayer)context.player(), payload.action(), payload.arg1(), payload.arg2());
                 });
             });
         }
@@ -771,7 +948,9 @@ public class Networking {
                         double hit_y = buf.readDouble();
                         double hit_z = buf.readDouble();
                         Vec3 hit = new Vec3(hit_x, hit_y, hit_z);
-                        Direction side = Direction.values()[d];
+                        Direction[] dirs = Direction.values();
+                        if (d < 0 || d >= dirs.length) return;
+                        Direction side = dirs[d];
                         long seed = buf.readLong();
                         Networking.ReceivePosPacket(player, side, has_p1, has_p2, p1, p2, hit, seed);
                     } else if (pid.equals(Networking.KB_PACKET.id())) {
@@ -781,48 +960,15 @@ public class Networking {
                         WandsMod.process_keys(player, key, shift, alt);
                     } else if (pid.equals(Networking.WAND_PACKET.id())) {
                         ItemStack item = buf.readItem();
-                        ItemStack wand_stack = player.getMainHandItem();
-                        CompoundTag tag = item.getTag();
-                        if (tag != null) {
-                            wand_stack.setTag(tag);
-                        }
+                        Networking.ReceiveWandPacket(player, item);
+                    } else if (pid.equals(Networking.BLUEPRINT_ACTION_PACKET.id())) {
+                        int action = buf.readInt();
+                        String arg1 = buf.readUtf();
+                        String arg2 = buf.readUtf();
+                        Networking.ReceiveBlueprintAction(player, action, arg1, arg2);
                     }
                 } else {
-                    if (pid.equals(Networking.CONF_PACKET.id())) {
-                        float blocks_per_xp = buf.readFloat();
-                        boolean destroy_in_survival_drop = buf.readBoolean();
-                        boolean survival_unenchanted_drops = buf.readBoolean();
-                        boolean mend_tools = buf.readBoolean();
-                        ClientNetworking.ReceiveConfPacket(blocks_per_xp, destroy_in_survival_drop, survival_unenchanted_drops, mend_tools);
-                    } else if (pid.equals(Networking.STATE_PACKET.id())) {
-                        int mode = buf.readInt();
-                        int slot = buf.readInt();
-                        boolean xp = buf.readBoolean();
-                        int levels = buf.readInt();
-                        float prog = buf.readFloat();
-                        net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
-                        ClientNetworking.ReceiveStatePacket(client.player, mode, slot, xp, levels, prog);
-                    } else if (pid.equals(Networking.GLOBAL_SETTINGS_PACKET.id())) {
-                        boolean drop_pos = buf.readBoolean();
-                        net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
-                        ClientNetworking.ReceiveGlobalSettings(client.player, drop_pos);
-                    } else if (pid.equals(Networking.SND_PACKET.id())) {
-                        BlockPos pos = buf.readBlockPos();
-                        boolean destroy = buf.readBoolean();
-                        ItemStack is = buf.readItem();
-                        int send_sound = buf.readInt();
-                        net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
-                        ClientNetworking.ReceiveSndPacket(client.player, pos, destroy, is, send_sound);
-                    } else if (pid.equals(Networking.TOAST_PACKET.id())) {
-                        boolean no_tool = buf.readBoolean();
-                        boolean damaged_tool = buf.readBoolean();
-                        String needed_tool = buf.readUtf();
-                        net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
-                        ClientNetworking.ReceiveToastPacket(client.player, no_tool, damaged_tool, needed_tool);
-                    } else if (pid.equals(Networking.PLAYER_DATA_PACKET.id())) {
-                        CompoundTag player_data = buf.readNbt();
-                        ClientNetworking.ReceivePlayerData(player_data);
-                    }
+                    ClientNetworking.receiveForgePacket(pid, buf);
                 }
             });
             ctx.get().setPacketHandled(true);

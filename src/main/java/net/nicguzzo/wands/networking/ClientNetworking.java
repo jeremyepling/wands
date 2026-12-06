@@ -27,12 +27,54 @@ import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.client.WandsModClient;
 import net.nicguzzo.wands.client.render.ClientRender;
 import net.nicguzzo.wands.compat.Compat;
+import net.nicguzzo.wands.config.WandsConfig;
+import net.nicguzzo.wands.utils.WandUtils;
 import net.nicguzzo.wands.wand.PlayerWand;
 import net.nicguzzo.wands.wand.Wand;
 import net.nicguzzo.wands.wand.WandProps;
 
 
 public class ClientNetworking {
+    //?if forge && <1.20.5 {
+    /*static void receiveForgePacket(net.minecraft.resources.ResourceLocation pid, FriendlyByteBuf buf) {
+        if (pid.equals(Networking.CONF_PACKET.id())) {
+            float blocks_per_xp = buf.readFloat();
+            boolean destroy_in_survival_drop = buf.readBoolean();
+            boolean survival_unenchanted_drops = buf.readBoolean();
+            boolean mend_tools = buf.readBoolean();
+            ReceiveConfPacket(blocks_per_xp, destroy_in_survival_drop, survival_unenchanted_drops, mend_tools);
+        } else if (pid.equals(Networking.STATE_PACKET.id())) {
+            int mode = buf.readInt();
+            int slot = buf.readInt();
+            boolean xp = buf.readBoolean();
+            int levels = buf.readInt();
+            float prog = buf.readFloat();
+            Minecraft client = Minecraft.getInstance();
+            ReceiveStatePacket(client.player, mode, slot, xp, levels, prog);
+        } else if (pid.equals(Networking.GLOBAL_SETTINGS_PACKET.id())) {
+            boolean drop_pos = buf.readBoolean();
+            Minecraft client = Minecraft.getInstance();
+            ReceiveGlobalSettings(client.player, drop_pos);
+        } else if (pid.equals(Networking.SND_PACKET.id())) {
+            BlockPos pos = buf.readBlockPos();
+            boolean destroy = buf.readBoolean();
+            ItemStack is = buf.readItem();
+            int send_sound = buf.readInt();
+            Minecraft client = Minecraft.getInstance();
+            ReceiveSndPacket(client.player, pos, destroy, is, send_sound);
+        } else if (pid.equals(Networking.TOAST_PACKET.id())) {
+            boolean no_tool = buf.readBoolean();
+            boolean damaged_tool = buf.readBoolean();
+            String needed_tool = buf.readUtf();
+            Minecraft client = Minecraft.getInstance();
+            ReceiveToastPacket(client.player, no_tool, damaged_tool, needed_tool);
+        } else if (pid.equals(Networking.PLAYER_DATA_PACKET.id())) {
+            CompoundTag player_data = buf.readNbt();
+            ReceivePlayerData(player_data);
+        }
+    }
+    *///?}
+
 
     static public void ReceiveToastPacket(Player player, boolean no_tool, boolean damaged_tool, String needed_tool ) {
         String toolsKey = "Shift+" + WandsModClient.getKeyName(WandsMod.WandKeys.MENU);
@@ -64,11 +106,8 @@ public class ClientNetworking {
     }
     static public void ReceiveConfPacket(float blocks_per_xp, boolean destroy_in_survival_drop, boolean survival_unenchanted_drops, boolean mend_tools){
         ServerData srv = Minecraft.getInstance().getCurrentServer();
-        if (srv != null && WandsMod.config != null) {
-            WandsMod.config.blocks_per_xp = blocks_per_xp;
-            WandsMod.config.destroy_in_survival_drop = destroy_in_survival_drop;
-            WandsMod.config.survival_unenchanted_drops = survival_unenchanted_drops;
-            WandsMod.config.mend_tools = mend_tools;
+        if (srv != null) {
+            WandsConfig.applyServerOverrides(blocks_per_xp, destroy_in_survival_drop, survival_unenchanted_drops, mend_tools);
         }
     }
     static public void ReceiveGlobalSettings(Player player,boolean drop_pos) {
@@ -211,6 +250,9 @@ public class ClientNetworking {
         *///?}
     }
     public static void SendWand(ItemStack item) {
+        if (!WandUtils.is_wand(item)) {
+            return;
+        }
         //? if >= 1.20.5 {
             //? if fabric {
             ClientPlayNetworking.send( new Networking.WandPacket(item));
@@ -255,6 +297,33 @@ public class ClientNetworking {
         //?}
         //? if forge {
         /^Networking.CHANNEL.sendToServer(new Networking.WandsPacket(Networking.SYNC_ROCK_PACKET.id(), packet));
+        ^///?}
+        *///?}
+    }
+    public static void SendBlueprintAction(int action, String arg1, String arg2) {
+        String a1 = arg1 != null ? arg1 : "";
+        String a2 = arg2 != null ? arg2 : "";
+        //? if >= 1.20.5 {
+            //? if fabric {
+            ClientPlayNetworking.send(new Networking.BlueprintActionPacket(action, a1, a2));
+            //?}
+            //? if neoforge {
+            /*//? if >= 1.21.11 {
+            net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(new Networking.BlueprintActionPacket(action, a1, a2));
+            //?} else {
+            /^net.neoforged.neoforge.network.PacketDistributor.sendToServer(new Networking.BlueprintActionPacket(action, a1, a2));
+            ^///?}
+            *///?}
+        //?}else{
+        /*FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+        packet.writeInt(action);
+        packet.writeUtf(a1);
+        packet.writeUtf(a2);
+        //? if fabric {
+        ClientPlayNetworking.send(Networking.BLUEPRINT_ACTION_PACKET.id(), packet);
+        //?}
+        //? if forge {
+        /^Networking.CHANNEL.sendToServer(new Networking.WandsPacket(Networking.BLUEPRINT_ACTION_PACKET.id(), packet));
         ^///?}
         *///?}
     }

@@ -1,17 +1,20 @@
 package net.nicguzzo.wands.wand;
 
-import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.material.Fluids;
 import net.nicguzzo.wands.compat.Compat;
+import net.nicguzzo.wands.compat.LinkedMaterialStorage;
+import net.nicguzzo.wands.compat.MaterialSource;
+import net.nicguzzo.wands.compat.SophisticatedBackpacks;
+import net.nicguzzo.wands.items.BlueprintItem;
 import net.nicguzzo.wands.items.MagicBagItem;
 import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.utils.WandUtils;
 import net.nicguzzo.wands.wand.WandProps.Mode;
-import net.minecraft.world.InteractionHand;
 
 import java.util.*;
 
@@ -21,6 +24,7 @@ public class InventoryManager {
     private int[] inv_aux = new int[36];
     private int inv_aux_last = 0;
     private int blocks_sent_to_inv = 0;
+    private List<SophisticatedBackpacks.Source> backpacks;
     public int n_water_buckets_in_inventory = 0;
     public InventoryManager(Inventory playerInv) {
         this.player_inv = playerInv;
@@ -80,6 +84,18 @@ public class InventoryManager {
     }
 
     boolean place_into(Wand wand, ItemStack item_to_place) {
+        if (placeInExistingContainers(wand, item_to_place) || item_to_place.isEmpty()) return true;
+        if (wand.stop) return false;
+        for (var backpack : backpacks(wand)) {
+            int inserted = backpack.deposit(item_to_place, item_to_place.getCount());
+            item_to_place.shrink(inserted);
+            blocks_sent_to_inv += inserted;
+            if (item_to_place.isEmpty()) return true;
+        }
+        return false;
+    }
+
+    private boolean placeInExistingContainers(Wand wand, ItemStack item_to_place) {
         ItemStack oh = wand.player.getOffhandItem();
         if (!oh.isEmpty()) {
             if (WandUtils.is_shulker(oh)) {
@@ -105,6 +121,18 @@ public class InventoryManager {
         return false;
     }
 
+    boolean canCollectDrops(Wand wand, ItemStack offhand, List<ItemStack> drops) {
+        if (!wand.stop_on_full_inventory || !WandUtils.is_shulker(offhand)) return true;
+
+        // Try the entire loot roll against a copy before removing the block.
+        ItemStack trialShulker = offhand.copy();
+        InventoryManager trial = new InventoryManager(player_inv);
+        for (ItemStack stack : drops) {
+            if (!trial.place_into_shulker(wand, trialShulker, stack.copy(), false)) return false;
+        }
+        return true;
+    }
+
     boolean place_into_bag(Wand wand, ItemStack bag, ItemStack item_to_place) {
         ItemStack mb_item = MagicBagItem.getItem(bag, wand.level);
         int total = MagicBagItem.getTotal(bag);
@@ -112,7 +140,7 @@ public class InventoryManager {
             MagicBagItem.setItem(bag, item_to_place, wand.level);
             mb_item = item_to_place;
         }
-        if (mb_item.getItem() == item_to_place.getItem()) {
+        if (Compat.is_same_with_components(mb_item, item_to_place)) {
             if (MagicBagItem.inc(bag, item_to_place.getCount())) {
                 blocks_sent_to_inv += item_to_place.getCount();
                 return true;
@@ -123,15 +151,12 @@ public class InventoryManager {
 
     boolean place_into_shulker(Wand wand, ItemStack shulker, ItemStack item_to_place, boolean bag_only) {
         List<ItemStack> contents = Compat.get_shulker_contents(shulker);
-        if (contents.isEmpty() && bag_only) {
-            return false;
-        }
         boolean modified = false;
         //look for bags with same item first
         for (ItemStack slot_item : contents) {
             if (WandUtils.is_magicbag(slot_item)) {
                 ItemStack bag_with_same_item = MagicBagItem.getItem(slot_item, wand.level);
-                if (bag_with_same_item.getItem() == item_to_place.getItem()) {
+                if (Compat.is_same_with_components(bag_with_same_item, item_to_place)) {
                     if (place_into_bag(wand, slot_item, item_to_place)) {
                         Compat.set_shulker_contents(shulker, contents);
                         return true;
@@ -145,7 +170,7 @@ public class InventoryManager {
             //look for stack that already has the item
             for (ItemStack slot_item : contents) {
                 if (slot_item != null) {
-                    if (Compat.is_same(item_to_place, slot_item)) {
+                    if (Compat.is_same_with_components(item_to_place, slot_item)) {
                         int total = item_count + slot_item.getCount();
                         if (total <= slot_item.getMaxStackSize()) {
                             slot_item.setCount(total);
@@ -158,6 +183,7 @@ public class InventoryManager {
                             blocks_sent_to_inv += added;
                             slot_item.setCount(slot_item.getMaxStackSize());
                             item_count = total - slot_item.getMaxStackSize();
+                            item_to_place.setCount(item_count);
                             modified = true;
                         }
                     } else {
@@ -172,8 +198,9 @@ public class InventoryManager {
             }
             item_to_place.setCount(item_count);
             if (item_count > 0) {
-                if (contents.size() < 27) {
-                    contents.add(item_to_place);
+                int emptySlot = contents.indexOf(ItemStack.EMPTY);
+                if (emptySlot >= 0) {
+                    contents.set(emptySlot, item_to_place);
                     blocks_sent_to_inv += item_count;
                     Compat.set_shulker_contents(shulker, contents);
                     return true;
@@ -189,178 +216,148 @@ public class InventoryManager {
         }
         return false;
     }
-    void detect_water_bucket(Wand wand){
-        n_water_buckets_in_inventory = 0;
-        if ( wand.has_water_bucket && (!wand.creative || wand.mode == Mode.BLAST) && !wand.destroy && !wand.use && wand.mode != Mode.COPY) {
-            ItemStack stack;
-            for (int i = 0; i < 36; ++i) {
-                stack = player_inv.getItem(i);
-                if (stack.getItem() == Items.WATER_BUCKET) {
-                    n_water_buckets_in_inventory++;
-                    if (n_water_buckets_in_inventory>=2) {
-                        break;
-                    }
-                }
+    int countWaterBuckets() {
+        int count = 0;
+        for (int i = 0; i < 36 && count < 2; i++) {
+            if (player_inv.getItem(i).is(Items.WATER_BUCKET)) {
+                count++;
             }
         }
+        return count;
     }
-    void check_inventory(Wand wand) {
-
-        if ((!wand.creative || wand.mode == Mode.BLAST) && !wand.destroy && !wand.use && !wand.has_water_bucket && wand.mode != Mode.COPY) {
-            ItemStack stack;
-            //now the player inventory
-            for (int i = 0; i < 36; ++i) {
-                stack = player_inv.getItem(i);
-                if (stack.getItem() != Items.AIR) {
-                    if (WandUtils.is_shulker(stack)) {
-                        for (Map.Entry<Item, BlockAccounting> pa : wand.block_accounting.entrySet()) {
-                            pa.getValue().in_player += WandUtils.count_in_shulker(stack, pa.getKey(), wand.level);
-                        }
-                    } else if (WandUtils.is_magicbag(stack)) {
-                        int total = MagicBagItem.getTotal(stack);
-                        ItemStack stack2 = MagicBagItem.getItem(stack, wand.level);
-                        if (!stack2.isEmpty() && total > 0) {
-                            BlockAccounting ba = wand.block_accounting.get(stack2.getItem());
-                            if (ba != null) {
-                                ba.in_player += total;
-                            }
-                        }
-                    } else {
-                        if (Compat.has_no_custom_data(stack)) {
-                            for (Map.Entry<Item, BlockAccounting> pa : wand.block_accounting.entrySet()) {
-                                Item item = pa.getKey();
-                                if (item != null && !stack.isEmpty() && item == stack.getItem()) {
-                                    pa.getValue().in_player += stack.getCount();
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            ItemStack oh = wand.player.getOffhandItem();
-            if (oh != null && !oh.isEmpty()) {
-                if (oh.getItem() instanceof MagicBagItem) {
-                    stack = MagicBagItem.getItem(oh, wand.level);
-                    int total = MagicBagItem.getTotal(oh);
-                    if (!stack.isEmpty() && total > 0) {
-                        BlockAccounting ba = wand.block_accounting.get(stack.getItem());
-                        if (ba != null) {
-                            ba.in_player += total;
-                        }
-                    }
-                } else {
-                    if (wand.offhand != null) {
-                        BlockAccounting ba = wand.block_accounting.get(wand.offhand.getItem());
-                        if (ba != null) {
-                            ba.in_player += wand.offhand.getCount();
-                        }
-                    }
-                }
-            }
-            for (Map.Entry<Item, BlockAccounting> pa : wand.block_accounting.entrySet()) {
-                if (pa.getValue().in_player < pa.getValue().needed) {
-                    MutableComponent name = Compat.translatable(pa.getKey().getDescriptionId());
-                    MutableComponent mc = Compat.literal("Not enough ").withStyle(ChatFormatting.RED).append(name);
-                    mc.append(". " + pa.getValue().in_player);
-                    mc.append("/");
-                    mc.append("" + pa.getValue().needed);
-                    Compat.displayClientMessage(wand.player,mc, false);
-                }
-            }
+    // Counting and consuming walk the same slots, starting with the offhand.
+    void accountMaterials(Wand wand, boolean consume) {
+        visitStorage(wand, wand.player.getOffhandItem(), consume,
+                replacement -> wand.player.setItemInHand(InteractionHand.OFF_HAND, replacement));
+        for (int i = 0; i < 36; i++) {
+            int slot = i;
+            visitStorage(wand, player_inv.getItem(slot), consume,
+                    replacement -> player_inv.setItem(slot, replacement));
         }
     }
 
-    void consume_from_shulker(Wand wand, ItemStack shulker) {
-        List<ItemStack> contents = Compat.get_shulker_contents(shulker);
-        boolean modified = false;
-        for (ItemStack stack_item : contents) {
-            if (!stack_item.isEmpty()) {
-                if (WandUtils.is_magicbag(stack_item)) {
-                    ItemStack bag_it = MagicBagItem.getItem(stack_item, wand.level);
-                    BlockAccounting pa = wand.block_accounting.get(bag_it.getItem());
-                    consume_item(pa, stack_item);
-                    modified = true;
-                } else {
-                    if (Compat.has_no_custom_data(stack_item)) {
-                        BlockAccounting pa = wand.block_accounting.get(stack_item.getItem());
-                        consume_item(pa, stack_item);
-                        modified = true;
-                    }
+    private List<SophisticatedBackpacks.Source> backpacks(Wand wand) {
+        if (backpacks == null) backpacks = SophisticatedBackpacks.open(wand.player);
+        return backpacks;
+    }
+
+    void countExternalMaterials(Wand wand) {
+        MaterialSource linkedStorage = null;
+        for (var entry : wand.block_accounting.entrySet()) {
+            var count = entry.getValue();
+            if (count.needed <= count.in_player) continue;
+            var material = entry.getKey().getDefaultInstance();
+            int shortfall = (int) (count.needed - count.in_player);
+            for (var backpack : backpacks(wand)) {
+                shortfall -= countSource(count, backpack, material, shortfall);
+                if (shortfall == 0) break;
+            }
+            if (shortfall == 0) continue;
+            if (linkedStorage == null) {
+                linkedStorage = LinkedMaterialStorage.open(wand.player, wand.wand_stack);
+            }
+            countSource(count, linkedStorage, material, shortfall);
+        }
+    }
+
+    private int countSource(BlockAccounting count, MaterialSource source, ItemStack material, int limit) {
+        int available = source.extract(material, limit, true);
+        if (available > 0) {
+            count.sources.add(new BlockAccounting.SourceBalance(source, available));
+            count.in_external += available;
+        }
+        return available;
+    }
+
+    record Withdrawal(BlockAccounting.SourceBalance balance, int amount) {}
+
+    List<Withdrawal> reserveExternalMaterials(Item item, BlockAccounting count, int needed) {
+        var material = item.getDefaultInstance();
+        List<Withdrawal> withdrawals = new ArrayList<>();
+        for (var balance : count.sources) {
+            int request = Math.min(needed, balance.remaining);
+            if (request == 0) continue;
+            int extracted = balance.source.extract(material, request, false);
+            int remaining = extracted < request ? 0 : balance.remaining - extracted;
+            count.in_external -= balance.remaining - remaining;
+            balance.remaining = remaining;
+            if (extracted > 0) withdrawals.add(new Withdrawal(balance, extracted));
+            needed -= extracted;
+            if (needed == 0) return withdrawals;
+        }
+        returnExternalMaterials(item, count, withdrawals);
+        return null;
+    }
+
+    void returnExternalMaterials(Item item, BlockAccounting count, List<Withdrawal> withdrawals) {
+        for (var withdrawal : withdrawals) {
+            var material = item.getDefaultInstance();
+            var balance = withdrawal.balance();
+            int returned = balance.source.restore(material, withdrawal.amount());
+            balance.remaining += returned;
+            count.in_external += returned;
+            if (returned == withdrawal.amount()) continue;
+            material.setCount(withdrawal.amount() - returned);
+            //? if >=26.3 {
+            /*player_inv.placeItemBackInInventory(material, net.minecraft.util.Prediction.SERVER_ONLY);
+            *///? } else {
+            player_inv.placeItemBackInInventory(material);
+            //? }
+        }
+    }
+
+    private void visitStorage(Wand wand, ItemStack stack, boolean consume,
+                              java.util.function.Consumer<ItemStack> replace) {
+        if (WandUtils.is_shulker(stack)) {
+            List<ItemStack> slots = Compat.get_shulker_contents(stack);
+            boolean changed = false;
+            for (int i = 0; i < slots.size(); i++) {
+                ItemStack result = accountStack(wand, slots.get(i), consume);
+                if (result != null) {
+                    slots.set(i, result);
+                    changed = true;
                 }
             }
-        }
-        if (modified) {
-            Compat.set_shulker_contents(shulker, contents);
-        }
-    }
-
-    /** Tracks where a palette lives in the player's inventory */
-    public static class PaletteLocation {
-        public int invSlot;     // player inventory slot (0-35)
-        public boolean inShulker; // true if inside a shulker at invSlot
-
-        PaletteLocation(int invSlot, boolean inShulker) {
-            this.invSlot = invSlot;
-            this.inShulker = inShulker;
+            if (changed) Compat.set_shulker_contents(stack, slots);
+        } else {
+            ItemStack result = accountStack(wand, stack, consume);
+            if (result != null && result != stack) replace.accept(result);
         }
     }
 
-    /** Find all palette locations: shulkers first, then direct inventory.
-     *  One entry per palette (a shulker with 3 palettes yields 3 entries). */
-    public static List<PaletteLocation> findPalettes(Inventory inv) {
+    private ItemStack accountStack(Wand wand, ItemStack stack, boolean consume) {
+        if (stack.isEmpty()) return null;
+        boolean bag = WandUtils.is_magicbag(stack);
+        if (!bag && !Compat.has_no_custom_data(stack)) return null;
+        Item item = bag ? MagicBagItem.getItem(stack, wand.level).getItem() : stack.getItem();
+        BlockAccounting count = wand.block_accounting.get(item);
+        if (count == null) return null;
+        if (!consume) {
+            count.in_player += bag ? MagicBagItem.getTotal(stack) : stack.getCount();
+            return null;
+        }
+        ItemStack replacement = consume_item(count, stack);
+        if (replacement == null) return null;
+        return replacement.isEmpty() ? stack : replacement;
+    }
+
+    private record PaletteLocation(int inventorySlot, int shulkerSlot) {}
+
+    private static List<PaletteLocation> findPalettes(Inventory inv) {
         List<PaletteLocation> result = new ArrayList<>();
-        // Shulker palettes first
         for (int s = 0; s < 36; s++) {
             ItemStack stack = inv.getItem(s);
             if (WandUtils.is_shulker(stack)) {
-                List<ItemStack> contents = Compat.get_shulker_contents(stack);
-                for (ItemStack item : contents) {
-                    if (item.getItem() instanceof PaletteItem) {
-                        result.add(new PaletteLocation(s, true));
-                    }
+                List<ItemStack> slots = Compat.get_shulker_contents(stack);
+                for (int i = 0; i < slots.size(); i++) {
+                    if (slots.get(i).getItem() instanceof PaletteItem) result.add(new PaletteLocation(s, i));
                 }
             }
         }
-        // Direct inventory palettes
         for (int s = 0; s < 36; s++) {
-            if (inv.getItem(s).getItem() instanceof PaletteItem) {
-                result.add(new PaletteLocation(s, false));
-            }
+            if (inv.getItem(s).getItem() instanceof PaletteItem) result.add(new PaletteLocation(s, -1));
         }
         return result;
-    }
-
-    /** Remove and return the first PaletteItem from a location. */
-    public static ItemStack takePaletteAt(Inventory inv, PaletteLocation loc) {
-        if (loc.inShulker) {
-            ItemStack shulker = inv.getItem(loc.invSlot);
-            List<ItemStack> contents = Compat.get_shulker_contents(shulker);
-            for (int i = 0; i < contents.size(); i++) {
-                if (contents.get(i).getItem() instanceof PaletteItem) {
-                    ItemStack palette = contents.remove(i);
-                    Compat.set_shulker_contents(shulker, contents);
-                    return palette;
-                }
-            }
-            return ItemStack.EMPTY;
-        } else {
-            ItemStack palette = inv.getItem(loc.invSlot);
-            if (!(palette.getItem() instanceof PaletteItem)) return ItemStack.EMPTY;
-            inv.setItem(loc.invSlot, ItemStack.EMPTY);
-            return palette;
-        }
-    }
-
-    /** Return a palette to a location (appends to shulker, or sets inventory slot). */
-    public static void returnPaletteTo(Inventory inv, int invSlot, boolean inShulker, ItemStack palette) {
-        if (inShulker) {
-            ItemStack shulker = inv.getItem(invSlot);
-            List<ItemStack> contents = Compat.get_shulker_contents(shulker);
-            contents.add(palette);
-            Compat.set_shulker_contents(shulker, contents);
-        } else {
-            inv.setItem(invSlot, palette);
-        }
     }
 
     /** Main cycle method — called from process_keys.
@@ -381,76 +378,132 @@ public class InventoryManager {
             : 0;
 
         PaletteLocation nextLoc = palettes.get(nextIdx);
-        ItemStack nextPalette = takePaletteAt(inv, nextLoc);
-        if (nextPalette.isEmpty()) return; // palette moved between scan and take
-
-        // Swap: put current offhand into the slot we just took from
-        if (!offhand.isEmpty()) {
-            if (nextLoc.inShulker) {
-                returnPaletteTo(inv, nextLoc.invSlot, true, offhand.copy());
-            } else {
-                inv.setItem(nextLoc.invSlot, offhand.copy());
-            }
+        ItemStack source = inv.getItem(nextLoc.inventorySlot());
+        ItemStack nextPalette;
+        if (nextLoc.shulkerSlot() >= 0) {
+            if (!offhand.isEmpty() && !offhand.getItem().canFitInsideContainerItems()) return;
+            List<ItemStack> slots = Compat.get_shulker_contents(source);
+            nextPalette = slots.set(nextLoc.shulkerSlot(), offhand);
+            Compat.set_shulker_contents(source, slots);
+        } else {
+            nextPalette = source;
+            inv.setItem(nextLoc.inventorySlot(), offhand);
         }
-
         player.setItemInHand(InteractionHand.OFF_HAND, nextPalette);
         wand.paletteCycleActive = true;
         wand.paletteCycleIndex = nextIdx;
     }
 
+    public static class BlueprintEntry {
+        public final String id;
+        public final ItemStack stack;
+        public final int invSlot; // 0..35, or -1 if offhand
+        public final boolean inShulker;
+        public final int shulkerIndex; // index in shulker contents if inShulker
+
+        public BlueprintEntry(String id, ItemStack stack, int invSlot, boolean inShulker, int shulkerIndex) {
+            this.id = id;
+            this.stack = stack;
+            this.invSlot = invSlot;
+            this.inShulker = inShulker;
+            this.shulkerIndex = shulkerIndex;
+        }
+    }
+
+    /**
+     * Scans player inventory (0..35), shulker boxes in inventory, and offhand for BlueprintItem stacks.
+     */
+    public static List<BlueprintEntry> findBlueprints(Player player) {
+        return scanBlueprints(player, false);
+    }
+
+    public static void initializeBlueprintIds(ServerPlayer player) {
+        scanBlueprints(player, true);
+    }
+
+    private static List<BlueprintEntry> scanBlueprints(Player player, boolean initializeIds) {
+        List<BlueprintEntry> result = new ArrayList<>();
+        if (player == null) return result;
+        Inventory inv = Compat.get_inventory(player);
+
+        // Direct inventory slots first (0..35)
+        for (int s = 0; s < 36; s++) {
+            ItemStack stack = inv.getItem(s);
+            if (stack.getItem() instanceof BlueprintItem) {
+                String id = initializeIds ? BlueprintItem.getOrCreateId(stack) : BlueprintItem.getId(stack);
+                result.add(new BlueprintEntry(id, stack, s, false, -1));
+            }
+        }
+        // Offhand
+        ItemStack offhand = player.getOffhandItem();
+        if (offhand.getItem() instanceof BlueprintItem) {
+            String id = initializeIds ? BlueprintItem.getOrCreateId(offhand) : BlueprintItem.getId(offhand);
+            result.add(new BlueprintEntry(id, offhand, -1, false, -1));
+        }
+        // Shulker boxes in inventory
+        for (int s = 0; s < 36; s++) {
+            ItemStack stack = inv.getItem(s);
+            if (WandUtils.is_shulker(stack)) {
+                List<ItemStack> contents = Compat.get_shulker_contents(stack);
+                boolean modified = false;
+                for (int i = 0; i < contents.size(); i++) {
+                    ItemStack item = contents.get(i);
+                    if (item.getItem() instanceof BlueprintItem) {
+                        String id = BlueprintItem.getId(item);
+                        if (initializeIds && id.isEmpty()) {
+                            id = BlueprintItem.getOrCreateId(item);
+                            modified = true;
+                        }
+                        result.add(new BlueprintEntry(id, item, s, true, i));
+                    }
+                }
+                if (modified) {
+                    Compat.set_shulker_contents(stack, contents);
+                }
+            }
+        }
+        return result;
+    }
+
+    public static BlueprintEntry findBlueprintById(Player player, String id) {
+        if (id == null || id.isEmpty()) return null;
+        for (BlueprintEntry entry : findBlueprints(player)) {
+            if (id.equals(entry.id)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    public static boolean updateBlueprintEntry(Player player, BlueprintEntry entry, java.util.function.Consumer<ItemStack> mutator) {
+        if (player == null || entry == null || entry.id.isEmpty()) return false;
+        Inventory inv = Compat.get_inventory(player);
+        if (!entry.inShulker) {
+            ItemStack target = entry.invSlot == -1 ? player.getOffhandItem() : inv.getItem(entry.invSlot);
+            if (entry.id.equals(BlueprintItem.getId(target))) {
+                mutator.accept(target);
+                return true;
+            }
+        } else {
+            ItemStack shulker = inv.getItem(entry.invSlot);
+            if (WandUtils.is_shulker(shulker)) {
+                List<ItemStack> contents = Compat.get_shulker_contents(shulker);
+                if (entry.shulkerIndex >= 0 && entry.shulkerIndex < contents.size()) {
+                    ItemStack target = contents.get(entry.shulkerIndex);
+                    if (entry.id.equals(BlueprintItem.getId(target))) {
+                        mutator.accept(target);
+                        Compat.set_shulker_contents(shulker, contents);
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     void remove_from_inventory(Wand wand, int placed) {
         if (!wand.creative && ((!wand.destroy && placed > 0) || wand.mode == Mode.BLAST)) {
-            ItemStack stack;
-            ItemStack stack_item;
-            //look for items on shulker boxes first
-            for (int pi = 0; pi < 36; ++pi) {
-                stack = player_inv.getItem(pi);
-                if (stack.getItem() != Items.AIR) {
-                    if (WandUtils.is_shulker(stack)) {
-                        consume_from_shulker(wand, stack);
-                    }
-                }
-            }
-
-            ItemStack oh = wand.player.getOffhandItem();
-            if (!oh.isEmpty() && oh.getItem() instanceof MagicBagItem) {
-                stack_item = MagicBagItem.getItem(oh, wand.level);
-                BlockAccounting pa = wand.block_accounting.get(stack_item.getItem());
-                consume_item(pa, oh);
-            }
-            //now look for bags on player inv
-            for (int i = 0; i < 36; ++i) {
-                stack_item = player_inv.getItem(i);
-                if (WandUtils.is_magicbag(stack_item)) {
-                    ItemStack bag_it = MagicBagItem.getItem(stack_item, wand.level);
-                    BlockAccounting pa = wand.block_accounting.get(bag_it.getItem());
-                    consume_item(pa, stack_item);
-                }
-            }
-            //now look for items on player inv
-            for (int i = 0; i < 36; ++i) {
-                stack_item = player_inv.getItem(i);
-                if (stack_item.getItem() != Items.AIR) {
-                    if (!WandUtils.is_shulker(stack_item) && !WandUtils.is_magicbag(stack_item)
-                            && Compat.has_no_custom_data(stack_item)
-                    ) {
-                        BlockAccounting pa = wand.block_accounting.get(stack_item.getItem());
-                        ItemStack rep = consume_item(pa, stack_item);
-                        if (rep != null && !rep.isEmpty()) {
-                            player_inv.setItem(i, rep);
-                        }
-                    }
-                }
-            }
-            if (wand.offhand != null && !wand.offhand.isEmpty() && !WandUtils.is_magicbag(wand.offhand)) {
-                BlockAccounting pa = wand.block_accounting.get(wand.offhand.getItem());
-                if (pa != null) {
-                    ItemStack rep = consume_item(pa, wand.offhand);
-                    if (rep != null && !rep.isEmpty()) {
-                        wand.player.setItemInHand(InteractionHand.OFF_HAND, rep);
-                    }
-                }
-            }
+            accountMaterials(wand, true);
         }
     }
 }

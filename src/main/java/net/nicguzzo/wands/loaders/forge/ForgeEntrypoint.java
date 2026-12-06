@@ -18,11 +18,15 @@ import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
+import net.nicguzzo.wands.client.screens.BlueprintScreen;
 import net.nicguzzo.wands.client.screens.MagicBagScreen;
 import net.nicguzzo.wands.client.screens.PaletteScreen;
+import net.nicguzzo.wands.compat.Compat;
+import net.nicguzzo.wands.items.BlueprintItem;
 import net.nicguzzo.wands.items.MagicBagItem;
 import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.items.WandItem;
+import net.nicguzzo.wands.menues.BlueprintMenu;
 import net.nicguzzo.wands.menues.MagicBagMenu;
 import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.menues.WandToolsMenu;
@@ -59,6 +63,9 @@ public class ForgeEntrypoint {
 
     public static final RegistryObject<MenuType<PaletteMenu>> PALETTE_MENU_TYPE = MENUS.register("palette_menu",
             () -> IForgeMenuType.create(PaletteMenu::new));
+
+    public static final RegistryObject<MenuType<BlueprintMenu>> BLUEPRINT_MENU_TYPE = MENUS.register("blueprint_menu",
+            () -> IForgeMenuType.create(BlueprintMenu::new));
 
     public static final RegistryObject<Item> WOODEN_WAND_ITEM = ITEMS.register(WandsMod.wooden_wand_str,
             WandItem::wooden_Wand);
@@ -97,6 +104,9 @@ public class ForgeEntrypoint {
     public static final RegistryObject<Item> PALETTE_ITEM = ITEMS.register(WandsMod.palette_str,
             PaletteItem::create);
 
+    public static final RegistryObject<Item> BLUEPRINT_ITEM = ITEMS.register(WandsMod.blueprint_str,
+            BlueprintItem::create);
+
 
 
     public static final RegistryObject<CreativeModeTab> WANDS_TAB = CREATIVE_MODE_TABS.register("wands_tab", () -> CreativeModeTab.builder()
@@ -115,6 +125,7 @@ public class ForgeEntrypoint {
         output.accept(MAGIC_BAG_TIER2_ITEM.get());
         output.accept(MAGIC_BAG_TIER3_ITEM.get());
         output.accept(PALETTE_ITEM.get());
+        output.accept(BLUEPRINT_ITEM.get());
     })
     .build()
     );
@@ -127,7 +138,9 @@ public class ForgeEntrypoint {
         ITEMS.register(modBus);
         CREATIVE_MODE_TABS.register(modBus);
         MinecraftForge.EVENT_BUS.register(this);
-        modBus.addListener(this::onClientSetup);
+        if (Compat.getEnv() == Compat.Env.CLIENT) {
+            ClientEvents.register(modBus);
+        }
         modBus.addListener(this::onCommonSetup);
         WandsMod.init();
     }
@@ -151,6 +164,7 @@ public class ForgeEntrypoint {
     }
 
     public void onCommonSetup(FMLCommonSetupEvent event) {
+        event.enqueueWork(() -> net.nicguzzo.wands.compat.Ae2Storage.initialize(ModList.get().isLoaded("ae2")));
         //? if < 1.20.5 {
         
         /^event.enqueueWork(() -> {
@@ -165,30 +179,48 @@ public class ForgeEntrypoint {
         WandsMod.log("Has ftbchunks!! " + WandsMod.has_ftbchunks, true);
 
         WandsMod.has_flan = ModList.get().isLoaded("flan");
+        WandsMod.has_yawp = ModList.get().isLoaded("yawp");
+        WandsMod.has_cadmus = ModList.get().isLoaded("cadmus");
+        WandsMod.has_mekanism = ModList.get().isLoaded("mekanism");
         WandsMod.log("Has flan!! " + WandsMod.has_flan, true);
     }
 
-    public void onClientSetup(FMLClientSetupEvent event) {
-        event.enqueueWork(() -> {
-            MenuScreens.register(WAND_TOOLS_MENU_TYPE.get(), WandToolScreen::new);
-            MenuScreens.register(MAGIC_BAG_MENU_TYPE.get(), MagicBagScreen::new);
-            MenuScreens.register(PALETTE_MENU_TYPE.get(), PaletteScreen::new);
+    // The common event subscriber is inspected even on a dedicated server.
+    private static final class ClientEvents {
+        static void register(IEventBus modBus) {
+            modBus.addListener(ClientEvents::registerKeyMappings);
+            modBus.addListener(ClientEvents::onClientSetup);
+        }
+
+        private static void registerKeyMappings(net.minecraftforge.client.event.RegisterKeyMappingsEvent event) {
             WandsModClient.initialize();
-        });
-        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new Object() {
-            @net.minecraftforge.eventbus.api.SubscribeEvent
-            public void onClientTick(net.minecraftforge.event.TickEvent.ClientTickEvent e) {
-                if (e.phase == net.minecraftforge.event.TickEvent.Phase.END) {
-                    WandsModClient.client_tick(net.minecraft.client.Minecraft.getInstance());
+            WandsModClient.keys.forEach((km, v) -> event.register(km));
+        }
+
+        private static void onClientSetup(FMLClientSetupEvent event) {
+            event.enqueueWork(() -> {
+                MenuScreens.register(WAND_TOOLS_MENU_TYPE.get(), WandToolScreen::new);
+                MenuScreens.register(MAGIC_BAG_MENU_TYPE.get(), MagicBagScreen::new);
+                MenuScreens.register(PALETTE_MENU_TYPE.get(), PaletteScreen::new);
+                MenuScreens.register(BLUEPRINT_MENU_TYPE.get(), BlueprintScreen::new);
+                WandsModClient.initialize();
+            });
+            MinecraftForge.EVENT_BUS.register(new Object() {
+                @SubscribeEvent
+                public void onClientTick(net.minecraftforge.event.TickEvent.ClientTickEvent e) {
+                    if (e.phase == net.minecraftforge.event.TickEvent.Phase.END) {
+                        WandsModClient.client_tick(net.minecraft.client.Minecraft.getInstance());
+                    }
                 }
-            }
-            @net.minecraftforge.eventbus.api.SubscribeEvent
-            public void onRenderHud(net.minecraftforge.client.event.RenderGuiOverlayEvent.Post e) {
-                if (e.getOverlay() == net.minecraftforge.client.gui.overlay.VanillaGuiOverlay.HOTBAR.type()) {
-                    WandsModClient.render_hud(e.getGuiGraphics());
+
+                @SubscribeEvent
+                public void onRenderHud(net.minecraftforge.client.event.RenderGuiOverlayEvent.Post e) {
+                    if (e.getOverlay() == net.minecraftforge.client.gui.overlay.VanillaGuiOverlay.HOTBAR.type()) {
+                        WandsModClient.render_hud(e.getGuiGraphics());
+                    }
                 }
-            }
-        });
+            });
+        }
     }
      public static CompoundTag getPlayerData(Player player){
         CompoundTag forgeData = player.getPersistentData();

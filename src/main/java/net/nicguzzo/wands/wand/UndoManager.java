@@ -1,137 +1,116 @@
 package net.nicguzzo.wands.wand;
 
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.nicguzzo.wands.compat.Compat;
+import net.nicguzzo.wands.compat.claims.ClaimDispatch;
 import net.nicguzzo.wands.config.WandsConfig;
-import net.nicguzzo.wands.utils.CircularBuffer;
 
-/**
- * Manages undo/redo history for wand actions.
- * Each wand action (place, destroy, use) is recorded as a group of entries
- * sharing the same actionId, so undo/redo operates on entire actions at once.
- */
 public class UndoManager {
+    record Edit(BlockPos pos, BlockSnapshot before, BlockSnapshot after) {
+        Edit {
+            pos = pos.immutable();
+        }
 
-    private final CircularBuffer buffer = new CircularBuffer(WandsConfig.max_limit);
-    private int nextActionId = 0;
-    private int currentActionId = -1;
+        BlockSnapshot target(boolean forward) {
+            return forward ? after : before;
+        }
 
-    /** Call at the start of each server-side wand action to assign a new actionId. */
-    public void beginAction() {
-        currentActionId = nextActionId++;
+        boolean canReplay(ServerLevel level, Player player, boolean forward) {
+            BlockSnapshot expected = target(!forward);
+            if (!level.hasChunkAt(pos) || !expected.equals(BlockSnapshot.capture(level, pos))) return false;
+            if (before.equals(after)) return true;
+            BlockState existing = expected.state();
+            BlockState targetState = target(forward).state();
+            ClaimDispatch.Action action = targetState.isAir() ? ClaimDispatch.Action.BREAK
+                    : existing.isAir() ? ClaimDispatch.Action.PLACE : ClaimDispatch.Action.REPLACE;
+            return ClaimDispatch.canChange(level, pos, player, existing, action, targetState.isAir() ? null : targetState);
+        }
+
+        boolean replay(ServerLevel level, boolean forward, int flags) {
+            return before.equals(after) || target(forward).restore(level, pos, target(!forward), flags);
+        }
+
+        void updateNeighbors(ServerLevel level, boolean forward) {
+            BlockState previous = target(!forward).state();
+            BlockState current = level.getBlockState(pos);
+            if (previous == current) return;
+            level.updateNeighborsAt(pos, previous.getBlock());
+            if (current.hasAnalogOutputSignal()) level.updateNeighbourForOutputSignal(pos, current.getBlock());
+            previous.updateIndirectNeighbourShapes(level, pos, Block.UPDATE_CLIENTS);
+            current.updateNeighbourShapes(level, pos, Block.UPDATE_CLIENTS);
+            current.updateIndirectNeighbourShapes(level, pos, Block.UPDATE_CLIENTS);
+        }
     }
 
-    /** Records a single block change to the undo buffer. */
-    public void record(BlockPos pos, BlockState originalState, boolean destroyed, BlockState newState, String modeName) {
-        buffer.put(pos, originalState, destroyed, currentActionId, newState, modeName);
-    }
+    private record Change(Edit block, Edit doorPartner, String action, String mode) {
+        boolean replay(ServerLevel level, Player player, boolean forward) {
+            if (!block.canReplay(level, player, forward)) return false;
+            if (doorPartner == null) return block.replay(level, forward, Block.UPDATE_ALL);
+            if (!doorPartner.canReplay(level, player, forward)) return false;
 
-    /** Undoes n complete actions, playing sound and showing action bar feedback. */
-    public void undo(int n, Level level, Player player) {
-        if (player == null || level == null) return;
-        int totalBlocks = 0;
-        String modeName = null;
-        String actionName = null;
-        for (int i = 0; i < n; i++) {
-            CircularBuffer.P first = buffer.peek();
-            if (first == null) break;
-            if (modeName == null) {
-                modeName = first.modeName;
-                actionName = actionNameFromEntry(first);
+            // Let vanilla's neighbor updates see the complete door rather than a lone half.
+            int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+            if (!block.replay(level, forward, flags)) return false;
+            if (!doorPartner.replay(level, forward, flags)) {
+                block.replay(level, !forward, flags);
+                return false;
             }
-            totalBlocks += undoOneAction(level);
+            block.updateNeighbors(level, forward);
+            doorPartner.updateNeighbors(level, forward);
+            return true;
         }
-        // Undo of Place → break sound; Undo of Destroy/Use → place sound
-        showFeedback("Undo", "Place".equals(actionName), modeName, actionName, totalBlocks, level, player);
     }
 
-    /** Redoes n complete actions, playing sound and showing action bar feedback. */
-    public void redo(int n, Level level, Player player) {
-        if (player == null || level == null) return;
-        int totalBlocks = 0;
-        String modeName = null;
-        String actionName = null;
-        for (int i = 0; i < n; i++) {
-            CircularBuffer.P first = buffer.peekForward();
-            if (first == null) break;
-            if (modeName == null) {
-                modeName = first.modeName;
-                actionName = actionNameFromEntry(first);
-            }
-            totalBlocks += redoOneAction(level);
-        }
-        // Redo of Place → place sound; Redo of Destroy/Use → break sound
-        showFeedback("Redo", !"Place".equals(actionName), modeName, actionName, totalBlocks, level, player);
+    private final ActionHistory<ResourceKey<Level>, Change> history = new ActionHistory<>(WandsConfig.max_limit);
+    private final List<Change> pending = new ArrayList<>();
+
+    void beginAction() {
+        pending.clear();
     }
 
-    private int undoOneAction(Level level) {
-        CircularBuffer.P first = buffer.peek();
-        if (first == null) return 0;
-        int actionId = first.actionId;
-        int count = 0;
-        while (true) {
-            CircularBuffer.P p = buffer.peek();
-            if (p == null || p.actionId != actionId) break;
-            if (!p.destroyed) {
-                level.setBlockAndUpdate(p.pos, Blocks.AIR.defaultBlockState());
-            } else {
-                level.setBlockAndUpdate(p.pos, p.state);
-            }
-            count++;
-            buffer.pop();
+    void record(Edit block, Edit doorPartner, String action, String mode) {
+        if (!block.before.equals(block.after) || (doorPartner != null && !doorPartner.before.equals(doorPartner.after))) {
+            pending.add(new Change(block, doorPartner, action, mode));
         }
-        return count;
     }
 
-    private int redoOneAction(Level level) {
-        CircularBuffer.P first = buffer.peekForward();
-        if (first == null) return 0;
-        int actionId = first.actionId;
-        int count = 0;
-        while (buffer.can_go_forward()) {
-            CircularBuffer.P next = buffer.peekForward();
-            if (next == null || next.actionId != actionId) break;
-            buffer.forward();
-            CircularBuffer.P p = buffer.peek();
-            if (p == null || p.pos == null) continue;
-            if (!p.destroyed) {
-                if (p.state != null) {
-                    level.setBlockAndUpdate(p.pos, p.state);
-                }
-            } else {
-                level.setBlockAndUpdate(p.pos, p.newState != null ? p.newState : Blocks.AIR.defaultBlockState());
-            }
-            count++;
-        }
-        return count;
+    void finishAction(Level level) {
+        history.add(level.dimension(), pending);
+        pending.clear();
     }
 
-    private static String actionNameFromEntry(CircularBuffer.P entry) {
-        if (!entry.destroyed) return "Place";
-        return entry.newState != null ? "Use" : "Destroy";
-    }
-
-    private void showFeedback(String prefix, boolean playBreakSound, String modeName, String actionName, int totalBlocks, Level level, Player player) {
-        if (totalBlocks <= 0 || player == null) return;
-        BlockState soundRef = Blocks.STONE.defaultBlockState();
-        if (playBreakSound) {
-            level.playSound(null, player.blockPosition(), soundRef.getSoundType().getBreakSound(), net.minecraft.sounds.SoundSource.BLOCKS, 1.0f, 1.0f);
-        } else {
-            level.playSound(null, player.blockPosition(), soundRef.getSoundType().getPlaceSound(), net.minecraft.sounds.SoundSource.BLOCKS, 1.0f, 1.0f);
+    public void replay(int count, Level level, Player player, boolean forward) {
+        if (!(level instanceof ServerLevel server)) return;
+        Change[] first = new Change[1];
+        var result = history.replay(level.dimension(), count, forward, change -> {
+            if (!change.replay(server, player, forward)) return false;
+            if (first[0] == null) first[0] = change;
+            return true;
+        });
+        if (result.applied() + result.skipped() == 0 && !result.otherWorld()) return;
+        var msg = Compat.translatable(forward ? "wands.hud.redo" : "wands.hud.undo");
+        if (first[0] != null) {
+            Change change = first[0];
+            msg.append(" ").append(Compat.translatable(change.action)).append(" ")
+                    .append(Compat.translatable(change.mode))
+                    .append(Compat.translatable("wands.history.blocks", result.applied()));
+            boolean removing = change.block.target(forward).state().isAir();
+            var sound = Blocks.STONE.defaultBlockState().getSoundType();
+            level.playSound(null, player.blockPosition(), removing ? sound.getBreakSound() : sound.getPlaceSound(),
+                    SoundSource.BLOCKS, 1.0f, 1.0f);
         }
-        MutableComponent msg = Compat.literal(prefix + ": ");
-        if (actionName != null) {
-            msg.append(actionName);
-        }
-        if (modeName != null) {
-            msg.append(" ").append(Compat.translatable(modeName));
-        }
-        msg.append(" - " + totalBlocks + " blocks");
-        Compat.displayClientMessage(player,msg, true);
+        if (result.skipped() > 0) msg.append(Compat.translatable("wands.history.skipped", result.skipped()));
+        if (result.otherWorld()) msg.append(Compat.translatable("wands.history.other_world"));
+        Compat.displayClientMessage(player, msg, true);
     }
 }

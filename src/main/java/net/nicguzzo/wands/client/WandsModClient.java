@@ -12,17 +12,21 @@ import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.phys.HitResult;
 import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.compat.RcId;
+import net.nicguzzo.wands.config.WandsConfig;
 import net.nicguzzo.wands.config.WandsConfig.HudMode;
 import net.nicguzzo.wands.client.render.ClientRender;
+import net.nicguzzo.wands.items.BlueprintItem;
 import net.nicguzzo.wands.items.MagicBagItem;
 import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.items.WandItem;
 import net.nicguzzo.wands.networking.ClientNetworking;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.utils.WandUtils;
+import net.nicguzzo.wands.wand.InventoryManager;
 import net.nicguzzo.wands.wand.Wand;
 import net.nicguzzo.wands.wand.WandProps;
 import net.nicguzzo.wands.client.gui.Section;
+import net.nicguzzo.wands.client.screens.HandbookScreen;
 import net.nicguzzo.wands.client.screens.WandScreen;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -47,6 +51,10 @@ public class WandsModClient {
     public static boolean has_optifine = false;
     public static boolean has_opac = false;
     public static KeyMapping wand_menu_km;
+    public static KeyMapping handbook_km;
+    //?if >= 26.3 {
+    /*private static boolean keyMappingsSanitized = false;
+    *///?}
     // Palette cycle pop animation: wait for server sync before applying popTime
     // Snapshots: [0-8] = hotbar, [9] = offhand
     private static boolean paletteCyclePending = false;
@@ -77,6 +85,7 @@ public class WandsModClient {
     static final public int inc_sel_block = GLFW.GLFW_KEY_Z;//InputConstants.KEY_Z;
     static final public int pin_key = GLFW.GLFW_KEY_G;
     static final public int cycle_palette_key = GLFW.GLFW_KEY_N;
+    static final public int blueprint_key = GLFW.GLFW_KEY_B;
     //?} else {
     /*static final public int wand_menu_key = InputConstants.KEY_Y;
     static final public int wand_mode_key = InputConstants.KEY_V;
@@ -88,7 +97,7 @@ public class WandsModClient {
     static final public int wand_rotate = InputConstants.KEY_R;
     static final public int palette_mode_key = InputConstants.KEY_P;
     static final public int palette_menu_key = InputConstants.KEY_J;
-    static final public int wand_conf_key = -1;
+    static final public int wand_conf_key = InputConstants.UNKNOWN.getValue();
     static final public int wand_m_inc_key = InputConstants.KEY_RIGHT;
     static final public int wand_m_dec_key = InputConstants.KEY_LEFT;
     static final public int wand_n_inc_key = InputConstants.KEY_UP;
@@ -98,6 +107,7 @@ public class WandsModClient {
     static final public int inc_sel_block = InputConstants.KEY_Z;
     static final public int pin_key = InputConstants.KEY_G;
     static final public int cycle_palette_key = InputConstants.KEY_N;
+    static final public int blueprint_key = InputConstants.KEY_B;
     *///?}
     //?if >= 1.21.11 {
     public static final KeyMapping.Category tab = KeyMapping.Category.register(RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "wands").id());
@@ -107,6 +117,7 @@ public class WandsModClient {
     static final String k = "key.wands.";
 
     public static void initialize() {
+        if (!keys.isEmpty()) return;
 
         wand_menu_km = Compat.newKeyMapping(k + "wand_menu", wand_menu_key, tab);
         keys.put(wand_menu_km, WandsMod.WandKeys.MENU);
@@ -133,11 +144,20 @@ public class WandsModClient {
         *///?}
         keys.put(Compat.newKeyMapping(k + "pin", pin_key, tab), WandsMod.WandKeys.PIN);
         keys.put(Compat.newKeyMapping(k + "cycle_palette", cycle_palette_key, tab), WandsMod.WandKeys.CYCLE_PALETTE);
+        keys.put(Compat.newKeyMapping(k + "blueprint", blueprint_key, tab), WandsMod.WandKeys.BLUEPRINT);
+        //?if < 26.3 {
+        handbook_km = Compat.newKeyMapping(k + "handbook", -1, tab);
+        //?} else {
+        /*handbook_km = Compat.newKeyMapping(k + "handbook", InputConstants.UNKNOWN.getValue(), tab);
+        *///?}
+        keys.put(handbook_km, WandsMod.WandKeys.HANDBOOK);
 
         keys.forEach((km, v) -> Compat.register_key((KeyMapping) km));
 
         // Build reverse lookup: WandKeys -> KeyMapping
         keys.forEach((km, v) -> reverseKeys.put((WandsMod.WandKeys) v, (KeyMapping) km));
+
+        WandsMod.menuKeyNameSupplier = () -> getKeyName(WandsMod.WandKeys.MENU);
 
     }
 
@@ -146,8 +166,60 @@ public class WandsModClient {
         ModeInstructionOverlay.render(gui);
     }
 
+    //?if >= 26.3 {
+    /*private static void sanitizeLegacyUnboundKeys(Minecraft client) {
+        boolean changed = false;
+        java.nio.ByteBuffer keyboardState = org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyboardState();
+        for (KeyMapping km : keys.keySet()) {
+            InputConstants.Key key = ((net.nicguzzo.wands.mixin.KeyMappingAccessor) km).wands_getKey();
+            if (key.getType() == InputConstants.Type.KEYBOARD) {
+                int code = key.getValue();
+                if (code < 0 || (keyboardState != null && code >= keyboardState.limit())) {
+                    km.setKey(InputConstants.UNKNOWN);
+                    changed = true;
+                }
+            }
+        }
+        if (changed) {
+            KeyMapping.resetMapping();
+            if (client.options != null) {
+                client.options.save();
+            }
+        }
+    }
+    *///?}
+
     public static void client_tick(Minecraft client) {
-        if (client.player == null) return;
+        //?if >= 26.3 {
+        /*if (!keyMappingsSanitized) {
+            keyMappingsSanitized = true;
+            sanitizeLegacyUnboundKeys(client);
+        }
+        *///?}
+        if (client.player == null || client.level == null) {
+            ClientRender.resetOnLevelChange(null);
+            WandsConfig.clearServerOverrides();
+            return;
+        }
+        if (client.getCurrentServer() == null && WandsConfig.hasServerOverrides()) {
+            WandsConfig.clearServerOverrides();
+        }
+        ClientRender.resetOnLevelChange(client.level);
+
+        // Handbook keybind works anytime (even without holding a wand)
+        if (handbook_km != null) {
+            boolean noScreen =
+                //?if >=26.2 {
+                /*client.gui.screen() == null;
+                *///?}else{
+                client.screen == null;
+                //?}
+            while (handbook_km.consumeClick()) {
+                if (noScreen) {
+                    HandbookScreen.openLast(null);
+                }
+            }
+        }
 
         ItemStack mainHand = client.player.getMainHandItem();
         boolean holdingWand =  !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem;
@@ -155,8 +227,9 @@ public class WandsModClient {
 
         if(!holdingWand && !holdingPalette)
             return;
-        // Tick the mode selector grid (handles hold/tap/release for MODE key)
+        // Tick the mode selector grid and blueprint carousel (handles hold/tap/release)
         ModeSelectorScreen.clientTick();
+        BlueprintCarouselScreen.clientTick();
 
         // Apply pop animation to hotbar/offhand slots that changed after palette cycle
         if (paletteCyclePending) {
@@ -210,14 +283,14 @@ public class WandsModClient {
                 boolean wasPressed = prevKeyState.contains(keyCode);
 
                 if (pressed && !wasPressed) {
-                    // Skip keys consumed by ModeSelector (MODE key, arrow keys while grid is open)
-                    if (ModeSelectorScreen.consumesKey(key)) continue;
+                    // Skip keys consumed by ModeSelector, BlueprintCarousel, or client-only Handbook
+                    if (key == WandsMod.WandKeys.HANDBOOK || ModeSelectorScreen.consumesKey(key) || BlueprintCarouselScreen.consumesKey(key)) continue;
 
                     // New press detected
                     if (!any) any = true;
 
                     // MENU without shift: open wand settings client-side
-                    if (key == WandsMod.WandKeys.MENU && !Compat.hasShiftDown()) {
+                    if (key == WandsMod.WandKeys.MENU && !Compat.hasShiftDown() && holdingWand) {
                         //?if >=26.2 {
                         /*client.gui.setScreen(new WandScreen(mainHand));
                         *///?}else{
@@ -226,7 +299,7 @@ public class WandsModClient {
                         continue;
                     }
 
-                    // Try pin handling first — if consumed, don't send to server
+                    // Try pin handling first â€” if consumed, don't send to server
                     boolean consumed = false;
                     if (holdingWand && ClientRender.wand != null) {
                         consumed = handlePinKey(client, mainHand, key, Compat.hasShiftDown());
@@ -273,8 +346,8 @@ public class WandsModClient {
                 KeyMapping km = me.getKey();
                 WandsMod.WandKeys key = me.getValue();
                 if (km.consumeClick()) {
-                    // Skip keys consumed by ModeSelector
-                    if (ModeSelectorScreen.consumesKey(key)) continue;
+                    // Skip keys consumed by ModeSelector, BlueprintCarousel, or client-only Handbook
+                    if (key == WandsMod.WandKeys.HANDBOOK || ModeSelectorScreen.consumesKey(key) || BlueprintCarouselScreen.consumesKey(key)) continue;
                     if (!any) any = true;
                     // MENU without shift: open wand settings client-side
                     if (key == WandsMod.WandKeys.MENU && !Compat.hasShiftDown() && holdingWand) {
@@ -312,13 +385,13 @@ public class WandsModClient {
                 // Handle alt freeze/release via pin system
                 if (alt != newAlt && holdingWand && ClientRender.wand != null) {
                     if (newAlt) {
-                        // Alt pressed — freeze at crosshair if no toggle pin active
+                        // Alt pressed â€” freeze at crosshair if no toggle pin active
                         WandProps.Mode mode = WandProps.getMode(mainHand);
                         // Use extended hitResult (accounts for reach distance) instead of vanilla client.hitResult
                         HitResult altHit = ClientRender.wand.lastHitResult != null ? ClientRender.wand.lastHitResult : client.hitResult;
                         ClientRender.wand.pin.freeze(altHit, mainHand, mode);
                     } else {
-                        // Alt released — release non-persistent freeze
+                        // Alt released â€” release non-persistent freeze
                         ClientRender.wand.pin.release();
                     }
                 }
@@ -333,7 +406,7 @@ public class WandsModClient {
         }
 
     }
-    /** Get a short display name for a keybind (e.g. "V", "H", "→") */
+    /** Get a short display name for a keybind (e.g. "V", "H", "â†’") */
     public static String getKeyName(WandsMod.WandKeys key) {
         KeyMapping km = reverseKeys.get(key);
         if (km == null) return "?";
@@ -429,10 +502,10 @@ public class WandsModClient {
                     String rot = "";
                     if (r != null) {
                         switch (r) {
-                            case NONE: rot = "0°"; break;
-                            case CLOCKWISE_90: rot = "90°"; break;
-                            case CLOCKWISE_180: rot = "180°"; break;
-                            case COUNTERCLOCKWISE_90: rot = "270°"; break;
+                            case NONE: rot = "0\u00b0"; break;
+                            case CLOCKWISE_90: rot = "90\u00b0"; break;
+                            case CLOCKWISE_180: rot = "180\u00b0"; break;
+                            case COUNTERCLOCKWISE_90: rot = "270\u00b0"; break;
                         }
                     }
                     String rotLabel = mode == WandProps.Mode.ROCK
@@ -554,6 +627,24 @@ public class WandsModClient {
                     String cyclePaletteStr = showCyclePalette ? Compat.translatable("wands.hud.cycle_palette").getString() : "";
                     String cyclePaletteKey = showCyclePalette ? getKeyName(WandsMod.WandKeys.CYCLE_PALETTE) : "";
 
+                    // Blueprint HUD info (for COPY / PASTE modes or when a blueprint is active)
+                    boolean showBlueprint = (mode == WandProps.Mode.COPY || mode == WandProps.Mode.PASTE);
+                    String blueprintKey = showBlueprint ? getKeyName(WandsMod.WandKeys.BLUEPRINT) : "";
+                    String blueprintStr = "";
+                    if (showBlueprint && wand != null) {
+                        String activeBpId = wand.getActiveBlueprintId();
+                        if (!activeBpId.isEmpty() && client.player != null) {
+                            InventoryManager.BlueprintEntry bpEntry = InventoryManager.findBlueprintById(client.player, activeBpId);
+                            if (bpEntry != null) {
+                                blueprintStr = "BP: " + BlueprintItem.getDisplayLabel(bpEntry.stack);
+                            } else {
+                                blueprintStr = "BP: Copied (" + wand.copy_paste_buffer.size() + ")";
+                            }
+                        } else {
+                            blueprintStr = "BP: Copied (" + wand.copy_paste_buffer.size() + ")";
+                        }
+                    }
+
                     int pad = WandScreen.SCREEN_MARGIN;
                     int lineSpacing = font.lineHeight + Section.VERTICAL_SPACING;
 
@@ -565,6 +656,7 @@ public class WandsModClient {
                     if (!p1Text.isEmpty()) lineCount++;
                     if (!p2Text.isEmpty()) lineCount++;
                     if (isFull && !infoText.isEmpty()) lineCount++;
+                    if (showBlueprint) lineCount++;
                     if (showPin) lineCount++;
                     if (pinIsActive) lineCount++; // Move pin
                     if (showClear) lineCount++;
@@ -587,6 +679,7 @@ public class WandsModClient {
                     if (showRotation) maxWidth = Math.max(maxWidth, font.width(rotLabel + " [" + getKeyName(WandsMod.WandKeys.ROTATE) + "]"));
                     if (!p1Text.isEmpty()) maxWidth = Math.max(maxWidth, font.width(p1Text));
                     if (!p2Text.isEmpty()) maxWidth = Math.max(maxWidth, font.width(p2Text));
+                    if (showBlueprint) maxWidth = Math.max(maxWidth, font.width(blueprintStr + " [" + blueprintKey + ", hold " + blueprintKey + "]"));
                     if (showPin) maxWidth = Math.max(maxWidth, font.width(pinText));
                     if (pinIsActive) maxWidth = Math.max(maxWidth, font.width(movePinText));
                     if (showClear) maxWidth = Math.max(maxWidth, font.width(clearStr + " [" + clearKey + "]"));
@@ -706,7 +799,7 @@ public class WandsModClient {
                                 break;
                             case COPY:
                             case PASTE:
-                                drawHudLabelValue(gui, font, copiedBlocksLabel, String.valueOf(wand.copy_paste_buffer.size()), lineX, currentY);
+                                drawHudLabelValue(gui, font, copiedBlocksLabel, wand.pasteRemainingBlocks + "/" + wand.pasteTotalBlocks, lineX, currentY);
                                 break;
                             case BOX:
                                 int tw2 = WandProps.getVal(stack, WandProps.Value.BOX_W);
@@ -726,6 +819,12 @@ public class WandsModClient {
                                 drawHudLabelValue(gui, font, noiseLabel, String.valueOf(rockNoise2), lineX, currentY);
                                 break;
                         }
+                        currentY += lineSpacing;
+                    }
+
+                    // Blueprint [B, hold B]
+                    if (showBlueprint) {
+                        drawHudValueWithHint(gui, font, blueprintStr, blueprintKey + ", hold " + blueprintKey, hudX, currentY);
                         currentY += lineSpacing;
                     }
 
@@ -887,7 +986,7 @@ public class WandsModClient {
 
         if (key == WandsMod.WandKeys.PIN) {
             if (!wand.pin.isSet() && !mode.supports_pin()) {
-                // Mode doesn't support pin — consume the key but do nothing
+                // Mode doesn't support pin â€” consume the key but do nothing
                 return true;
             }
             boolean wasSet = wand.pin.isSet();

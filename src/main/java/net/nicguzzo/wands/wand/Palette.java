@@ -115,6 +115,10 @@ public class Palette {
     }
 
     public BlockState get_state(Wand wand,int min,int max,int y){
+        return get_state(wand, min, max, null, y);
+    }
+
+    public BlockState get_state(Wand wand,int min,int max,net.minecraft.core.BlockPos bp,int y){
         BlockState st=wand.block_state;
         if(!wand.preview){
             //WandsMod.log("get_state bp",true);
@@ -128,10 +132,7 @@ public class Palette {
                     int bound = palette_slots.size();
                     Palette.PaletteSlot ps = palette_slots.get(slot);
                     st = ps.state;
-                    // Only advance slot during actual placement, not preview
-                    if (!wand.preview) {
-                        slot = (slot + 1) % bound;
-                    }
+                    slot = (slot + 1) % bound;
                 }
             }break;
             case RANDOM: {
@@ -176,7 +177,9 @@ public class Palette {
                 }
             }break;
         }
-        st = wand.state_for_placement(st,null);
+        if (!wand.destroy && !wand.use) {
+            st = wand.state_for_placement(st, bp);
+        }
 
         if (st != null && PaletteItem.getRotate(item)) {
             //TODO: fix rotation

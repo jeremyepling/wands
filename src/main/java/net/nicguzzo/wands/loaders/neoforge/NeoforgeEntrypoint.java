@@ -28,14 +28,17 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.player.Player;
 import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.client.WandsModClient;
+import net.nicguzzo.wands.client.screens.BlueprintScreen;
 import net.nicguzzo.wands.client.screens.MagicBagScreen;
 import net.nicguzzo.wands.client.screens.PaletteScreen;
 import net.nicguzzo.wands.client.screens.WandToolScreen;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.config.WandsConfig;
+import net.nicguzzo.wands.items.BlueprintItem;
 import net.nicguzzo.wands.items.MagicBagItem;
 import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.items.WandItem;
+import net.nicguzzo.wands.menues.BlueprintMenu;
 import net.nicguzzo.wands.menues.MagicBagMenu;
 import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.menues.WandToolsMenu;
@@ -52,6 +55,7 @@ public class NeoforgeEntrypoint {
     public static final Supplier<MenuType<WandToolsMenu>> WAND_TOOLS_MENU_TYPE = MENUS.register("wand_tools_menu", () -> IMenuTypeExtension.create(WandToolsMenu::new));
     public static final Supplier<MenuType<MagicBagMenu>> MAGIC_BAG_MENU_TYPE = MENUS.register("magic_bag_menu", () -> IMenuTypeExtension.create(MagicBagMenu::new));
     public static final Supplier<MenuType<PaletteMenu>> PALETTE_MENU_TYPE = MENUS.register("palette_menu", () -> IMenuTypeExtension.create(PaletteMenu::new));
+    public static final Supplier<MenuType<BlueprintMenu>> BLUEPRINT_MENU_TYPE = MENUS.register("blueprint_menu", () -> IMenuTypeExtension.create(BlueprintMenu::new));
 
 
      public static final Supplier<WandItem> WOODEN_WAND_ITEM = ITEMS.register(WandsMod.wooden_wand_str,
@@ -91,6 +95,10 @@ public class NeoforgeEntrypoint {
             PaletteItem::create
     );
 
+    public static final Supplier<BlueprintItem> BLUEPRINT_ITEM = ITEMS.register(WandsMod.blueprint_str,
+            BlueprintItem::create
+    );
+
     public static final Supplier<CreativeModeTab> WANDS_TAB = CREATIVE_MODE_TABS.register("wands_tab", () -> CreativeModeTab.builder()
     .title(Component.translatable("itemGroup.wands.wands_tab"))
     .icon(() -> new ItemStack(DIAMOND_WAND_ITEM.get()))
@@ -107,6 +115,7 @@ public class NeoforgeEntrypoint {
         output.accept(MAGIC_BAG_TIER2_ITEM.get());
         output.accept(MAGIC_BAG_TIER3_ITEM.get());
         output.accept(PALETTE_ITEM.get());
+        output.accept(BLUEPRINT_ITEM.get());
     })
     .build()
     );
@@ -127,8 +136,9 @@ public class NeoforgeEntrypoint {
         MENUS.register(modBus);
         ITEMS.register(modBus);
         CREATIVE_MODE_TABS.register(modBus);
-        modBus.addListener(this::registerScreens);
-        modBus.addListener(this::onClientSetup);
+        if (Compat.getEnv() == Compat.Env.CLIENT) {
+            ClientEvents.register(modBus);
+        }
         modBus.addListener(this::onCommonSetup);
         //? if >= 1.20.5 {
         modBus.addListener((net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent event) -> {
@@ -160,7 +170,13 @@ public class NeoforgeEntrypoint {
     }
 
     public void onCommonSetup(FMLCommonSetupEvent event) {
+        event.enqueueWork(() -> net.nicguzzo.wands.compat.Ae2Storage.initialize(ModList.get().isLoaded("ae2")));
+        event.enqueueWork(() -> net.nicguzzo.wands.compat.RefinedStorage.initialize(ModList.get().isLoaded("refinedstorage")));
         WandsMod.has_opac = ModList.get().isLoaded("openpartiesandclaims");
+        WandsMod.has_yawp = ModList.get().isLoaded("yawp");
+        WandsMod.has_cadmus = ModList.get().isLoaded("cadmus");
+        //?if has_mekanism
+        //WandsMod.has_mekanism = ModList.get().isLoaded("mekanism");
         WandsMod.log("Has opac!! " + WandsMod.has_opac, true);
 
         WandsMod.has_ftbchunks = ModList.get().isLoaded("ftbchunks");
@@ -170,25 +186,40 @@ public class NeoforgeEntrypoint {
         WandsMod.log("Has flan!! " + WandsMod.has_flan, true);
     }
 
-    public void registerScreens(RegisterMenuScreensEvent event) {
-        event.register(WAND_TOOLS_MENU_TYPE.get(), WandToolScreen::new);
-        event.register(MAGIC_BAG_MENU_TYPE.get(), MagicBagScreen::new);
-        event.register(PALETTE_MENU_TYPE.get(), PaletteScreen::new);
-    }
-    public void onClientSetup(FMLClientSetupEvent event) {
-        event.enqueueWork(() -> {
+    // The common event subscriber is inspected even on a dedicated server.
+    private static final class ClientEvents {
+        static void register(IEventBus modBus) {
+            modBus.addListener(ClientEvents::registerScreens);
+            modBus.addListener(ClientEvents::registerKeyMappings);
+            modBus.addListener(ClientEvents::onClientSetup);
+        }
+
+        private static void registerKeyMappings(net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent event) {
             WandsModClient.initialize();
-        });
-        NeoForge.EVENT_BUS.register(new Object() {
-            @net.neoforged.bus.api.SubscribeEvent
-            public void onClientTick(ClientTickEvent.Post e) {
-                WandsModClient.client_tick(net.minecraft.client.Minecraft.getInstance());
-            }
-            @net.neoforged.bus.api.SubscribeEvent
-            public void onRenderHud(RenderGuiEvent.Post e) {
-                WandsModClient.render_hud(e.getGuiGraphics());
-            }
-        });
+            WandsModClient.keys.forEach((km, v) -> event.register(km));
+        }
+
+        private static void registerScreens(RegisterMenuScreensEvent event) {
+            event.register(WAND_TOOLS_MENU_TYPE.get(), WandToolScreen::new);
+            event.register(MAGIC_BAG_MENU_TYPE.get(), MagicBagScreen::new);
+            event.register(PALETTE_MENU_TYPE.get(), PaletteScreen::new);
+            event.register(BLUEPRINT_MENU_TYPE.get(), BlueprintScreen::new);
+        }
+
+        private static void onClientSetup(FMLClientSetupEvent event) {
+            event.enqueueWork(WandsModClient::initialize);
+            NeoForge.EVENT_BUS.register(new Object() {
+                @SubscribeEvent
+                public void onClientTick(ClientTickEvent.Post e) {
+                    WandsModClient.client_tick(net.minecraft.client.Minecraft.getInstance());
+                }
+
+                @SubscribeEvent
+                public void onRenderHud(RenderGuiEvent.Post e) {
+                    WandsModClient.render_hud(e.getGuiGraphics());
+                }
+            });
+        }
     }
 
     public static CompoundTag getPlayerData(Player player){
