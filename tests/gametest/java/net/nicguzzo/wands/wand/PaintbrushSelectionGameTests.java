@@ -45,6 +45,61 @@ import java.util.List;
 
 public class PaintbrushSelectionGameTests implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
+    public void paintbrushUsesConfiguredChalkReach(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = painter(test);
+        var wand = PlayerWand.get(player);
+        BlockPos origin = test.absolutePos(new BlockPos(1, 150, 1));
+        BlockPos wall = origin.east(40).above();
+        BlockPos blocker = origin.east(20).above();
+        int previousRange = WandsMod.config.chalk_reach;
+        try {
+            for (int x = 0; x <= 48; x += 8) level.getChunkAt(origin.east(x));
+            player.setGameMode(GameType.SURVIVAL);
+            player.setYRot(-90);
+            player.setXRot(0);
+            WandsMod.config.chalk_reach = 40;
+            level.setBlockAndUpdate(wall, Blocks.STONE_BRICKS.defaultBlockState());
+
+            player.setPos(origin.getX() + 4, origin.getY(), origin.getZ() + 0.5);
+            assertBrushAim(test, player, wand, wall, "a wall 36 blocks away");
+            player.setPos(origin.getX(), origin.getY(), origin.getZ() + 0.5);
+            assertBrushAim(test, player, wand, wall, "a wall exactly 40 blocks away");
+            player.setPos(origin.getX() - 0.01, origin.getY(), origin.getZ() + 0.5);
+            assertBrushAim(test, player, wand, null, "a wall just beyond 40 blocks");
+
+            player.setPos(origin.getX(), origin.getY(), origin.getZ() + 0.5);
+            level.setBlockAndUpdate(blocker, Blocks.COBBLESTONE.defaultBlockState());
+            assertBrushAim(test, player, wand, blocker, "the nearer block in front of the wall");
+            level.setBlockAndUpdate(blocker, Blocks.AIR.defaultBlockState());
+
+            player.setPos(origin.getX() + 27, origin.getY(), origin.getZ() + 0.5);
+            WandsMod.config.chalk_reach = 12;
+            assertBrushAim(test, player, wand, null, "a wall 13 blocks away with reach set to 12");
+            WandsMod.config.chalk_reach = 14;
+            assertBrushAim(test, player, wand, wall, "a wall 13 blocks away with reach set to 14");
+            test.succeed();
+        } finally {
+            WandsMod.config.chalk_reach = previousRange;
+            level.setBlockAndUpdate(wall, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(blocker, Blocks.AIR.defaultBlockState());
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    private static void assertBrushAim(GameTestHelper test, ServerPlayer player, Wand wand,
+                                       BlockPos expected, String aim) {
+        PaintSelection preview = PaintService.target(player, null);
+        test.assertTrue(expected == null ? preview == null
+                        : preview != null && preview.anchor().equals(expected) && preview.face() == Direction.WEST,
+                "Unexpected Paintbrush preview when aiming at " + aim);
+        press(player, WandsMod.WandKeys.PAINT_SELECT);
+        test.assertTrue(java.util.Objects.equals(preview, wand.paintLock),
+                "Server Paintbrush lock should match the preview when aiming at " + aim);
+        press(player, WandsMod.WandKeys.PAINT_CANCEL);
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
     public void paintMatchPaletteFreezesMembershipAndOriginalMaterials(GameTestHelper test) {
         ServerLevel level = test.getLevel();
         BlockPos first = test.absolutePos(new BlockPos(1, 64, 4));

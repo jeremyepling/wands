@@ -133,7 +133,7 @@ In Creative, equip a fresh brush and aim at a wall with your offhand empty. The 
 
 Press {key:palette_menu} to inspect the tones. Select a tone to see its ten closest face colors, choose a replacement and save a personal copy. Shift + {key:palette_menu} inspects the target's automatic palette when you already have a palette selected.
 
-The brush outlines connected, exposed blocks of the same type and previews their new textures. Right-click to lock the preview, scroll to adjust Amount in steps of 5%, then right-click to paint. Use {key:clear_wand} to cancel.
+The brush can target a visible surface from the same distance as Chalk (40 blocks by default). It outlines connected, exposed blocks of the same type and previews their new textures. Right-click to lock the preview, scroll to adjust Amount in steps of 5%, then right-click to paint. Use {key:clear_wand} to cancel.
 
 A fresh brush starts in Texture at 20% Amount. Hold Alt and scroll to change how the brush paints a wall. Shadow darkens blocks beneath projecting beams or eaves. Runoff leaves trails under projecting edges. Ground Weathering follows nearby outdoor terrain. Each wall treatment starts at 35% Amount. Use Texture on walls, floors and ceilings.
 

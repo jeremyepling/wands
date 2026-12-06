@@ -9,7 +9,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
 import net.nicguzzo.wands.WandsMod.WandKeys;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.PaintbrushItem;
@@ -88,7 +87,7 @@ public final class PaintClient {
     }
 
     private static void update(Minecraft mc, boolean force) {
-        BlockHitResult hit = mc.hitResult instanceof BlockHitResult h && h.getType() == HitResult.Type.BLOCK ? h : null;
+        BlockHitResult hit = PaintService.targetHit(mc.player, ChalkClient.targetingRange());
         BlockPos point = hit == null ? null : hit.getBlockPos();
         Direction face = hit == null ? null : hit.getDirection();
         boolean moved = !java.util.Objects.equals(point, lastHit) || face != lastFace;
@@ -97,7 +96,7 @@ public final class PaintClient {
         lastHit = point;
         lastFace = face;
         refresh = mc.level.getGameTime() + 4;
-        hover = lock != null || suppressHover ? null : PaintService.target(mc.player, corner);
+        hover = lock != null || suppressHover ? null : PaintService.target(mc.player, corner, hit);
         ItemStack brush = mc.player.getMainHandItem();
         style = PaintStyle.current(mc.player, brush);
         boolean simple = style.simple(brush);
