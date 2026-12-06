@@ -222,7 +222,7 @@ public final class PaintService {
     private static void addChange(Level level, PaintSelection selection, Map<BlockPos, BlockState> changes,
                                   BlockPos pos, BlockState desired) {
         BlockState current = level.getBlockState(pos);
-        if (desired == null || current == desired || !Pigments.paintable(desired.getBlock())
+        if (desired == null || current == desired
                 || !PaintSelection.supportedTarget(level, pos, desired)) return;
         if (selection.creative() ? PaintSelection.creativeBlock(desired)
                 : current.getLightEmission() == desired.getLightEmission() && PaintSelection.buildingBlock(level, pos, desired))

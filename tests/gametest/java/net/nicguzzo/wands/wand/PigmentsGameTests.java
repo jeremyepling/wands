@@ -8,7 +8,6 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.FurnaceBlock;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.menues.PaletteMenuData;
@@ -19,13 +18,19 @@ import net.nicguzzo.wands.paint.PigmentPalette;
 import net.nicguzzo.wands.paint.Pigments;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 public class PigmentsGameTests implements FabricGameTest {
-    private static final Set<String> RESTRICTED = Set.of("minecraft:furnace", "minecraft:blast_furnace",
-            "minecraft:smoker", "minecraft:lodestone", "minecraft:fletching_table");
+    private static final Set<String> SMALL_DECOR = Set.of("minecraft:flower_pot", "minecraft:potted_dandelion",
+            "minecraft:decorated_pot", "minecraft:lightning_rod", "minecraft:torch", "minecraft:rose_bush",
+            "minecraft:oak_sapling", "minecraft:large_fern");
+    private static final Set<String> BUILDING_PIGMENTS = Set.of("minecraft:glass", "minecraft:crafting_table",
+            "minecraft:oak_stairs", "minecraft:oak_slab", "minecraft:oak_trapdoor", "minecraft:furnace",
+            "minecraft:blast_furnace", "minecraft:smoker", "minecraft:lodestone", "minecraft:fletching_table",
+            "minecraft:powder_snow", "minecraft:soul_sand");
 
     @GameTest(template = EMPTY_STRUCTURE)
     public void barrelTopStaysExposedAfterTurningAWall(GameTestHelper test) {
@@ -106,7 +111,7 @@ public class PigmentsGameTests implements FabricGameTest {
                 }
             }
             test.assertTrue(seen.equals(new HashSet<>(Pigments.candidates(normal))),
-                    "Every paintable catalog face must appear in the " + normal + " atlas");
+                    "Every suggested catalog face must appear in the " + normal + " atlas");
         }
         assertExactAtlasSave(test);
         test.succeed();
@@ -148,25 +153,29 @@ public class PigmentsGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void restrictedOutputsAreAbsentFromEveryPickerFaceAndLibrary(GameTestHelper test) {
+    public void automaticPigmentSuggestionsFavorBuildingShapes(GameTestHelper test) {
+        var sample = Blocks.DECORATED_POT.defaultBlockState();
         for (Direction normal : Direction.values()) {
-            test.assertTrue(Pigments.candidates(normal).stream().noneMatch(face -> RESTRICTED.contains(face.id())),
-                    "Blocked pigment offered by the picker for " + normal);
+            var ids = new HashSet<String>();
+            Pigments.candidates(normal).forEach(face -> ids.add(face.id()));
+            test.assertTrue(Collections.disjoint(ids, SMALL_DECOR),
+                    "Small decor offered by the picker for " + normal);
+            test.assertTrue(ids.containsAll(BUILDING_PIGMENTS),
+                    "Building pigments missing from the picker for " + normal + ": "
+                            + BUILDING_PIGMENTS.stream().filter(id -> !ids.contains(id)).toList());
             var library = Pigments.library(normal);
             test.assertFalse(library.isEmpty(), "Ordinary pigment libraries should remain available for " + normal);
-            test.assertTrue(library.values().stream().flatMap(java.util.List::stream)
-                            .noneMatch(face -> RESTRICTED.contains(face.id())),
-                    "Blocked pigment offered by the library for " + normal);
-            var stone = Blocks.STONE.defaultBlockState();
-            test.assertTrue(Pigments.ramp(stone, normal).stream().noneMatch(face -> RESTRICTED.contains(face.id())),
-                    "Blocked pigment offered in an automatic stone ramp for " + normal);
+            test.assertTrue(library.values().stream().flatMap(List::stream).noneMatch(face -> SMALL_DECOR.contains(face.id())),
+                    "Small decor offered by the library for " + normal);
+            var draft = PigmentPalette.open(PigmentPalette.automatic(sample, normal));
+            test.assertTrue(draft != null && draft.source().id().equals("minecraft:decorated_pot"),
+                    "A decorated pot should remain sampleable for " + normal);
+            test.assertTrue(!draft.swatches().isEmpty() && draft.swatches().stream().noneMatch(face -> SMALL_DECOR.contains(face.id())),
+                    "Sampling a decorated pot should start a ramp without small decor for " + normal);
+            var alternatives = Pigments.nearest(draft.source(), normal, 10);
+            test.assertTrue(alternatives.size() == 10 && alternatives.stream().noneMatch(face -> SMALL_DECOR.contains(face.id())),
+                    "Small decor offered among nearest colors for " + normal);
         }
-        var existing = Blocks.FURNACE.defaultBlockState().setValue(FurnaceBlock.FACING, Direction.EAST);
-        var input = Pigments.appearance(existing, Direction.NORTH);
-        var replacements = Pigments.ramp(existing, Direction.NORTH);
-        test.assertTrue(input != null && input.texture().equals("minecraft:block/furnace_side")
-                        && !replacements.isEmpty() && replacements.stream().noneMatch(face -> RESTRICTED.contains(face.id())),
-                "A restricted output should still be sampled as a source face and offer allowed replacements");
         test.succeed();
     }
 

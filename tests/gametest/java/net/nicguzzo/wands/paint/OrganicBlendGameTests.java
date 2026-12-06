@@ -9,6 +9,16 @@ import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.WandsMod.WandKeys;
 
 public class OrganicBlendGameTests implements FabricGameTest {
+    public static boolean hasMixedTextureCoverage(BlockPos first, int width, int height, int amount) {
+        int covered = 0;
+        for (int x = 0; x < width; x++) {
+            for (int y = 0; y < height; y++) {
+                if (OrganicBlend.covers(first.east(x).above(y), amount)) covered++;
+            }
+        }
+        return covered > 0 && covered < width * height;
+    }
+
     @GameTest(template = EMPTY_STRUCTURE)
     public void patchSizeAndStrengthChangeDifferentPartsOfTheField(GameTestHelper test) {
         int fineEdges = 0, coarseEdges = 0, dithered = 0, isolated = 0;
