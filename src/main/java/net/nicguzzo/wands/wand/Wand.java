@@ -401,6 +401,7 @@ public class Wand {
     public ItemStack paintBrush;
     public Level paintLevel;
     public Map<BlockPos, BlockState> paintExpected;
+    public PaintService.Remembered paintMemory;
 
     public Wand() {
         modes = new WandMode[WandProps.modes.length];
@@ -484,23 +485,26 @@ public class Wand {
         }
     }
 
-    private record PaintOperation(PaintSelection selection, Map<BlockPos, BlockState> changes) {}
+    private record PaintOperation(PaintSelection selection, Map<BlockPos, BlockState> changes,
+                                  Map<BlockPos, BlockState> applied) {}
 
-    public void doPaint(ServerPlayer player, PaintSelection selection, Map<BlockPos, BlockState> changes) {
+    public Map<BlockPos, BlockState> doPaint(ServerPlayer player, PaintSelection selection, Map<BlockPos, BlockState> changes) {
         ItemStack stack = player.getMainHandItem();
         if (!PaintService.isBrush(stack) || WandsMod.config.disable_destroy_replace || !player.getAbilities().mayBuild
-                || selection.creative() && !Compat.is_creative(player)) return;
+                || selection.creative() && !Compat.is_creative(player)) return Map.of();
         BlockState previous = p1_state;
         BlockBuffer previousBuffer = block_buffer;
+        Map<BlockPos, BlockState> applied = new HashMap<>();
         try {
             if (selection.creative() && changes.size() > block_buffer.max) block_buffer = new BlockBuffer(changes.size());
             doPlacement(player, Compat.player_level(player), selection.anchorState(),
                     selection.anchor(), selection.face(), Vec3.atCenterOf(selection.anchor()), stack,
-                    (WandItem) stack.getItem(), false, null, null, 1, 0, new PaintOperation(selection, changes));
+                    (WandItem) stack.getItem(), false, null, null, 1, 0, new PaintOperation(selection, changes, applied));
         } finally {
             p1_state = previous;
             block_buffer = previousBuffer;
         }
+        return applied;
     }
 
     private void doPlacement(Player player, Level level, BlockState block_state, BlockPos pos, Direction side,
@@ -810,6 +814,7 @@ public class Wand {
                                 (pa != null && pa.placed < pa.available())) {
                             if (place_block(tmp_pos, block_buffer.state[a], item, needsMaterials ? pa : null, paint)) {
                                 placed++;
+                                if (paint != null) paint.applied().put(tmp_pos.immutable(), level.getBlockState(tmp_pos));
                             }
                         }
                         if (stop) {

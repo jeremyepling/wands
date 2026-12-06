@@ -37,12 +37,18 @@ import java.util.function.Consumer;
 
 public final class PaintService {
     public static final String SYNC_KEY = "PaintSelection";
+    public static final String MEMORY_SYNC_KEY = "PaintMemory";
+    public static final String MEMORY_DIMENSION_KEY = "PaintMemoryDimension";
+    public static final String MEMORY_DATA_KEY = "LastPaintArea";
+    private static final int MAX_SAVED_MEMORY_CELLS = 65_536;
     private static final String CORNER = "PaintCorner";
     private static final String RECTANGLE = "paint_rectangle";
     private static final String MATCH_PALETTE = "PaintMatch";
     private static final String INTENSITY = "paint_intensity";
 
     private PaintService() {}
+
+    public record Remembered(String dimension, PaintSelection selection) {}
 
     public static boolean isBrush(ItemStack stack) {
         return stack.getItem() instanceof PaintbrushItem;
@@ -92,7 +98,7 @@ public final class PaintService {
         Level level = Compat.player_level(player);
         if (hit == null) return null;
         boolean creative = Compat.is_creative(player);
-        int limit = creative ? PaintSelection.UNLIMITED : Math.min(item.limit, WandsConfig.max_limit);
+        int limit = selectionLimit(item, creative);
         if (limit <= 0) return null;
         if (corner != null && rectangle(brush)) {
             return PaintSelection.rectangle(level, corner, hit.getBlockPos(), hit.getDirection(), limit);
@@ -110,6 +116,41 @@ public final class PaintService {
         }
         PaintSelection start = PaintSelection.corner(level, hit.getBlockPos(), hit.getDirection(), sources, creative);
         return start == null || rectangle(brush) ? start : PaintSelection.surface(level, start, limit);
+    }
+
+    private static int selectionLimit(PaintbrushItem item, boolean creative) {
+        return creative ? PaintSelection.UNLIMITED : Math.min(item.limit, WandsConfig.max_limit);
+    }
+
+    private static PaintSelection remembered(ServerPlayer player, Wand wand, PaintbrushItem item) {
+        String dimension = ChalkService.dimension(Compat.player_level(player));
+        if (wand.paintMemory == null && wand.player_data != null
+                && wand.player_data.get(MEMORY_DATA_KEY) instanceof CompoundTag data
+                && data.get("Selection") instanceof CompoundTag selectionTag
+                && Compat.getIntArray(selectionTag, "Cells").filter(cells -> cells.length <= 3 * MAX_SAVED_MEMORY_CELLS).isPresent()) {
+            PaintSelection selection = PaintSelection.decode(selectionTag);
+            if (selection != null && !selection.cells().isEmpty())
+                wand.paintMemory = new Remembered(Compat.getString(data, "Dimension").orElse(""), selection);
+        }
+        Remembered memory = wand.paintMemory;
+        boolean creative = Compat.is_creative(player);
+        return memory != null && memory.dimension().equals(dimension) && memory.selection().creative() == creative
+                && memory.selection().cells().size() <= selectionLimit(item, creative) ? memory.selection() : null;
+    }
+
+    private static void remember(ServerPlayer player, Wand wand, PaintSelection selection) {
+        String dimension = ChalkService.dimension(Compat.player_level(player));
+        wand.paintMemory = new Remembered(dimension, selection);
+        if (wand.player_data == null) return;
+        // Keep oversized Creative areas usable during the session without growing the player save without bound.
+        if (selection.cells().size() > MAX_SAVED_MEMORY_CELLS) {
+            wand.player_data.remove(MEMORY_DATA_KEY);
+            return;
+        }
+        CompoundTag data = new CompoundTag();
+        data.putString("Dimension", dimension);
+        data.put("Selection", selection.encode());
+        wand.player_data.put(MEMORY_DATA_KEY, data);
     }
 
     /** Recompute desired states from the frozen geometry and current material settings on both sides. */
@@ -240,7 +281,7 @@ public final class PaintService {
         if (wand == null) return;
         cancelIfChanged(player);
         ItemStack brush = player.getMainHandItem();
-        if (!isBrush(brush) || !player.isAlive() || player.isSpectator()) return;
+        if (!(brush.getItem() instanceof PaintbrushItem item) || !player.isAlive() || player.isSpectator()) return;
         switch (key) {
             case PAINT_SELECT -> {
                 if (wand.paintLock != null) return;
@@ -254,8 +295,29 @@ public final class PaintService {
                     } else {
                         wand.paintCorner = null;
                         wand.paintLock = selection;
+                        remember(player, wand, selection);
+                        syncMemory(player, selection);
                     }
                 }
+            }
+            case PAINT_RECALL -> {
+                if (wand.paintLock != null) return;
+                PaintSelection selection = remembered(player, wand, item);
+                BlockHitResult hit = targetHit(player, ChalkService.range());
+                if (wand.paintCorner == null && player.getAbilities().mayBuild && !WandsMod.config.disable_destroy_replace
+                        && selection != null && hit != null && hit.getDirection() == selection.face()
+                        && selection.cells().contains(hit.getBlockPos())) {
+                    PaintMaterials.rememberOffhand(player, brush);
+                    wand.paintBrush = brush;
+                    wand.paintLevel = Compat.player_level(player);
+                    wand.paintLock = selection;
+                } else {
+                    syncMemory(player, selection);
+                }
+            }
+            case PAINT_REQUEST_MEMORY -> {
+                syncMemory(player, remembered(player, wand, item));
+                return;
             }
             case PAINT_CONFIRM -> {
                 PaintSelection lock = wand.paintLock;
@@ -268,7 +330,8 @@ public final class PaintService {
                         Compat.displayClientMessage(player, Compat.translatable("paint.wands.preview_changed"), true);
                         return;
                     }
-                    wand.doPaint(player, lock, changes);
+                    Map<BlockPos, BlockState> applied = wand.doPaint(player, lock, changes);
+                    if (!applied.isEmpty()) remember(player, wand, lock.afterPaint(applied));
                 }
                 clear(wand);
             }
@@ -282,6 +345,9 @@ public final class PaintService {
             }
             case PAINT_INTENSITY_UP, PAINT_INTENSITY_DOWN, PAINT_STRENGTH_UP, PAINT_STRENGTH_DOWN -> {
                 adjust(player, brush, key);
+                rememberPreview(player, wand);
+                player.inventoryMenu.broadcastChanges();
+                return;
             }
             case PAINT_DISTRIBUTION, PAINT_DISTRIBUTION_PREVIOUS, PAINT_ADVANCED_NEXT, PAINT_ADVANCED_PREVIOUS -> {
                 int step = key == WandKeys.PAINT_DISTRIBUTION || key == WandKeys.PAINT_ADVANCED_NEXT ? 1 : -1;
@@ -342,19 +408,40 @@ public final class PaintService {
         SelectionSync.send(wand.paintLock, wand.paintCorner, packet -> Networking.SendPlayerData(player, packet));
     }
 
+    private static void syncMemory(ServerPlayer player, PaintSelection selection) {
+        String dimension = ChalkService.dimension(Compat.player_level(player));
+        SelectionSync.send(MEMORY_SYNC_KEY, selection == null ? null : selection.footprint(), null, packet -> {
+            packet.putString(MEMORY_DIMENSION_KEY, dimension);
+            Networking.SendPlayerData(player, packet);
+        });
+    }
+
     /** Split a large lock into ordered sub-packets and expose it only after it has arrived in full. */
     public static final class SelectionSync {
         private static final int CELLS_PER_PACKET = 8192;
         private static final String OFFSET = "PaintLockOffset";
         private static final String LAST = "PaintLockLast";
+        private final String key;
         private Assembly incoming;
 
         public record Update(PaintSelection lock, PaintSelection corner) {}
 
+        public SelectionSync() {
+            this(SYNC_KEY);
+        }
+
+        public SelectionSync(String key) {
+            this.key = key;
+        }
+
         static void send(PaintSelection lock, PaintSelection corner, Consumer<CompoundTag> send) {
+            send(SYNC_KEY, lock, corner, send);
+        }
+
+        private static void send(String key, PaintSelection lock, PaintSelection corner, Consumer<CompoundTag> send) {
             if (lock == null || lock.cells().size() <= CELLS_PER_PACKET) {
                 CompoundTag packet = new CompoundTag();
-                packet.put(SYNC_KEY, lock == null ? new CompoundTag() : lock.encode());
+                packet.put(key, lock == null ? new CompoundTag() : lock.encode());
                 if (corner != null) packet.put(CORNER, corner.encode());
                 send.accept(packet);
                 return;
@@ -363,7 +450,7 @@ public final class PaintService {
             for (int offset = 0; offset < count;) {
                 int end = offset + Math.min(CELLS_PER_PACKET, count - offset);
                 CompoundTag packet = new CompoundTag();
-                packet.put(SYNC_KEY, lock.slice(offset, end).encode());
+                packet.put(key, lock.slice(offset, end).encode());
                 packet.putInt(OFFSET, offset);
                 packet.putBoolean(LAST, end == count);
                 if (end == count && corner != null) packet.put(CORNER, corner.encode());
@@ -373,7 +460,7 @@ public final class PaintService {
         }
 
         public Update receive(CompoundTag packet) {
-            PaintSelection part = readSelection(packet);
+            PaintSelection part = packet.get(key) instanceof CompoundTag data ? PaintSelection.decode(data) : null;
             int offset = Compat.getInt(packet, OFFSET).orElse(-1);
             if (offset == -1) {
                 reset();

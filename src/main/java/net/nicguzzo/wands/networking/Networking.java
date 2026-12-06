@@ -381,6 +381,10 @@ public class Networking {
     }
 
     static public void SendPlayerData(ServerPlayer player,CompoundTag player_data) {
+        if (player_data != null && player_data.contains(PaintService.MEMORY_DATA_KEY)) {
+            player_data = player_data.copy();
+            player_data.remove(PaintService.MEMORY_DATA_KEY);
+        }
         //? if >= 1.20.5 {
             //?if fabric {
             ServerPlayNetworking.send(player,new Networking.PlayerDataPacket(player_data));

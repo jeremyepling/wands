@@ -73,14 +73,15 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
         for (BlockPos cell : cells) {
             BlockState state = level.getBlockState(cell);
             if (!state.is(source)) variants.put(cell, state.getBlock());
-            if (creative && state != state.getBlock().defaultBlockState()) states.put(cell, state);
+            if (state != state.getBlock().defaultBlockState()) states.put(cell, state);
         }
         return new PaintSelection(anchor, end, face, source, cells, capped, sources, variants, creative, anchorState, states);
     }
 
     public boolean stillEligible(Level level, BlockPos pos) {
-        return exposedMaterial(level, pos, face, creative) == original(pos)
-                && (!creative || level.getBlockState(pos) == states.getOrDefault(pos, original(pos).defaultBlockState()));
+        Block original = original(pos);
+        return exposedMaterial(level, pos, face, creative) == original
+                && level.getBlockState(pos) == states.getOrDefault(pos, original.defaultBlockState());
     }
 
     public Block original(BlockPos pos) {
@@ -235,6 +236,28 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
         return withCells(positions, materials, explicitStates);
     }
 
+    PaintSelection afterPaint(Map<BlockPos, BlockState> applied) {
+        Map<BlockPos, Block> updatedVariants = new HashMap<>(variants);
+        Map<BlockPos, BlockState> updatedStates = new HashMap<>(states);
+        applied.forEach((pos, state) -> {
+            if (state.isAir()) return;
+            Block block = state.getBlock();
+            if (block == source) updatedVariants.remove(pos);
+            else updatedVariants.put(pos, block);
+            if (state == block.defaultBlockState()) updatedStates.remove(pos);
+            else updatedStates.put(pos, state);
+        });
+        Set<Block> materials = new HashSet<>(updatedVariants.values());
+        materials.add(source);
+        return new PaintSelection(anchor, end, face, source, cells, capped, materials, updatedVariants,
+                creative, anchorState, updatedStates);
+    }
+
+    PaintSelection footprint() {
+        return new PaintSelection(anchor, end, face, source, cells, capped, Set.of(source), Map.of(),
+                creative, anchorState, Map.of());
+    }
+
     PaintSelection withCells(List<BlockPos> positions, Map<BlockPos, Block> materials,
                              Map<BlockPos, BlockState> explicitStates) {
         return new PaintSelection(anchor, end, face, source, positions, capped, sources, materials,
@@ -252,7 +275,12 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
         tag.put("AnchorState", Compat.writeBlockState(anchorState));
         List<Block> palette = new ArrayList<>(sources);
         CompoundTag identities = new CompoundTag();
-        for (int i = 0; i < palette.size(); i++) identities.putString(Integer.toString(i), Compat.getBlockId(palette.get(i)));
+        Map<Block, Integer> materialIndices = new HashMap<>();
+        for (int i = 0; i < palette.size(); i++) {
+            Block material = palette.get(i);
+            identities.putString(Integer.toString(i), Compat.getBlockId(material));
+            materialIndices.put(material, i);
+        }
         tag.put("Sources", identities);
         int[] originals = new int[cells.size()];
         Map<BlockState, Integer> stateIndices = new HashMap<>();
@@ -264,7 +292,7 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
             coords[i * 3] = p.getX();
             coords[i * 3 + 1] = p.getY();
             coords[i * 3 + 2] = p.getZ();
-            originals[i] = palette.indexOf(original(p));
+            originals[i] = materialIndices.getOrDefault(original(p), -1);
             BlockState state = states.get(p);
             if (state != null) capturedStates[i] = stateIndices.computeIfAbsent(state, st -> {
                 int index = stateIndices.size() + 1;
