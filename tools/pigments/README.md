@@ -28,7 +28,9 @@ The catalog measures vanilla assets. The game draws the installed textures, so r
 
 ## Rebuild and check
 
-Use Python 3.11 or newer and Pillow. Pass the directory that contains each version's `minecraft-client.jar`, such as a populated Loom cache. The coverage report records the SHA-256 of each input. Use `--version 26.3` to refresh one release.
+Gradle checks the saved atlas before processing resources. Each game release has one generation task shared by its loaders. A new target, changed generator or reference data, or missing or modified output triggers a refresh. Commit the refreshed resources, coverage report and stamp so clean checkouts reuse them. Regeneration needs Python 3.11 or newer and Pillow (use `-PpigmentPython=/path/to/python` to select an interpreter). Gradle uses a cached vanilla client when available and can fetch the official client on an online build.
+
+For a manual refresh, use the commands below. Pass the directory that contains each version's `minecraft-client.jar`, such as a populated Loom cache. The coverage report records the SHA-256 of each input. Use `--version 26.3` to refresh one release.
 
 ```powershell
 python tools/pigments/generate_faces.py --clients "$env:USERPROFILE/.gradle/caches/fabric-loom"
@@ -37,4 +39,4 @@ python tools/pigments/check_faces.py
 
 After building, pass the production JAR files to `check_faces.py --jars` to compare the packaged catalog, library, studies and MIT notice with source.
 
-The coverage report records generated rows, cataloged block IDs, representative renderer references and unavailable directions separately for every version. [Coverage report](coverage.json)
+The coverage report records generated rows, cataloged block IDs, representative renderer references and unavailable directions separately for every version. [Coverage report](coverage/)

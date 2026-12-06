@@ -9,11 +9,12 @@ from itertools import product
 import json
 import math
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.request import urlopen
 from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parent.parent
-RELEASES = ("1.20.1", "1.21.1", "1.21.11", "26.1.2", "26.2", "26.3")
 DIRECTIONS = {
     "down": (0, -1, 0), "up": (0, 1, 0), "north": (0, 0, -1),
     "south": (0, 0, 1), "west": (-1, 0, 0), "east": (1, 0, 0),
@@ -466,33 +467,70 @@ def build(jar_path, destination, version):
     return summary
 
 
+def client_jar(cache, version, offline):
+    candidates = [
+        cache / "fabric-loom" / version / "minecraft-client.jar",
+        cache / "neoformruntime/artifacts" / f"minecraft_{version}_client.jar",
+        cache / "forge_gradle/minecraft_repo/versions" / version / "client.jar",
+        cache / "wands-pigments" / version / "client.jar",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    if offline:
+        raise SystemExit(f"Missing vanilla client for {version} in {cache}. Run once online.")
+    url = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+    with urlopen(url, timeout=60) as response:
+        versions = json.load(response)["versions"]
+    entry = next((item for item in versions if item["id"] == version), None)
+    if entry is None:
+        raise SystemExit(f"No vanilla client published for {version}")
+    with urlopen(entry["url"], timeout=60) as response:
+        client = json.load(response)["downloads"]["client"]
+    target = candidates[-1]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=target.parent) as tmp:
+        partial = Path(tmp) / "client.jar"
+        with urlopen(client["url"], timeout=120) as response, partial.open("wb") as output:
+            import shutil
+            shutil.copyfileobj(response, output)
+        if hashlib.sha1(partial.read_bytes()).hexdigest() != client["sha1"]:
+            raise SystemExit(f"Downloaded client checksum mismatch for {version}")
+        partial.replace(target)
+    return target
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--clients", type=Path, required=True, help="Directory containing <version>/minecraft-client.jar")
-    parser.add_argument("--version", nargs="+", default=RELEASES, choices=RELEASES)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--clients", type=Path, help="Directory containing <version>/minecraft-client.jar")
+    source.add_argument("--gradle-cache", type=Path, help="Gradle caches directory")
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--version", nargs="+")
     parser.add_argument("--project", type=Path, default=PROJECT)
     parser.add_argument("--full-cube-models-only", action="store_true",
                         help="Refresh the full-cube model lists without regenerating face colors")
     args = parser.parse_args()
-    manifest = []
-    for version in args.version:
+    versions = args.version or sorted({path.parent.name.rsplit("-", 1)[0]
+                                       for path in (args.project / "versions").glob("*/gradle.properties")})
+    for version in versions:
         destination = (args.project / "src/resources_per_version" / version
                        / "resources/assets/wands/pigments")
-        jar_path = args.clients / version / "minecraft-client.jar"
-        build_full_cube_models(jar_path, destination / "full_cube_models.json", version)
-        if not args.full_cube_models_only:
-            manifest.append(build(jar_path, destination / "faces.json", version))
+        jar_path = (args.clients / version / "minecraft-client.jar" if args.clients
+                    else client_jar(args.gradle_cache, version, args.offline))
+        destination.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=destination.parent) as tmp:
+            stage = Path(tmp)
+            build_full_cube_models(jar_path, stage / "full_cube_models.json", version)
+            if not args.full_cube_models_only:
+                summary = build(jar_path, stage / "faces.json", version)
+                report = args.project / "tools/pigments/coverage" / f"{version}.json"
+                report.parent.mkdir(parents=True, exist_ok=True)
+                report.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8", newline="\n")
+            for output in stage.iterdir():
+                output.replace(destination / output.name)
         for fn in (Assets.model, Assets.full_cube_model, Assets.open_texture, Assets.tile, Assets.measure, Assets.faces):
             fn.cache_clear()
-    if args.full_cube_models_only:
-        return
-    report = args.project / "tools/pigments/coverage.json"
-    report.parent.mkdir(parents=True, exist_ok=True)
-    if report.exists():
-        preserved = {row["version"]: row for row in json.loads(report.read_text(encoding="utf-8"))}
-        preserved.update({row["version"]: row for row in manifest})
-        manifest = [preserved[version] for version in RELEASES if version in preserved]
-    report.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
