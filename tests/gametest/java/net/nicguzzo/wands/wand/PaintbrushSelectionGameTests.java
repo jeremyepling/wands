@@ -45,6 +45,7 @@ import net.nicguzzo.wands.paint.PigmentAtlas;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 public class PaintbrushSelectionGameTests implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
@@ -161,6 +162,77 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             test.succeed();
         } finally {
             for (int x = 0; x <= 4; x++) level.setBlockAndUpdate(first.east(x), Blocks.AIR.defaultBlockState());
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void paintRecallKeepsAppliedSurfaceAndSkipsEdits(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = painter(test);
+        var wand = PlayerWand.get(player);
+        BlockPos first = test.absolutePos(new BlockPos(1, 96, 4));
+        var bottom = List.of(first, first.east(), first.east(2));
+        var top = bottom.stream().map(BlockPos::above).toList();
+        var wall = new ArrayList<>(bottom);
+        wall.addAll(top);
+        var neighbor = first.east(3);
+        var editedBeforeRecall = top.getLast();
+        var editedAfterRecall = top.get(1);
+        var spruce = Blocks.SPRUCE_LOG.defaultBlockState();
+        var rotatedSpruce = spruce.setValue(BlockStateProperties.AXIS, Direction.Axis.X);
+        var andesite = Blocks.ANDESITE.defaultBlockState();
+        try {
+            wall.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.STONE_BRICKS.defaultBlockState()));
+            level.setBlockAndUpdate(neighbor, Blocks.OAK_LOG.defaultBlockState());
+            var palette = item("palette");
+            var swatches = new SimpleContainer(54);
+            swatches.setItem(0, new ItemStack(Items.OAK_LOG));
+            swatches.setItem(1, new ItemStack(Items.SPRUCE_LOG));
+            PaletteItem.setInventory(palette, swatches, level);
+            player.setItemInHand(InteractionHand.OFF_HAND, palette);
+            PaintMaterials.setDistribution(player.getMainHandItem(), PaintMaterials.Distribution.VERTICAL_GRADIENT);
+            for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+
+            aim(player, first);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            test.assertTrue(wand.paintLock != null && Set.copyOf(wand.paintLock.cells()).equals(Set.copyOf(wall)),
+                    "The initial lock should capture the six stone bricks and leave out the neighboring oak log");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(wand.paintLock == null && bottom.stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.OAK_LOG))
+                            && top.stream().allMatch(pos -> level.getBlockState(pos) == spruce),
+                    "The first pass should apply oak below and spruce above, then release the lock");
+
+            level.setBlockAndUpdate(editedBeforeRecall, rotatedSpruce);
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.ANDESITE));
+            aim(player, top.getFirst());
+            press(player, WandsMod.WandKeys.PAINT_RECALL);
+            var recalled = wand.paintLock;
+            test.assertTrue(recalled != null && Set.copyOf(recalled.cells()).equals(Set.copyOf(wall)),
+                    "Recall from a spruce cell should recover the whole original oak and spruce surface");
+            test.assertTrue(PaintService.plan(player, recalled).keySet().equals(
+                            Set.of(first, first.east(), first.east(2), top.getFirst(), editedAfterRecall)),
+                    "The recalled preview should use the new swatch and skip the pre-recall edit and neighboring oak");
+
+            level.setBlockAndUpdate(editedAfterRecall, rotatedSpruce);
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(bottom.stream().allMatch(pos -> level.getBlockState(pos) == andesite)
+                            && level.getBlockState(top.getFirst()) == andesite
+                            && level.getBlockState(editedBeforeRecall) == rotatedSpruce
+                            && level.getBlockState(editedAfterRecall) == rotatedSpruce
+                            && level.getBlockState(neighbor).is(Blocks.OAK_LOG),
+                    "Repainting should change both swatches and preserve rotations added before and after recall");
+
+            level.setBlockAndUpdate(neighbor, andesite);
+            aim(player, first);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            test.assertTrue(wand.paintLock != null && Set.copyOf(wand.paintLock.cells()).equals(
+                            Set.of(first, first.east(), first.east(2), neighbor, top.getFirst())),
+                    "A fresh scan should follow the current andesite wall and include the new neighboring match");
+            test.succeed();
+        } finally {
+            wall.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState()));
+            level.setBlockAndUpdate(neighbor, Blocks.AIR.defaultBlockState());
             PlayerWand.remove_player(player);
         }
     }
