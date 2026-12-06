@@ -117,7 +117,7 @@ public final class PigmentPalette {
             case LEFT -> selected > 0;
             case RIGHT -> selected + 1 < swatches.size();
             case REMOVE -> swatches.size() > 1;
-            case REPLACE -> !alternatives.isEmpty();
+            case REPLACE -> !alternatives.isEmpty() && !swatches.get(selected).equals(alternatives.get(candidate));
             case ADD -> swatches.size() < MAX_TONES && !alternatives.isEmpty();
             case SORT, RESET, SAVE -> true;
             default -> action >= SELECT && action < SELECT + swatches.size()

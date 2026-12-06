@@ -3,6 +3,7 @@ package net.nicguzzo.wands.client.screens;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
+import net.nicguzzo.wands.client.gui.Wdgt;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.compat.RcId;
 import net.nicguzzo.wands.paint.PigmentPalette;
@@ -63,12 +64,17 @@ final class PigmentEditor {
             button(gui, 211, 36, 26, Compat.literal(">"), start + ROW < draft.swatches().size(), mouseX, mouseY);
         }
         int hoverTone = drawRow(gui, draft.swatches(), start, draft.selected(), 55, mouseX, mouseY);
-        gui.text(font, label("closest"), x + MARGIN, y + 81, SECONDARY, false);
+        Component closest = Compat.translatable("paint.wands.pigment.matches_for", blockName(draft.swatches().get(draft.selected())));
+        gui.text(font, font.plainSubstrByWidth(closest.getString(), WIDTH - 2 * MARGIN), x + MARGIN, y + 81, SECONDARY, false);
         int hoverMatch = drawRow(gui, draft.alternatives(), 0, draft.candidate(), 94, mouseX, mouseY);
 
         for (Control c : CONTROLS) {
             Component title = label(c.id == PigmentPalette.SAVE && personal ? "save" : c.key);
             button(gui, c.x, c.y, c.width, title, draft.enabled(c.id), mouseX, mouseY);
+        }
+        if (!draft.alternatives().isEmpty()) {
+            Component next = Compat.translatable("paint.wands.pigment.chosen", blockName(draft.alternatives().get(draft.candidate())));
+            gui.text(font, font.plainSubstrByWidth(next.getString(), WIDTH - 2 * MARGIN), x + MARGIN, y + 165, PRIMARY, false);
         }
         if (hoverTone >= 0) tooltip(gui, draft.swatches().get(hoverTone), hoverTone, false, mouseX, mouseY);
         if (hoverMatch >= 0) tooltip(gui, draft.alternatives().get(hoverMatch), hoverMatch, true, mouseX, mouseY);
@@ -130,7 +136,10 @@ final class PigmentEditor {
     }
 
     private boolean action(int id) {
-        if (draft.enabled(id) && (id == PigmentPalette.SAVE || draft.edit(id))) send.accept(id);
+        if (draft.enabled(id) && (id == PigmentPalette.SAVE || draft.edit(id))) {
+            Wdgt.playClickSound();
+            send.accept(id);
+        }
         return true;
     }
 
