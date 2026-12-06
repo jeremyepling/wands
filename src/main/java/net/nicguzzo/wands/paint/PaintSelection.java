@@ -42,6 +42,8 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
         states = Map.copyOf(states);
     }
 
+    static final int UNLIMITED = Integer.MAX_VALUE;
+
     public PaintSelection(BlockPos anchor, BlockPos end, Direction face, Block source, List<BlockPos> cells, boolean capped) {
         this(anchor, end, face, source, cells, capped, Set.of(source), Map.of(), false, source.defaultBlockState(), Map.of());
     }
@@ -110,6 +112,7 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
         BlockPos anchor = start.anchor();
         Direction.Axis normal = face.getAxis();
         if (face != start.face() || anchor.get(normal) != end.get(normal) || limit <= 0) return null;
+        if (limit == UNLIMITED) return loadedRectangle(level, start, end);
         List<BlockPos> cells = new ArrayList<>();
         // Walking between clicks can select a huge sparse rectangle. Bound world lookups as well as results.
         long remaining = Math.max((long) limit * 16, WandsConfig.max_limit);
@@ -126,6 +129,40 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
                 if (cells.size() >= limit) return start.capture(level, end, cells, true);
                 cells.add(pos);
             }
+        }
+        return start.capture(level, end, cells, false);
+    }
+
+    private static PaintSelection loadedRectangle(Level level, PaintSelection start, BlockPos end) {
+        BlockPos anchor = start.anchor();
+        int minX = Math.min(anchor.getX(), end.getX()), maxX = Math.max(anchor.getX(), end.getX());
+        int minY = Math.min(anchor.getY(), end.getY()), maxY = Math.max(anchor.getY(), end.getY());
+        int minZ = Math.min(anchor.getZ(), end.getZ()), maxZ = Math.max(anchor.getZ(), end.getZ());
+        var frontier = new ArrayDeque<BlockPos>();
+        var visited = new HashSet<BlockPos>();
+        var cells = new ArrayList<BlockPos>();
+        BlockPos anchorChunk = new BlockPos(anchor.getX() & ~15, 0, anchor.getZ() & ~15);
+        BlockPos endChunk = new BlockPos(end.getX() & ~15, 0, end.getZ() & ~15);
+        frontier.add(anchorChunk);
+        if (!endChunk.equals(anchorChunk)) frontier.add(endChunk);
+        while (!frontier.isEmpty()) {
+            BlockPos chunk = frontier.removeFirst();
+            int x = chunk.getX(), z = chunk.getZ();
+            if (x > maxX || x + 15 < minX || z > maxZ || z + 15 < minZ
+                    || !visited.add(chunk) || !WandUtils.isChunkLoaded(level, x, z)) continue;
+            for (int bx = Math.max(minX, x); bx <= Math.min(maxX, x + 15); bx++) {
+                for (int bz = Math.max(minZ, z); bz <= Math.min(maxZ, z + 15); bz++) {
+                    for (int by = minY; by <= maxY; by++) {
+                        BlockPos pos = new BlockPos(bx, by, bz);
+                        if (start.sources.contains(exposedMaterial(level, pos, start.face(), true))) cells.add(pos);
+                    }
+                }
+            }
+            // Stay in the loaded portions of the rectangle even when the two corners are far apart.
+            frontier.add(chunk.east(16));
+            frontier.add(chunk.west(16));
+            frontier.add(chunk.north(16));
+            frontier.add(chunk.south(16));
         }
         return start.capture(level, end, cells, false);
     }
@@ -185,6 +222,23 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
         //? } else {
         /*return actual.saveWithoutMetadata().equals(empty.saveWithoutMetadata());
         *///? }
+    }
+
+    PaintSelection slice(int from, int to) {
+        List<BlockPos> positions = cells.subList(from, to);
+        Map<BlockPos, Block> materials = new HashMap<>();
+        Map<BlockPos, BlockState> explicitStates = new HashMap<>();
+        for (BlockPos position : positions) {
+            if (variants.containsKey(position)) materials.put(position, variants.get(position));
+            if (states.containsKey(position)) explicitStates.put(position, states.get(position));
+        }
+        return withCells(positions, materials, explicitStates);
+    }
+
+    PaintSelection withCells(List<BlockPos> positions, Map<BlockPos, Block> materials,
+                             Map<BlockPos, BlockState> explicitStates) {
+        return new PaintSelection(anchor, end, face, source, positions, capped, sources, materials,
+                creative, anchorState, explicitStates);
     }
 
     public CompoundTag encode() {

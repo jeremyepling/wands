@@ -84,8 +84,8 @@ public class UndoManager {
         }
     }
 
-    void finishAction(Level level) {
-        history.add(level.dimension(), pending);
+    void finishAction(Level level, boolean keepOversized) {
+        history.add(level.dimension(), pending, keepOversized);
         pending.clear();
     }
 

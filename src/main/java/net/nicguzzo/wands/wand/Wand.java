@@ -491,12 +491,15 @@ public class Wand {
         if (!PaintService.isBrush(stack) || WandsMod.config.disable_destroy_replace || !player.getAbilities().mayBuild
                 || selection.creative() && !Compat.is_creative(player)) return;
         BlockState previous = p1_state;
+        BlockBuffer previousBuffer = block_buffer;
         try {
+            if (selection.creative() && changes.size() > block_buffer.max) block_buffer = new BlockBuffer(changes.size());
             doPlacement(player, Compat.player_level(player), selection.anchorState(),
                     selection.anchor(), selection.face(), Vec3.atCenterOf(selection.anchor()), stack,
                     (WandItem) stack.getItem(), false, null, null, 1, 0, new PaintOperation(selection, changes));
         } finally {
             p1_state = previous;
+            block_buffer = previousBuffer;
         }
     }
 
@@ -506,10 +509,8 @@ public class Wand {
                              PaintOperation paint) {
         if (!WandUtils.is_wand(wand_stack) || wand_item == null) return;
         if (PaintService.isBrush(wand_stack) != (paint != null)) return;
-        this.limit = wand_item.limit;
-        if (limit > WandsConfig.max_limit) {
-            this.limit = WandsConfig.max_limit;
-        }
+        this.limit = paint != null && paint.selection().creative() ? paint.changes().size()
+                : Math.min(wand_item.limit, WandsConfig.max_limit);
         this.restricted_destroy=false;
         this.claimDenied = false;
         this.unloadedChunkDenied = false;
@@ -825,7 +826,7 @@ public class Wand {
                     WandProps.rememberExtrudeMaterial(wand_stack, selected.getBlock());
                 }
 
-                undoManager.finishAction(level);
+                undoManager.finishAction(level, paint != null && paint.selection().creative());
                 inventory.remove_from_inventory(this, placed);
                 player.inventoryMenu.broadcastChanges();
                 if (initialXpProgress != player.experienceProgress || initialXpLevel != player.experienceLevel) {
