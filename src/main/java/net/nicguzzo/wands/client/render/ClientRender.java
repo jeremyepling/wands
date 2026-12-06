@@ -124,6 +124,9 @@ public class ClientRender {
     //?}
     static Minecraft client;
     private static final RcId GRID_TEXTURE = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/blocks/grid.png");
+    //?if >=26.1 {
+    private static final RcId PREVIEW_TEXTURE = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/misc/preview_white.png");
+    //?}
 
     private static final RcId CHALK_TEXTURE = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/misc/chalk_line.png");
     private static ChalkTargeting.BuildTarget shownGuide;
@@ -537,7 +540,6 @@ public class ClientRender {
         }
         if(drawlines &&block_outlines)
         {
-            // Always use debugQuads - RenderTypes.lines() has incompatible vertex format in 1.21
             if(wand.has_empty_bucket ){
                 preview_shape = Blocks.STONE.defaultBlockState().getShape(client.level, last_pos);
             };
@@ -788,7 +790,6 @@ public class ClientRender {
         float bb2_x=wand.bb2_x;
         float bb2_y=wand.bb2_y;
         float bb2_z=wand.bb2_z;
-        // Always use debugQuads - RenderTypes.lines() has incompatible vertex format in 1.21
         submitGeometry(matrixStack, 0, (poseStack, consumer) -> {
             org.joml.Matrix4f matrix = poseStack.last().pose();
             RenderUtils.preview_block(matrix,consumer,
@@ -905,7 +906,6 @@ public class ClientRender {
                     //}
                 }
             }
-            // Always use debugQuads - RenderTypes.lines() has incompatible vertex format in 1.21
             submitGeometry(matrixStack, 0, (poseStack, consumer) -> {
             org.joml.Matrix4f matrix = poseStack.last().pose();
                 RenderUtils.preview_block(matrix,consumer,
@@ -1006,9 +1006,13 @@ public class ClientRender {
            }
        }
     }
-    //?if >= 1.21.11 < 26.2 {
+    //?if >= 1.21.11 {
     static private net.minecraft.client.renderer.rendertype.RenderType getRenderType(int type){
-        if (type == 0) return RenderTypes.debugQuads();
+        //?if >=26.1 {
+        if (type == 0) return RenderTypes.entityTranslucentEmissive(PREVIEW_TEXTURE.id());
+        //?}else{
+        /*if (type == 0) return RenderTypes.debugQuads();
+        *///?}
         if (type == 1) return RenderTypes.translucentMovingBlock();
         if (type == 2) return RenderTypes.entityTranslucent(GRID_TEXTURE.id());
         if (type == 3) return RenderTypes.entityTranslucent(CHALK_TEXTURE.id());
@@ -1047,11 +1051,7 @@ public class ClientRender {
     // shared buffers, leaving fixed buffers to be flushed on the next frame with a different ModelView matrix.
     static void submitGeometry(PoseStack matrixStack, int type, java.util.function.BiConsumer<PoseStack, VertexConsumer> drawer) {
         //?if >= 26.2 {
-            /*net.minecraft.client.renderer.rendertype.RenderType rt = null;
-            if (type == 0) rt = RenderTypes.debugQuads();
-            else if (type == 1) rt = RenderTypes.translucentMovingBlock();
-            else if (type == 2) rt = RenderTypes.entityTranslucent(GRID_TEXTURE.id());
-            else if (type == 3) rt = RenderTypes.entityTranslucent(CHALK_TEXTURE.id());
+            /*net.minecraft.client.renderer.rendertype.RenderType rt = getRenderType(type);
             if (rt != null) {
                 submitNodeStorage.submitCustomGeometry(matrixStack, rt, (pose, consumer) -> {
                     com.mojang.blaze3d.vertex.PoseStack tempStack = new com.mojang.blaze3d.vertex.PoseStack();

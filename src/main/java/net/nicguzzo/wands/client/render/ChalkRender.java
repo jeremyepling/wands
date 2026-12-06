@@ -6,8 +6,6 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.nicguzzo.wands.chalk.ChalkGeometry;
@@ -31,8 +29,6 @@ final class ChalkRender {
     private static final Colorf CYAN = new Colorf(0.15f, 0.92f, 1f, 0.96f);
     private static final Colorf GREEN = new Colorf(0.48f, 1f, 0.53f, 0.96f);
     private static final Colorf GRAY = new Colorf(0.57f, 0.66f, 0.67f, 0.68f);
-    private static final Colorf SHADOW = new Colorf(0.06f, 0.20f, 0.22f, 0.78f);
-    private static final Colorf CREAM = new Colorf(1f, 0.86f, 0.62f, 0.76f);
 
     private ChalkRender() {}
 
@@ -102,9 +98,8 @@ final class ChalkRender {
         if (target != null) {
             BlockPos block = target.hit().getBlockPos();
             VoxelShape shape = client.level.getBlockState(block).getCollisionShape(client.level, block);
-            AABB bounds = shape.isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : shape.bounds();
             ClientRender.submitGeometry(pose, 0, (stack, consumer) ->
-                    target(stack.last().pose(), consumer, cam, target, block, bounds));
+                    target(stack.last().pose(), consumer, cam, target, block, shape));
         }
     }
 
@@ -167,71 +162,26 @@ final class ChalkRender {
     }
 
     private static void target(Matrix4f matrix, VertexConsumer consumer, Vec3 cam,
-                               ChalkTargeting.Target target, BlockPos block, AABB shape) {
-        Vec3 origin = new Vec3(block.getX() - cam.x, block.getY() - cam.y, block.getZ() - cam.z);
-        double width = Math.max(0.014, Math.min(0.05, origin.length() * 0.00125));
-        boolean snapped = target.snap() != ChalkTargeting.Snap.NONE;
-        Colorf color = !target.valid() ? GRAY : snapped ? GREEN : CYAN;
-        Direction face = target.hit().getDirection();
-        AABB box = shape.inflate(0.014);
-        Vec3[] corners = new Vec3[8];
-        for (int i = 0; i < 8; i++) {
-            corners[i] = origin.add((i & 1) == 0 ? box.minX : box.maxX,
-                    (i & 2) == 0 ? box.minY : box.maxY, (i & 4) == 0 ? box.minZ : box.maxZ);
+                               ChalkTargeting.Target target, BlockPos block, VoxelShape shape) {
+        if (shape.isEmpty()) return;
+        Vec3 origin = Vec3.atLowerCornerOf(block).subtract(cam);
+        Vec3 centre = shape.bounds().getCenter();
+        double width = Math.max(0.012, Math.min(0.045, origin.length() * 0.0012));
+        Colorf color = !target.valid() ? GRAY : target.snap() == ChalkTargeting.Snap.NONE ? CYAN : GREEN;
+        shape.forAllEdges((x1, y1, z1, x2, y2, z2) -> {
+            Vec3 a = outlineVertex(origin, centre, x1, y1, z1);
+            Vec3 b = outlineVertex(origin, centre, x2, y2, z2);
+            stroke(matrix, consumer, a, b, width, color);
+        });
+        if (target.valid() && target.snap() == ChalkTargeting.Snap.CLOSE) {
+            Vec3 point = ChalkGeometry.surface(target.point()).add(0, 0.03, 0).subtract(cam);
+            diamond(matrix, consumer, point, 0.28, width, GREEN);
         }
-        int flag = switch (face.getAxis()) { case X -> 1; case Y -> 2; case Z -> 4; };
-        int faceBit = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? flag : 0;
-        for (int i = 0; i < 8; i++) {
-            for (int bit = 1; bit <= 4; bit <<= 1) {
-                if ((i & bit) != 0) continue;
-                Vec3 a = corners[i], b = corners[i | bit];
-                boolean faceEdge = bit != flag && (i & flag) == faceBit;
-                stroke(matrix, consumer, a, b, width * (faceEdge ? 1.65 : 1.16), SHADOW);
-                stroke(matrix, consumer, a, b, width * (faceEdge ? 1.00 : 0.55), color);
-                if (faceEdge && target.valid()) {
-                    Vec3 inward = origin.add((box.minX + box.maxX) * 0.5,
-                            (box.minY + box.maxY) * 0.5, (box.minZ + box.maxZ) * 0.5).subtract(a);
-                    inward = switch (face.getAxis()) {
-                        case X -> new Vec3(0, inward.y, inward.z);
-                        case Y -> new Vec3(inward.x, 0, inward.z);
-                        case Z -> new Vec3(inward.x, inward.y, 0);
-                    };
-                    Vec3 from = a.add(inward.scale(0.28)), to = b.add(inward.scale(0.28)).subtract(b.subtract(a).scale(0.28));
-                    stroke(matrix, consumer, from.lerp(to, 0.3), from.lerp(to, 0.7), width * 0.56, color);
-                }
-            }
-        }
-        if (!target.valid()) return;
-        double distance = origin.length();
-        if (distance > 20) {
-            Vec3 normal = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
-            Vec3 rise = normal.scale(Math.min(0.42, (distance - 18) * 0.020));
-            for (int i = 0; i < 8; i++) {
-                if ((i & flag) != faceBit) continue;
-                Vec3 corner = corners[i];
-                stroke(matrix, consumer, corner, corner.add(rise), width * 1.48, SHADOW);
-                stroke(matrix, consumer, corner, corner.add(rise), width * 0.83, color);
-            }
-        }
-        Vec3 marker = ChalkGeometry.surface(target.point()).add(0, 0.03, 0).subtract(cam);
-        if (target.snap() == ChalkTargeting.Snap.CLOSE) {
-            diamond(matrix, consumer, marker, 0.34, width, color);
-            diamond(matrix, consumer, marker.add(0, 0.012, 0), 0.22, width, color);
-            if (distance > 20) uprightDiamond(matrix, consumer, marker, 0.25, width, color);
-        } else if (snapped) {
-            diamond(matrix, consumer, marker, 0.24, width, color);
-        } else {
-            stroke(matrix, consumer, marker.add(-0.15, 0, 0), marker.add(0.15, 0, 0), width * 0.6, CREAM);
-            stroke(matrix, consumer, marker.add(0, 0, -0.15), marker.add(0, 0, 0.15), width * 0.6, CREAM);
-        }
-        BlockPos surface = block.relative(face);
-        if (surface.getY() != target.point().getY()) {
-            Vec3 terrain = new Vec3(marker.x, surface.getY() + 0.028 - cam.y, marker.z);
-            for (int i = 0; i < 6; i++) {
-                stroke(matrix, consumer, terrain.lerp(marker, i / 6.0), terrain.lerp(marker, (i + 0.65) / 6),
-                        width * 0.55, CREAM);
-            }
-        }
+    }
+
+    private static Vec3 outlineVertex(Vec3 origin, Vec3 centre, double x, double y, double z) {
+        // Lift the border clear of the surface without moving it with the crosshair.
+        return origin.add(x + (x - centre.x) * 0.024, y + (y - centre.y) * 0.024, z + (z - centre.z) * 0.024);
     }
 
     private static void diamond(Matrix4f matrix, VertexConsumer consumer, Vec3 p, double size,
@@ -243,19 +193,8 @@ final class ChalkRender {
         stroke(matrix, consumer, d, a, width * 0.68, color);
     }
 
-    private static void uprightDiamond(Matrix4f matrix, VertexConsumer consumer, Vec3 base, double radius,
-                                       double width, Colorf color) {
-        Vec3 across = new Vec3(-base.z, 0, base.x).normalize().scale(radius);
-        Vec3 middle = base.add(0, radius, 0);
-        Vec3 top = middle.add(0, radius, 0), right = middle.add(across), left = middle.subtract(across);
-        stroke(matrix, consumer, base, right, width, color);
-        stroke(matrix, consumer, right, top, width, color);
-        stroke(matrix, consumer, top, left, width, color);
-        stroke(matrix, consumer, left, base, width, color);
-    }
-
     private static void stroke(Matrix4f matrix, VertexConsumer consumer, Vec3 a, Vec3 b, double width, Colorf color) {
-        Vec3 perpendicular = b.subtract(a).cross(a).normalize().scale(width);
+        Vec3 perpendicular = a.cross(b.subtract(a)).normalize().scale(width);
         for (Vec3 p : new Vec3[]{a.subtract(perpendicular), a.add(perpendicular), b.add(perpendicular), b.subtract(perpendicular)}) {
             Compat.consumerAddVertexColor(consumer, matrix, (float) p.x, (float) p.y, (float) p.z, color);
         }
