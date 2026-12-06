@@ -11,6 +11,8 @@ fun prop(name: String, consumer: (prop: String) -> Unit) {
 }
 
 val minecraft = property("deps.minecraft") as String
+tasks.named("processResources") { dependsOn(":pigmentAtlas-$minecraft") }
+
 val modVersionStr = property("mod_version").toString()
 val releaseChannel = project.findProperty("release_channel") as? String ?: "release"
 val withCreate = providers.gradleProperty("with_create")

@@ -103,7 +103,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jars", nargs="+", type=Path, default=[], help="Production JARs to verify against source")
     args = parser.parse_args()
-    summaries = read(ROOT / "tools/pigments/coverage.json")
+    versions = sorted({p.parent.name.rsplit("-", 1)[0] for p in (ROOT / "versions").glob("*/gradle.properties")})
+    summaries = [read(ROOT / f"tools/pigments/coverage/{version}.json") for version in versions]
     families = read(SHARED / "palettes.json")
     studies = read(SHARED / "study_palettes.json")
     palettes = families + studies

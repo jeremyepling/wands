@@ -1,0 +1,486 @@
+{
+  "version": "1.20.1",
+  "jar_sha256": "56b71336d2b4fdffd197f56595b0da93e32a946f78f382a299b8f4b92758bb0f",
+  "vanilla_blockstates": 1005,
+  "included": 996,
+  "rows": 7565,
+  "by_source": {
+    "vanilla_model": 7434,
+    "vanilla_representative": 131
+  },
+  "blocks_by_source": {
+    "vanilla_model": 865,
+    "vanilla_representative": 131
+  },
+  "representative": [
+    "acacia_hanging_sign",
+    "acacia_sign",
+    "acacia_wall_hanging_sign",
+    "acacia_wall_sign",
+    "bamboo_hanging_sign",
+    "bamboo_sign",
+    "bamboo_wall_hanging_sign",
+    "bamboo_wall_sign",
+    "birch_hanging_sign",
+    "birch_sign",
+    "birch_wall_hanging_sign",
+    "birch_wall_sign",
+    "black_banner",
+    "black_bed",
+    "black_shulker_box",
+    "black_wall_banner",
+    "blue_banner",
+    "blue_bed",
+    "blue_shulker_box",
+    "blue_wall_banner",
+    "brown_banner",
+    "brown_bed",
+    "brown_shulker_box",
+    "brown_wall_banner",
+    "bubble_column",
+    "cherry_hanging_sign",
+    "cherry_sign",
+    "cherry_wall_hanging_sign",
+    "cherry_wall_sign",
+    "chest",
+    "conduit",
+    "creeper_head",
+    "creeper_wall_head",
+    "crimson_hanging_sign",
+    "crimson_sign",
+    "crimson_wall_hanging_sign",
+    "crimson_wall_sign",
+    "cyan_banner",
+    "cyan_bed",
+    "cyan_shulker_box",
+    "cyan_wall_banner",
+    "dark_oak_hanging_sign",
+    "dark_oak_sign",
+    "dark_oak_wall_hanging_sign",
+    "dark_oak_wall_sign",
+    "decorated_pot",
+    "dragon_head",
+    "dragon_wall_head",
+    "ender_chest",
+    "gray_banner",
+    "gray_bed",
+    "gray_shulker_box",
+    "gray_wall_banner",
+    "green_banner",
+    "green_bed",
+    "green_shulker_box",
+    "green_wall_banner",
+    "jungle_hanging_sign",
+    "jungle_sign",
+    "jungle_wall_hanging_sign",
+    "jungle_wall_sign",
+    "lava",
+    "light_blue_banner",
+    "light_blue_bed",
+    "light_blue_shulker_box",
+    "light_blue_wall_banner",
+    "light_gray_banner",
+    "light_gray_bed",
+    "light_gray_shulker_box",
+    "light_gray_wall_banner",
+    "lime_banner",
+    "lime_bed",
+    "lime_shulker_box",
+    "lime_wall_banner",
+    "magenta_banner",
+    "magenta_bed",
+    "magenta_shulker_box",
+    "magenta_wall_banner",
+    "mangrove_hanging_sign",
+    "mangrove_sign",
+    "mangrove_wall_hanging_sign",
+    "mangrove_wall_sign",
+    "oak_hanging_sign",
+    "oak_sign",
+    "oak_wall_hanging_sign",
+    "oak_wall_sign",
+    "orange_banner",
+    "orange_bed",
+    "orange_shulker_box",
+    "orange_wall_banner",
+    "piglin_head",
+    "piglin_wall_head",
+    "pink_banner",
+    "pink_bed",
+    "pink_shulker_box",
+    "pink_wall_banner",
+    "player_head",
+    "player_wall_head",
+    "purple_banner",
+    "purple_bed",
+    "purple_shulker_box",
+    "purple_wall_banner",
+    "red_banner",
+    "red_bed",
+    "red_shulker_box",
+    "red_wall_banner",
+    "shulker_box",
+    "skeleton_skull",
+    "skeleton_wall_skull",
+    "spruce_hanging_sign",
+    "spruce_sign",
+    "spruce_wall_hanging_sign",
+    "spruce_wall_sign",
+    "trapped_chest",
+    "warped_hanging_sign",
+    "warped_sign",
+    "warped_wall_hanging_sign",
+    "warped_wall_sign",
+    "water",
+    "white_banner",
+    "white_bed",
+    "white_shulker_box",
+    "white_wall_banner",
+    "wither_skeleton_skull",
+    "wither_skeleton_wall_skull",
+    "yellow_banner",
+    "yellow_bed",
+    "yellow_shulker_box",
+    "yellow_wall_banner",
+    "zombie_head",
+    "zombie_wall_head"
+  ],
+  "missing_directions": {
+    "acacia_sapling": [
+      "down",
+      "up"
+    ],
+    "allium": [
+      "down",
+      "up"
+    ],
+    "attached_melon_stem": [
+      "down",
+      "up"
+    ],
+    "attached_pumpkin_stem": [
+      "down",
+      "up"
+    ],
+    "azure_bluet": [
+      "down",
+      "up"
+    ],
+    "bamboo_sapling": [
+      "down",
+      "up"
+    ],
+    "beetroots": [
+      "down",
+      "up"
+    ],
+    "big_dripleaf_stem": [
+      "down",
+      "up"
+    ],
+    "birch_sapling": [
+      "down",
+      "up"
+    ],
+    "blue_orchid": [
+      "down",
+      "up"
+    ],
+    "brain_coral": [
+      "down",
+      "up"
+    ],
+    "brown_mushroom": [
+      "down",
+      "up"
+    ],
+    "bubble_coral": [
+      "down",
+      "up"
+    ],
+    "carrots": [
+      "down",
+      "up"
+    ],
+    "cave_vines": [
+      "down",
+      "up"
+    ],
+    "cave_vines_plant": [
+      "down",
+      "up"
+    ],
+    "cherry_sapling": [
+      "down",
+      "up"
+    ],
+    "cobweb": [
+      "down",
+      "up"
+    ],
+    "cornflower": [
+      "down",
+      "up"
+    ],
+    "crimson_fungus": [
+      "down",
+      "up"
+    ],
+    "crimson_roots": [
+      "down",
+      "up"
+    ],
+    "dandelion": [
+      "down",
+      "up"
+    ],
+    "dark_oak_sapling": [
+      "down",
+      "up"
+    ],
+    "dead_brain_coral": [
+      "down",
+      "up"
+    ],
+    "dead_bubble_coral": [
+      "down",
+      "up"
+    ],
+    "dead_bush": [
+      "down",
+      "up"
+    ],
+    "dead_fire_coral": [
+      "down",
+      "up"
+    ],
+    "dead_horn_coral": [
+      "down",
+      "up"
+    ],
+    "dead_tube_coral": [
+      "down",
+      "up"
+    ],
+    "fern": [
+      "down",
+      "up"
+    ],
+    "fire_coral": [
+      "down",
+      "up"
+    ],
+    "frogspawn": [
+      "east",
+      "north",
+      "south",
+      "west"
+    ],
+    "grass": [
+      "down",
+      "up"
+    ],
+    "hanging_roots": [
+      "down",
+      "up"
+    ],
+    "horn_coral": [
+      "down",
+      "up"
+    ],
+    "jungle_sapling": [
+      "down",
+      "up"
+    ],
+    "kelp": [
+      "down",
+      "up"
+    ],
+    "kelp_plant": [
+      "down",
+      "up"
+    ],
+    "ladder": [
+      "down",
+      "up"
+    ],
+    "large_fern": [
+      "down",
+      "up"
+    ],
+    "lilac": [
+      "down",
+      "up"
+    ],
+    "lily_of_the_valley": [
+      "down",
+      "up"
+    ],
+    "lily_pad": [
+      "east",
+      "north",
+      "south",
+      "west"
+    ],
+    "melon_stem": [
+      "down",
+      "up"
+    ],
+    "nether_portal": [
+      "down",
+      "up"
+    ],
+    "nether_sprouts": [
+      "down",
+      "up"
+    ],
+    "nether_wart": [
+      "down",
+      "up"
+    ],
+    "oak_sapling": [
+      "down",
+      "up"
+    ],
+    "orange_tulip": [
+      "down",
+      "up"
+    ],
+    "oxeye_daisy": [
+      "down",
+      "up"
+    ],
+    "peony": [
+      "down",
+      "up"
+    ],
+    "pink_tulip": [
+      "down",
+      "up"
+    ],
+    "pitcher_plant": [
+      "down",
+      "up"
+    ],
+    "pointed_dripstone": [
+      "down",
+      "up"
+    ],
+    "poppy": [
+      "down",
+      "up"
+    ],
+    "potatoes": [
+      "down",
+      "up"
+    ],
+    "pumpkin_stem": [
+      "down",
+      "up"
+    ],
+    "red_mushroom": [
+      "down",
+      "up"
+    ],
+    "red_tulip": [
+      "down",
+      "up"
+    ],
+    "rose_bush": [
+      "down",
+      "up"
+    ],
+    "seagrass": [
+      "down",
+      "up"
+    ],
+    "soul_fire": [
+      "down"
+    ],
+    "spruce_sapling": [
+      "down",
+      "up"
+    ],
+    "sugar_cane": [
+      "down",
+      "up"
+    ],
+    "sweet_berry_bush": [
+      "down",
+      "up"
+    ],
+    "tall_grass": [
+      "down",
+      "up"
+    ],
+    "tall_seagrass": [
+      "down",
+      "up"
+    ],
+    "torchflower": [
+      "down",
+      "up"
+    ],
+    "torchflower_crop": [
+      "down",
+      "up"
+    ],
+    "tripwire": [
+      "east",
+      "north",
+      "south",
+      "west"
+    ],
+    "tube_coral": [
+      "down",
+      "up"
+    ],
+    "twisting_vines": [
+      "down",
+      "up"
+    ],
+    "twisting_vines_plant": [
+      "down",
+      "up"
+    ],
+    "warped_fungus": [
+      "down",
+      "up"
+    ],
+    "warped_roots": [
+      "down",
+      "up"
+    ],
+    "weeping_vines": [
+      "down",
+      "up"
+    ],
+    "weeping_vines_plant": [
+      "down",
+      "up"
+    ],
+    "wheat": [
+      "down",
+      "up"
+    ],
+    "white_tulip": [
+      "down",
+      "up"
+    ],
+    "wither_rose": [
+      "down",
+      "up"
+    ]
+  },
+  "unsupported": [
+    "air",
+    "barrier",
+    "cave_air",
+    "end_gateway",
+    "end_portal",
+    "light",
+    "moving_piston",
+    "structure_void",
+    "void_air"
+  ]
+}
