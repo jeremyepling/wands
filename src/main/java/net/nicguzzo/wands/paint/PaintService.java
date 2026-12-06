@@ -25,12 +25,14 @@ import net.nicguzzo.wands.wand.InventoryManager;
 import net.nicguzzo.wands.wand.PlayerWand;
 import net.nicguzzo.wands.wand.Wand;
 
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 public final class PaintService {
     public static final String SYNC_KEY = "PaintSelection";
@@ -81,7 +83,8 @@ public final class PaintService {
         BlockHitResult hit = ChalkTargeting.clip(level, player, ChalkTargeting.wandRange(player),
                 Compat.is_creative(player) ? ClipContext.Block.OUTLINE : ClipContext.Block.COLLIDER);
         if (hit == null) return null;
-        int limit = Math.min(item.limit, WandsConfig.max_limit);
+        boolean creative = Compat.is_creative(player);
+        int limit = creative ? PaintSelection.UNLIMITED : Math.min(item.limit, WandsConfig.max_limit);
         if (limit <= 0) return null;
         if (corner != null && rectangle(brush)) {
             return PaintSelection.rectangle(level, corner, hit.getBlockPos(), hit.getDirection(), limit);
@@ -97,7 +100,7 @@ public final class PaintService {
                 }
             }
         }
-        PaintSelection start = PaintSelection.corner(level, hit.getBlockPos(), hit.getDirection(), sources, Compat.is_creative(player));
+        PaintSelection start = PaintSelection.corner(level, hit.getBlockPos(), hit.getDirection(), sources, creative);
         return start == null || rectangle(brush) ? start : PaintSelection.surface(level, start, limit);
     }
 
@@ -328,10 +331,70 @@ public final class PaintService {
     }
 
     private static void sync(ServerPlayer player, Wand wand) {
-        CompoundTag packet = new CompoundTag();
-        packet.put(SYNC_KEY, wand.paintLock == null ? new CompoundTag() : wand.paintLock.encode());
-        if (wand.paintCorner != null) packet.put(CORNER, wand.paintCorner.encode());
-        Networking.SendPlayerData(player, packet);
+        SelectionSync.send(wand.paintLock, wand.paintCorner, packet -> Networking.SendPlayerData(player, packet));
+    }
+
+    /** Split a large lock into ordered sub-packets and expose it only after it has arrived in full. */
+    public static final class SelectionSync {
+        private static final int CELLS_PER_PACKET = 8192;
+        private static final String OFFSET = "PaintLockOffset";
+        private static final String LAST = "PaintLockLast";
+        private Assembly incoming;
+
+        public record Update(PaintSelection lock, PaintSelection corner) {}
+
+        static void send(PaintSelection lock, PaintSelection corner, Consumer<CompoundTag> send) {
+            if (lock == null || lock.cells().size() <= CELLS_PER_PACKET) {
+                CompoundTag packet = new CompoundTag();
+                packet.put(SYNC_KEY, lock == null ? new CompoundTag() : lock.encode());
+                if (corner != null) packet.put(CORNER, corner.encode());
+                send.accept(packet);
+                return;
+            }
+            int count = lock.cells().size();
+            for (int offset = 0; offset < count;) {
+                int end = offset + Math.min(CELLS_PER_PACKET, count - offset);
+                CompoundTag packet = new CompoundTag();
+                packet.put(SYNC_KEY, lock.slice(offset, end).encode());
+                packet.putInt(OFFSET, offset);
+                packet.putBoolean(LAST, end == count);
+                if (end == count && corner != null) packet.put(CORNER, corner.encode());
+                send.accept(packet);
+                offset = end;
+            }
+        }
+
+        public Update receive(CompoundTag packet) {
+            PaintSelection part = readSelection(packet);
+            int offset = Compat.getInt(packet, OFFSET).orElse(-1);
+            if (offset == -1) {
+                reset();
+                return new Update(part, readCorner(packet));
+            }
+            if (offset == 0) incoming = new Assembly();
+            if (part == null || incoming == null || offset != incoming.cells.size()
+                    || part.cells().isEmpty() || part.cells().size() > CELLS_PER_PACKET) {
+                reset();
+                return null;
+            }
+            incoming.cells.addAll(part.cells());
+            incoming.variants.putAll(part.variants());
+            incoming.states.putAll(part.states());
+            if (!Compat.getBoolean(packet, LAST).orElse(false)) return null;
+            PaintSelection lock = part.withCells(incoming.cells, incoming.variants, incoming.states);
+            reset();
+            return new Update(lock, readCorner(packet));
+        }
+
+        public void reset() {
+            incoming = null;
+        }
+
+        private static final class Assembly {
+            final List<BlockPos> cells = new ArrayList<>();
+            final Map<BlockPos, Block> variants = new HashMap<>();
+            final Map<BlockPos, BlockState> states = new HashMap<>();
+        }
     }
 
     public static PaintSelection readSelection(CompoundTag packet) {

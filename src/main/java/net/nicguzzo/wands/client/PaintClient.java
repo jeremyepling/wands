@@ -25,6 +25,7 @@ import java.util.Map;
 
 public final class PaintClient {
     private static PaintSelection hover, corner, lock;
+    private static final PaintService.SelectionSync SELECTION_SYNC = new PaintService.SelectionSync();
     private static Map<BlockPos, BlockState> changes = Map.of();
     private static Component shortage;
     private static PaintMaterials.Selection material;
@@ -73,6 +74,7 @@ public final class PaintClient {
     }
 
     private static void reset() {
+        SELECTION_SYNC.reset();
         level = null;
         material = null;
         geometry = null;
@@ -116,8 +118,10 @@ public final class PaintClient {
     public static void receive(CompoundTag data) {
         Minecraft mc = Minecraft.getInstance();
         if (!equipped(mc) || level != mc.level || slot != slot(mc)) return;
-        corner = PaintService.readCorner(data);
-        lock = PaintService.readSelection(data);
+        var update = SELECTION_SYNC.receive(data);
+        if (update == null) return;
+        corner = update.corner();
+        lock = update.lock();
         pending = false;
         update(mc, true);
     }
@@ -168,6 +172,7 @@ public final class PaintClient {
         if (!equipped(mc)) return false;
         switch (key) {
             case MODE, CLEAR -> {
+                SELECTION_SYNC.reset();
                 corner = lock = hover = null;
                 changes = Map.of();
                 shortage = null;
