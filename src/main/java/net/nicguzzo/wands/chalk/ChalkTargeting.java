@@ -4,6 +4,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -214,6 +215,32 @@ public final class ChalkTargeting {
             }
         }
         return selected;
+    }
+
+    /** For an ordinary wand, the ray must hit a block carrying the line at its drawing elevation. */
+    public static BuildTarget markedBlock(Level level, Player player, ChalkLayout layout, double range) {
+        if (layout.drawings().isEmpty()) return null;
+        BlockHitResult hit = clip(level, player, range);
+        if (hit == null) return null;
+        BlockPos block = hit.getBlockPos();
+        var footprint = new AABB(block.above()).deflate(0.0001);
+        BuildTarget best = null;
+        double bestDistance = Double.POSITIVE_INFINITY;
+        for (var drawing : layout.drawings()) {
+            if (drawing.first().getY() != block.getY() + 1
+                    || !drawing.nearby(block.getX() + 0.5, block.getZ() + 0.5, 1)) continue;
+            for (int edge = 0; edge < drawing.edgeCount(); edge++) {
+                Vec3 a = ChalkGeometry.surface(drawing.points().get(edge));
+                Vec3 b = ChalkGeometry.surface(drawing.edgeEnd(edge));
+                if (!footprint.contains(a) && !footprint.contains(b) && footprint.clip(a, b).isEmpty()) continue;
+                double distance = ChalkGeometry.nearest(hit.getLocation(), a, b).distanceToSqr(hit.getLocation());
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = new BuildTarget(hit, drawing, edge);
+                }
+            }
+        }
+        return best;
     }
 
     public static BuildTarget extrudeTarget(Level level, Player player, ChalkLayout layout, double range) {

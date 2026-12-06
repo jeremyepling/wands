@@ -461,7 +461,7 @@ public class Wand {
     public void doExtrude(Player player, Level level, ItemStack stack, WandItem item,
                           ExtrudeSelection selection, int height) {
         extrudePreview = ExtrudePreview.EMPTY;
-        if (!ExtrudeService.isExtrude(stack) || WandProps.getAction(stack) != WandProps.Action.PLACE) return;
+        if (!ExtrudeService.canExtrude(stack)) return;
         BlockPos anchor = selection.anchor();
         BlockState material = WandUtils.isChunkLoaded(level, anchor) ? level.getBlockState(anchor) : Blocks.AIR.defaultBlockState();
         BlockState previousState = p1_state;
@@ -492,9 +492,9 @@ public class Wand {
         this.removes_water = wand_item.removes_water;
         this.removes_lava = wand_item.removes_lava;
         this.can_blast = wand_item.can_blast;
-        this.replace = WandProps.getAction(wand_stack) == WandProps.Action.REPLACE;
-        this.destroy = WandProps.getAction(wand_stack) == WandProps.Action.DESTROY;
-        this.use = WandProps.getAction(wand_stack) == WandProps.Action.USE;
+        this.replace = extrusion == null && WandProps.getAction(wand_stack) == WandProps.Action.REPLACE;
+        this.destroy = extrusion == null && WandProps.getAction(wand_stack) == WandProps.Action.DESTROY;
+        this.use = extrusion == null && WandProps.getAction(wand_stack) == WandProps.Action.USE;
         this.replace_mode = (!replace && !destroy && !use) ? WandProps.getVal(wand_stack, WandProps.Value.REPLACE_MODE) : 1;
         this.target_air = WandProps.getFlag(wand_stack, WandProps.Flag.TARGET_AIR);
         if ((destroy || replace) && WandsMod.config.disable_destroy_replace) {
@@ -529,7 +529,7 @@ public class Wand {
             pin.clear();
         }
         prevMode = newMode;
-        mode = guide == null ? newMode : Mode.LINE;
+        mode = extrusion != null ? Mode.EXTRUDE : guide != null ? Mode.LINE : newMode;
         if (guide != null || extrusion != null) replace_mode = Math.min(replace_mode, 1);
         axis = WandProps.getAxis(wand_stack);
         plane = WandProps.getPlane(wand_stack);
