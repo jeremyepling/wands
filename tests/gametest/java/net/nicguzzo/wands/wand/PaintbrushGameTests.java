@@ -13,13 +13,96 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
+import net.nicguzzo.wands.config.WandsConfig;
+import net.nicguzzo.wands.items.PaintbrushItem;
 import net.nicguzzo.wands.paint.PaintMaterials;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.PaintStyle;
 
+import java.util.LinkedHashMap;
+
 public class PaintbrushGameTests implements FabricGameTest {
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void creativePaintIgnoresWandCapsForSurfaceAndRectangle(GameTestHelper test) {
+        var level = test.getLevel();
+        var base = test.absolutePos(new BlockPos(1, 34, 4));
+        int width = 12;
+        int height = 24;
+        int cap = 16;
+        int originalLimit = WandsConfig.max_limit;
+        var doorway = base.east(5);
+        var window = base.east(8).above(8);
+        var source = Blocks.OAK_PLANKS.defaultBlockState();
+        var painted = Blocks.SPRUCE_PLANKS.defaultBlockState();
+        var original = new LinkedHashMap<BlockPos, BlockState>();
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                var pos = base.offset(x, y, 0);
+                var state = pos.equals(doorway) || pos.equals(doorway.above()) ? Blocks.AIR.defaultBlockState()
+                        : pos.equals(window) ? Blocks.GLASS.defaultBlockState() : source;
+                original.put(pos, state);
+            }
+        }
+        WandsConfig.max_limit = cap;
+        ServerPlayer player = null;
+        try {
+            player = painter(test, 64);
+            original.forEach(level::setBlockAndUpdate);
+            var brush = player.getMainHandItem();
+            int wallBlocks = width * height - 3;
+            test.assertTrue(wallBlocks > ((PaintbrushItem) brush.getItem()).limit,
+                    "Fixture must exceed the brush tier limit as well as the configured limit");
+            fullIntensity(test, player);
+
+            aim(player, base);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var wand = PlayerWand.get(player);
+            var survival = wand.paintLock;
+            test.assertTrue(survival != null && survival.capped() && survival.cells().size() == cap,
+                    "Survival must still select up to the configured block cap");
+            press(player, WandsMod.WandKeys.PAINT_CANCEL);
+
+            player.setGameMode(GameType.CREATIVE);
+            for (boolean rectangle : new boolean[]{false, true}) {
+                if (rectangle) press(player, WandsMod.WandKeys.PAINT_MODE);
+                aim(player, base);
+                press(player, WandsMod.WandKeys.PAINT_SELECT);
+                if (rectangle) {
+                    test.assertTrue(wand.paintCorner != null && wand.paintLock == null,
+                            "The first Rectangle click must only set the corner");
+                    aim(player, base.offset(width - 1, height - 1, 0));
+                    press(player, WandsMod.WandKeys.PAINT_SELECT);
+                }
+                var lock = wand.paintLock;
+                test.assertTrue(lock != null && !lock.capped() && lock.cells().size() == wallBlocks,
+                        "Creative " + (rectangle ? "Rectangle" : "Surface") + " must select all 285 exposed planks");
+                test.assertTrue(PaintService.plan(player, lock).size() == wallBlocks,
+                        "The brush must preview a replacement for every selected plank");
+                press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+                for (var entry : original.entrySet()) {
+                    var expected = entry.getValue() == source ? painted : entry.getValue();
+                    test.assertTrue(level.getBlockState(entry.getKey()) == expected,
+                            "Creative painting must change every plank and preserve openings and glass at " + entry.getKey());
+                }
+                test.assertTrue(player.getOffhandItem().getCount() == 64 && brush.getDamageValue() == 0,
+                        "Creative painting must preserve replacement stock and brush durability");
+                press(player, WandsMod.WandKeys.UNDO);
+                for (var entry : original.entrySet()) {
+                    test.assertTrue(level.getBlockState(entry.getKey()) == entry.getValue(),
+                            "One undo must restore the entire facade at " + entry.getKey());
+                }
+            }
+            test.succeed();
+        } finally {
+            WandsConfig.max_limit = originalLimit;
+            original.keySet().forEach(pos -> level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState()));
+            if (player != null) PlayerWand.remove_player(player);
+        }
+    }
+
     @GameTest(template = EMPTY_STRUCTURE)
     public void paintSurfaceSkipsDetachedPanelsAndRechecksLockedCells(GameTestHelper test) {
         var player = painter(test, 10);
