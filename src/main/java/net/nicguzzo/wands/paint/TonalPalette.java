@@ -20,8 +20,7 @@ public record TonalPalette(List<ItemStack> tones, int base, ItemStack accent) {
             var inventory = PaletteItem.getInventory(palette, player.level());
             for (int i = 0; i < inventory.getContainerSize(); i++) {
                 ItemStack stack = inventory.getItem(i);
-                if (!(stack.getItem() instanceof net.minecraft.world.item.BlockItem item)
-                        || !Pigments.paintable(item.getBlock())) continue;
+                if (!(stack.getItem() instanceof net.minecraft.world.item.BlockItem)) continue;
                 if (i == inventory.getContainerSize() - 1) accent = stack.copyWithCount(1);
                 else if (tones.stream().noneMatch(t -> t.getItem() == stack.getItem())) tones.add(stack.copyWithCount(1));
             }

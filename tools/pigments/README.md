@@ -6,7 +6,7 @@ The generator reads the blockstates, model parents, texture aliases, element fac
 
 The catalog includes rare, transparent, decorative, luminous, technical and irregularly shaped blocks. A renderer-only block can use a representative texture when the client JAR exposes its appearance outside normal model elements. Such references are listed separately in the coverage report and may not reproduce a custom face, a player skin, an entity-model pose or a block-entity animation exactly. Plant cards and other geometry may have no nonzero surface projected onto particular outward normals. The coverage report lists every such block and direction, along with blocks that have no stable visible reference.
 
-Furnaces, blast furnaces, smokers, lodestones and fletching tables are excluded from Paintbrush outputs and suggestions. Their measured faces remain available when sampling the color of an existing surface.
+The atlas, closest colors and automatic palettes suggest full blocks, stairs, slabs and trapdoors. The generator identifies cube exteriors in each release's vanilla models, including soft blocks such as powder snow. Use `generate_faces.py --full-cube-models-only` to rebuild just those lists. The runtime also recognizes full collision and selection shapes for blocks with custom renderers. Full-block workstations are eligible. The complete measured catalog remains available for sampling surfaces and reading saved swatches.
 
 ## Sources
 

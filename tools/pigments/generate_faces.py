@@ -1,4 +1,4 @@
-"""Generate Building Wands' version-specific face measurements from local vanilla client jars."""
+"""Generate Building Wands' pigment data from local vanilla client jars."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -10,8 +10,6 @@ import json
 import math
 from pathlib import Path
 from zipfile import ZipFile
-
-from PIL import Image, ImageChops
 
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parent.parent
@@ -223,8 +221,27 @@ class Assets:
         variables, elements = self.model(resource(model["parent"])) if "parent" in model else ({}, [])
         return {**variables, **model.get("textures", {})}, model.get("elements", elements)
 
+    @lru_cache(maxsize=None)
+    def full_cube_model(self, model_id):
+        variables, elements = self.model(model_id)
+        exterior = set()
+        for element in elements:
+            if (element.get("rotation") or {}).get("angle", 0) != 0:
+                continue
+            for direction, face in element.get("faces", {}).items():
+                _, depth, bounds = shape_face(element, direction)
+                edge = 0 if direction in ("down", "north", "west") else 16
+                if depth != edge or bounds != (0, 0, 16, 16):
+                    continue
+                texture = resolve_texture(face.get("texture"), variables)
+                if texture and asset("textures", texture, ".png") in self.names:
+                    exterior.add(direction)
+        return exterior == DIRECTIONS.keys()
+
     @lru_cache(maxsize=4096)
     def open_texture(self, texture):
+        from PIL import Image
+
         path = asset("textures", texture, ".png")
         if path not in self.names:
             return None
@@ -238,6 +255,8 @@ class Assets:
 
     @lru_cache(maxsize=8192)
     def tile(self, texture, uv, color):
+        from PIL import Image, ImageChops
+
         image = self.open_texture(texture)
         if image is None:
             return None
@@ -256,6 +275,8 @@ class Assets:
 
     @lru_cache(maxsize=16_384)
     def measure(self, block, groups):
+        from PIL import Image
+
         textures = tuple(dict.fromkeys(layer[0] for layer in groups))
         primary = self.reference.get((block, textures))
         if primary is not None and all(layer[1] == (0, 0, 16, 16) for layer in groups):
@@ -354,11 +375,46 @@ def compact(cases):
     return rows
 
 
+def blockstate_files(assets):
+    prefix = "assets/minecraft/blockstates/"
+    return sorted(name for name in assets.names if name.startswith(prefix) and name.endswith(".json"))
+
+
+def full_cube_state(assets, state):
+    def all_choices_full_cube(models):
+        if not isinstance(models, list):
+            models = [models]
+        return bool(models) and all(
+            "model" in variant and variant.get("x", 0) % 90 == 0 and variant.get("y", 0) % 90 == 0
+            and assets.full_cube_model(resource(variant["model"]))
+            for variant in models
+        )
+
+    variants = state.get("variants", {})
+    if variants:
+        return all(all_choices_full_cube(models) for models in variants.values())
+    # A multipart block needs a full shell that is present regardless of its properties.
+    return any(not part.get("when") and all_choices_full_cube(part["apply"])
+               for part in state.get("multipart", []))
+
+
+def build_full_cube_models(jar_path, destination, version):
+    with ZipFile(jar_path) as jar:
+        assets = Assets(jar, version)
+        blocks = [
+            resource(Path(path).stem) for path in blockstate_files(assets)
+            if Path(path).stem not in INVISIBLE and full_cube_state(assets, assets.json(path))
+        ]
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(json.dumps(blocks, indent=2) + "\n", encoding="utf-8", newline="\n")
+    print(f"{version}: {len(blocks)} blocks with full cube models")
+
+
 def build(jar_path, destination, version):
     with ZipFile(jar_path) as jar:
         assets = Assets(jar, version)
         prefix = "assets/minecraft/blockstates/"
-        files = sorted(name for name in assets.names if name.startswith(prefix) and name.endswith(".json"))
+        files = blockstate_files(assets)
         output = []
         totals = Counter()
         source_blocks = defaultdict(set)
@@ -415,14 +471,21 @@ def main():
     parser.add_argument("--clients", type=Path, required=True, help="Directory containing <version>/minecraft-client.jar")
     parser.add_argument("--version", nargs="+", default=RELEASES, choices=RELEASES)
     parser.add_argument("--project", type=Path, default=PROJECT)
+    parser.add_argument("--full-cube-models-only", action="store_true",
+                        help="Refresh the full-cube model lists without regenerating face colors")
     args = parser.parse_args()
     manifest = []
     for version in args.version:
         destination = (args.project / "src/resources_per_version" / version
-                       / "resources/assets/wands/pigments/faces.json")
-        manifest.append(build(args.clients / version / "minecraft-client.jar", destination, version))
-        for fn in (Assets.model, Assets.open_texture, Assets.tile, Assets.measure, Assets.faces):
+                       / "resources/assets/wands/pigments")
+        jar_path = args.clients / version / "minecraft-client.jar"
+        build_full_cube_models(jar_path, destination / "full_cube_models.json", version)
+        if not args.full_cube_models_only:
+            manifest.append(build(jar_path, destination / "faces.json", version))
+        for fn in (Assets.model, Assets.full_cube_model, Assets.open_texture, Assets.tile, Assets.measure, Assets.faces):
             fn.cache_clear()
+    if args.full_cube_models_only:
+        return
     report = args.project / "tools/pigments/coverage.json"
     report.parent.mkdir(parents=True, exist_ok=True)
     if report.exists():

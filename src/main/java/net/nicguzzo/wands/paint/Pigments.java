@@ -4,8 +4,13 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.core.Direction;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.nicguzzo.wands.compat.Compat;
@@ -43,11 +48,6 @@ public final class Pigments {
     private static final class Holder { static final Catalog CATALOG = new Catalog(); }
 
     private Pigments() {}
-
-    public static boolean paintable(Block block) {
-        return block != Blocks.FURNACE && block != Blocks.BLAST_FURNACE && block != Blocks.SMOKER
-                && block != Blocks.LODESTONE && block != Blocks.FLETCHING_TABLE;
-    }
 
     /** Returns null for an unmeasured face. Never substitutes another face of a directional model. */
     public static Face appearance(BlockState state, Direction normal) {
@@ -97,7 +97,7 @@ public final class Pigments {
         if (entry.face == normal) return entry;
         Face current = appearance(state(entry), normal);
         if (current != null && current.texture.equals(entry.texture)) return current;
-        return Holder.CATALOG.pool.get(normal).stream()
+        return Holder.CATALOG.measured.get(normal).stream()
                 .filter(f -> f.id.equals(entry.id) && f.texture.equals(entry.texture)).findFirst().orElse(null);
     }
 
@@ -118,14 +118,20 @@ public final class Pigments {
     }
 
     private static final class Catalog {
+        final Set<Block> fullCubeModels = new HashSet<>();
         final Map<Block, List<Face>> byBlock = new HashMap<>();
+        final Map<Direction, List<Face>> measured = new EnumMap<>(Direction.class);
         final Map<Direction, List<Face>> pool = new EnumMap<>(Direction.class);
         final Map<Direction, List<Ramp>> library = new EnumMap<>(Direction.class);
         final Map<Face, Ramp> cache = new ConcurrentHashMap<>();
 
         Catalog() {
+            for (JsonElement id : json("full_cube_models").getAsJsonArray()) {
+                Block block = Compat.getBlockById(id.getAsString());
+                if (block != Blocks.AIR) fullCubeModels.add(block);
+            }
             for (Direction normal : Direction.values()) {
-                pool.put(normal, new ArrayList<>());
+                measured.put(normal, new ArrayList<>());
                 library.put(normal, new ArrayList<>());
             }
             for (JsonElement row : json("faces").getAsJsonArray()) {
@@ -143,17 +149,31 @@ public final class Pigments {
             for (Direction normal : Direction.values()) {
                 // Identical pigment on several equivalent rotations needs only one entry in the picker.
                 Map<List<String>, Face> unique = new LinkedHashMap<>();
-                for (Face face : pool.get(normal)) {
+                Map<List<String>, Face> suggestions = new LinkedHashMap<>();
+                for (Face face : measured.get(normal)) {
                     var key = List.of(face.id, face.texture);
-                    if (unique.containsKey(key)) continue;
+                    if (suggestions.containsKey(key)) continue;
                     // A more specific multipart selector can override a less specific face on the same state.
-                    Face visible = lookup(state(face), normal);
-                    if (visible != null && visible.texture.equals(face.texture)) unique.put(key, face);
+                    BlockState candidate = state(face);
+                    Face visible = lookup(candidate, normal);
+                    if (visible == null || !visible.texture.equals(face.texture)) continue;
+                    unique.putIfAbsent(key, face);
+                    if (suggested(candidate)) suggestions.put(key, face);
                 }
-                pool.put(normal, List.copyOf(unique.values()));
+                measured.put(normal, List.copyOf(unique.values()));
+                pool.put(normal, List.copyOf(suggestions.values()));
             }
             loadPalettes("palettes");
             loadPalettes("study_palettes");
+        }
+
+        private boolean suggested(BlockState state) {
+            Block block = state.getBlock();
+            if (block instanceof StairBlock || block instanceof SlabBlock || block instanceof TrapDoorBlock
+                    || fullCubeModels.contains(block)) return true;
+            // Renderer-backed cubes can lack model elements. Plants can have a cube-sized picking outline alone.
+            return state.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
+                    && Block.isShapeFullBlock(state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
         }
 
         private Face lookup(BlockState state, Direction normal) {
@@ -175,11 +195,11 @@ public final class Pigments {
                         String texture = swatch.isJsonObject() && swatch.getAsJsonObject().has("texture")
                                 ? swatch.getAsJsonObject().get("texture").getAsString() : null;
                         var variants = byBlock.get(Compat.getBlockById(id));
-                        if (variants == null || !paintable(Compat.getBlockById(id))) continue;
+                        if (variants == null) continue;
                         BlockState def = Compat.getBlockById(id).defaultBlockState();
                         if (texture == null) {
                             Face visible = lookup(def, normal);
-                            if (visible != null) faces.add(visible);
+                            if (visible != null && suggested(state(visible))) faces.add(visible);
                         } else {
                             pool.get(normal).stream().filter(f -> f.id.equals(variants.get(0).id) && f.texture.equals(texture))
                                     .findFirst().ifPresent(faces::add);
@@ -200,7 +220,7 @@ public final class Pigments {
             BlockState candidate = state(face);
             if (candidate.isAir()) return;
             byBlock.computeIfAbsent(candidate.getBlock(), ignored -> new ArrayList<>()).add(face);
-            if (paintable(candidate.getBlock())) pool.get(face.face).add(face);
+            measured.get(face.face).add(face);
         }
 
         private Ramp resolve(Face anchor) {
@@ -223,7 +243,7 @@ public final class Pigments {
                 if (score < bestScore) { bestScore = score; best = candidate; }
             }
             List<Face> result = new ArrayList<>();
-            if (paintable(state(anchor).getBlock())) result.add(anchor);
+            if (suggested(state(anchor))) result.add(anchor);
             if (best != null) {
                 best.entries.stream().filter(f -> !(f.id.equals(anchor.id) && f.texture.equals(anchor.texture)))
                         .forEach(result::add);

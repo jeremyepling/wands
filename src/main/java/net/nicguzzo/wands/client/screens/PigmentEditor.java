@@ -103,7 +103,9 @@ final class PigmentEditor {
     }
 
     private void drawAtlas(GuiGraphicsExtractor gui, int mouseX, int mouseY) {
-        gui.text(font, label("atlas.title"), x + MARGIN, y + 8, PRIMARY, false);
+        var side = label("atlas.face." + draft.source().face().getSerializedName());
+        var title = Compat.translatable("paint.wands.pigment.atlas.title", side);
+        gui.text(font, title, x + MARGIN, y + 8, PRIMARY, false);
         Component order = label("atlas.order");
         gui.text(font, order, x + WIDTH - MARGIN - font.width(order), y + 8, SECONDARY, false);
         for (Control control : HUE_CONTROLS) {

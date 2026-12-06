@@ -35,11 +35,14 @@ import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.paint.ArchitecturalEffects;
+import net.nicguzzo.wands.paint.OrganicBlendGameTests;
 import net.nicguzzo.wands.paint.PaintMaterials;
 import net.nicguzzo.wands.paint.PaintSelection;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.PaintStyle;
+import net.nicguzzo.wands.paint.PigmentAtlas;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -322,8 +325,8 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
     public void automaticCreativePaintCommitsItsFaceAwarePreview(GameTestHelper test) {
         var level = test.getLevel();
+        var first = textureWallOrigin(test);
         var player = painter(test);
-        var first = test.absolutePos(new BlockPos(2, 103, 3));
         var wall = Blocks.CYAN_WOOL.defaultBlockState();
         var brush = player.getMainHandItem();
         try {
@@ -376,6 +379,96 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
         }
     }
 
+    private static BlockPos textureWallOrigin(GameTestHelper test) {
+        var nominal = test.absolutePos(new BlockPos(2, 103, 3));
+        int amount = PaintStyle.TEXTURE.amount(item("paintbrush"));
+        // GameTest may place the fixture anywhere in the world-space Texture field.
+        for (int rise = 0; rise <= 32; rise++) {
+            var candidate = nominal.above(rise);
+            if (OrganicBlendGameTests.hasMixedTextureCoverage(candidate, 8, 6, amount)) return candidate;
+            candidate = nominal.below(rise);
+            if (OrganicBlendGameTests.hasMixedTextureCoverage(candidate, 8, 6, amount)) return candidate;
+        }
+        test.fail("Could not place an 8x6 wall across the edge of a default Texture patch");
+        return nominal;
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void smithingTableAtlasBottomPaintsOnlyTheUnderside(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = painter(test);
+        var cell = test.absolutePos(new BlockPos(1, 122, 4));
+        var stone = Blocks.STONE.defaultBlockState();
+        var table = Blocks.SMITHING_TABLE.defaultBlockState();
+        try {
+            for (Direction direction : Direction.values()) {
+                String texture = "minecraft:block/smithing_table_" + switch (direction) {
+                    case DOWN -> "bottom";
+                    case UP -> "top";
+                    case NORTH, SOUTH -> "front";
+                    case EAST, WEST -> "side";
+                };
+                var offered = Arrays.stream(PigmentAtlas.Hue.values())
+                        .flatMap(hue -> PigmentAtlas.faces(direction, hue).stream())
+                        .filter(face -> face.id().equals("minecraft:smithing_table"))
+                        .map(Pigments.Face::texture).toList();
+                test.assertTrue(offered.equals(List.of(texture)),
+                        "Smithing table atlas for " + direction + " should offer exactly " + texture);
+            }
+            var bottom = Pigments.appearance(table, Direction.DOWN);
+            var palette = atlasPalette(test, bottom);
+            player.setItemInHand(InteractionHand.OFF_HAND, palette);
+            level.setBlockAndUpdate(cell, stone);
+            player.setPos(cell.getX() + .5, cell.getY() - 4, cell.getZ() + .5);
+            player.setXRot(-90);
+            for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var selection = PlayerWand.get(player).paintLock;
+            test.assertTrue(selection != null && selection.face() == Direction.DOWN
+                            && PaintService.plan(player, selection).equals(java.util.Map.of(cell, table)),
+                    "The selected bottom swatch should preview the smithing table from below");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(level.getBlockState(cell) == table
+                            && Pigments.appearance(level.getBlockState(cell), Direction.DOWN).texture().equals(bottom.texture()),
+                    "Commit should place a smithing table exposing its bottom texture");
+
+            level.setBlockAndUpdate(cell, stone);
+            aim(player, cell);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            selection = PlayerWand.get(player).paintLock;
+            test.assertTrue(selection != null && selection.face() == Direction.NORTH
+                            && PaintService.plan(player, selection).isEmpty(),
+                    "The same bottom swatch should produce no preview on the wall");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(level.getBlockState(cell) == stone, "Confirm should leave the wall alone");
+            test.succeed();
+        } finally {
+            level.setBlockAndUpdate(cell, Blocks.AIR.defaultBlockState());
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    private static ItemStack atlasPalette(GameTestHelper test, Pigments.Face chosen) {
+        var palette = PigmentPalette.automatic(Blocks.STONE.defaultBlockState(), chosen.face());
+        var draft = PigmentPalette.open(palette);
+        var hue = PigmentAtlas.hue(chosen);
+        int index = PigmentAtlas.faces(chosen.face(), hue).indexOf(chosen);
+        test.assertTrue(index >= 0, "Expected atlas swatch " + chosen.texture());
+        draft.edit(PigmentPalette.ATLAS_OPEN);
+        draft.edit(PigmentPalette.ATLAS_HUE + hue.ordinal());
+        for (int page = 0; page < index / PigmentPalette.ATLAS_PAGE_SIZE; page++) draft.edit(PigmentPalette.ATLAS_NEXT);
+        test.assertTrue(draft.edit(PigmentPalette.ATLAS_PICK + index % PigmentPalette.ATLAS_PAGE_SIZE),
+                "The atlas swatch should be selectable");
+        for (int slot = draft.swatches().size() - 1; slot >= 0; slot--) {
+            if (draft.swatches().get(slot).equals(chosen)) continue;
+            draft.edit(PigmentPalette.SELECT + slot);
+            draft.edit(PigmentPalette.REMOVE);
+        }
+        test.assertTrue(draft.swatches().equals(List.of(chosen)), "The chosen face should be the only saved swatch");
+        draft.store(palette, test.getLevel());
+        return palette;
+    }
+
     @GameTest(template = EMPTY_STRUCTURE)
     public void savedBarrelTopPlacesCorrectStateAndAnExistingFurnaceKeepsItsInventory(GameTestHelper test) {
         var level = test.getLevel();
@@ -383,16 +476,9 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
         var first = test.absolutePos(new BlockPos(1, 117, 4));
         var other = first.east();
         var barrel = Blocks.BARREL.defaultBlockState().setValue(BarrelBlock.FACING, Direction.WEST);
-        var palette = PigmentPalette.automatic(barrel, Direction.WEST);
-        var draft = PigmentPalette.open(palette);
-        var top = draft.source();
-        while (draft.swatches().size() > 1) {
-            draft.edit(PigmentPalette.SELECT + (draft.swatches().getFirst().equals(top) ? 1 : 0));
-            draft.edit(PigmentPalette.REMOVE);
-        }
-        draft.store(palette, level);
-        var swatch = Pigments.orient(top, Direction.NORTH);
-        var desired = Pigments.state(swatch);
+        var top = Pigments.appearance(barrel, Direction.WEST);
+        var palette = atlasPalette(test, top);
+        var desired = barrel.setValue(BarrelBlock.FACING, Direction.NORTH);
         var sample = new ItemStack(Items.DIAMOND, 7);
         sample.set(DataComponents.CUSTOM_NAME, Component.literal("Paint custody"));
         try {
@@ -407,7 +493,8 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
                             && desired.getValue(BarrelBlock.FACING) == Direction.NORTH,
                     "A saved barrel top should preview its exact outward-facing state on both loom faces");
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
-            test.assertTrue(level.getBlockState(first) == desired && level.getBlockState(other) == desired,
+            test.assertTrue(level.getBlockState(first) == desired && level.getBlockState(other) == desired
+                            && Pigments.appearance(level.getBlockState(first), Direction.NORTH).texture().equals(top.texture()),
                     "Both replacement states must still expose the selected barrel top after commit");
             var furnaceState = Blocks.FURNACE.defaultBlockState().setValue(FurnaceBlock.FACING, Direction.EAST);
             level.setBlockAndUpdate(first, furnaceState);
@@ -439,52 +526,64 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void creativePaintRejectsRestrictedExplicitMaterialsAndOldPersonalSwatches(GameTestHelper test) {
+    public void creativePaintAcceptsRestoredMaterialsAndPreservesSavedSwatches(GameTestHelper test) {
         var level = test.getLevel();
         var player = painter(test);
         var wall = test.absolutePos(new BlockPos(1, 124, 4));
         var source = Blocks.STONE.defaultBlockState();
-        var allowed = Blocks.STONE_BRICKS.defaultBlockState();
-        var restricted = List.of(Blocks.FURNACE, Blocks.BLAST_FURNACE, Blocks.SMOKER, Blocks.LODESTONE, Blocks.FLETCHING_TABLE);
+        var restored = List.of(Blocks.FURNACE, Blocks.BLAST_FURNACE, Blocks.SMOKER, Blocks.LODESTONE, Blocks.FLETCHING_TABLE);
         try {
-            level.setBlockAndUpdate(wall, source);
             aim(player, wall);
             for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
-            for (Block block : restricted) {
+            for (Block block : restored) {
+                level.setBlockAndUpdate(wall, source);
                 player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(block.asItem()));
                 press(player, WandsMod.WandKeys.PAINT_SELECT);
                 var lock = PlayerWand.get(player).paintLock;
-                test.assertTrue(lock != null && PaintService.plan(player, lock).isEmpty(),
-                        "Explicit Creative material must not preview restricted output " + block);
+                var preview = PaintService.plan(player, lock).get(wall);
+                test.assertTrue(preview != null && preview.is(block),
+                        "The explicitly selected Creative material should preview " + block);
                 press(player, WandsMod.WandKeys.PAINT_CONFIRM);
-                test.assertTrue(level.getBlockState(wall) == source, "Explicit paint created " + block);
+                test.assertTrue(level.getBlockState(wall) == preview, "Explicit paint should place the previewed " + block);
             }
 
-            // Simulate an older saved copy by writing its original components before the current selection filters run.
             var legacy = item("palette");
             CompoundTag data = Compat.getTags(legacy);
             data.put("PigmentSource", savedNorthFace(Blocks.FURNACE.defaultBlockState()
                     .setValue(FurnaceBlock.FACING, Direction.EAST)));
+            var torch = Blocks.TORCH.defaultBlockState();
             ListTag tones = new ListTag();
-            for (Block block : restricted) tones.add(savedNorthFace(block.defaultBlockState()));
-            tones.add(savedNorthFace(allowed));
+            for (Block block : restored) tones.add(savedNorthFace(block.defaultBlockState()));
+            tones.add(savedNorthFace(torch));
             data.put("PigmentTones", tones);
             Compat.saveCustomData(legacy, data);
             PaletteItem.getOrCreateId(legacy);
-            player.setItemInHand(InteractionHand.OFF_HAND, legacy);
             var reopened = PigmentPalette.open(legacy);
+            var expected = new ArrayList<>(restored.stream()
+                    .map(block -> Pigments.appearance(block.defaultBlockState(), Direction.NORTH)).toList());
+            expected.add(Pigments.appearance(torch, Direction.NORTH));
             test.assertTrue(reopened != null && reopened.source().texture().equals("minecraft:block/furnace_side")
-                            && reopened.swatches().equals(List.of(Pigments.appearance(allowed, Direction.NORTH))),
-                    "Only allowed legacy swatches should remain selectable");
+                            && reopened.swatches().equals(expected),
+                    "Previously saved swatches should keep their order and exact faces, including small decor");
+
+            var onlyTorch = new ListTag();
+            onlyTorch.add(savedNorthFace(torch));
+            data = Compat.getTags(legacy);
+            data.put("PigmentTones", onlyTorch);
+            Compat.saveCustomData(legacy, data);
+            player.setItemInHand(InteractionHand.OFF_HAND, legacy);
+            level.setBlockAndUpdate(wall.below(), Blocks.IRON_BLOCK.defaultBlockState());
+            level.setBlockAndUpdate(wall, source);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             var lock = PlayerWand.get(player).paintLock;
-            test.assertTrue(lock != null && PaintService.plan(player, lock).equals(java.util.Map.of(wall, allowed)),
-                    "The allowed old swatch should remain paintable after restricted swatches are removed");
+            test.assertTrue(lock != null && PaintService.plan(player, lock).equals(java.util.Map.of(wall, torch)),
+                    "The saved torch swatch should preview on a supported cell");
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
-            test.assertTrue(level.getBlockState(wall) == allowed, "The allowed legacy swatch did not commit");
+            test.assertTrue(level.getBlockState(wall) == torch, "The saved torch swatch should commit");
             test.succeed();
         } finally {
             level.setBlockAndUpdate(wall, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(wall.below(), Blocks.AIR.defaultBlockState());
             PlayerWand.remove_player(player);
         }
     }

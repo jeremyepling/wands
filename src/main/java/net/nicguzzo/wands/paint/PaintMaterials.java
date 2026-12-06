@@ -153,11 +153,11 @@ public final class PaintMaterials {
             List<ItemStack> entries = new ArrayList<>();
             for (int i = 0; i < container.getContainerSize(); i++) {
                 ItemStack stack = container.getItem(i);
-                if (isMaterial(stack) && Pigments.paintable(Block.byItem(stack.getItem()))) entries.add(stack);
+                if (isMaterial(stack)) entries.add(stack);
             }
             return new Selection(entries, mode, source.getHoverName());
         }
-        return isMaterial(source) && Pigments.paintable(Block.byItem(source.getItem()))
+        return isMaterial(source)
                 ? new Selection(List.of(source.copyWithCount(1)), mode, source.getHoverName())
                 : new Selection(List.of(), mode, Compat.literal(""));
     }
