@@ -15,6 +15,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.WandsMod.WandKeys;
+import net.nicguzzo.wands.chalk.ChalkService;
 import net.nicguzzo.wands.chalk.ChalkTargeting;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.compat.LinkedMaterialStorage;
@@ -76,12 +77,19 @@ public final class PaintService {
         return new PaintRamp(PigmentPalette.tones(palette), face);
     }
 
-    public static PaintSelection target(Player player, PaintSelection corner) {
+    public static BlockHitResult targetHit(Player player, int range) {
+        return ChalkTargeting.clip(Compat.player_level(player), player, range,
+                Compat.is_creative(player) ? ClipContext.Block.OUTLINE : ClipContext.Block.COLLIDER);
+    }
+
+    public static PaintSelection target(ServerPlayer player, PaintSelection corner) {
+        return target(player, corner, targetHit(player, ChalkService.range()));
+    }
+
+    public static PaintSelection target(Player player, PaintSelection corner, BlockHitResult hit) {
         ItemStack brush = player.getMainHandItem();
         if (!(brush.getItem() instanceof PaintbrushItem item)) return null;
         Level level = Compat.player_level(player);
-        BlockHitResult hit = ChalkTargeting.clip(level, player, ChalkTargeting.wandRange(player),
-                Compat.is_creative(player) ? ClipContext.Block.OUTLINE : ClipContext.Block.COLLIDER);
         if (hit == null) return null;
         boolean creative = Compat.is_creative(player);
         int limit = creative ? PaintSelection.UNLIMITED : Math.min(item.limit, WandsConfig.max_limit);
