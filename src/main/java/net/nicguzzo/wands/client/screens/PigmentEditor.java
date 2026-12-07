@@ -117,7 +117,8 @@ final class PigmentEditor {
         }
 
         List<Face> faces = draft.atlasFaces();
-        int selected = faces.indexOf(draft.swatches().get(draft.selected()));
+        Face current = Pigments.pickerFace(draft.swatches().get(draft.selected()));
+        int selected = current == null ? -1 : faces.indexOf(current);
         int hovered = -1;
         for (int start = 0; start < faces.size(); start += ROW) {
             int face = drawRow(gui, faces, start, selected, atlasRowTop(start), mouseX, mouseY);

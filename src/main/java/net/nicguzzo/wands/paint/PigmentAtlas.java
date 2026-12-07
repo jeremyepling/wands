@@ -41,7 +41,7 @@ public final class PigmentAtlas {
     private static Map<Hue, List<Face>> index(Direction side) {
         var groups = new EnumMap<Hue, List<Face>>(Hue.class);
         for (Hue hue : Hue.values()) groups.put(hue, new ArrayList<>());
-        for (Face face : Pigments.candidates(side)) groups.get(hue(face)).add(face);
+        for (Face face : Pigments.pickerFaces(side)) groups.get(hue(face)).add(face);
         groups.replaceAll((hue, faces) -> {
             faces.sort(DARK_TO_LIGHT);
             return List.copyOf(faces);

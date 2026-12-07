@@ -8,6 +8,8 @@ The catalog includes rare, transparent, decorative, luminous, technical and irre
 
 The atlas, closest colors and automatic palettes suggest full blocks, stairs, slabs and trapdoors. The generator identifies cube exteriors in each release's vanilla models, including soft blocks such as powder snow. Use `generate_faces.py --full-cube-models-only` to rebuild just those lists. The runtime also recognizes full collision and selection shapes for blocks with custom renderers. Full-block workstations are eligible. The complete measured catalog remains available for sampling surfaces and reading saved swatches.
 
+Each outward face has its own list of swatch groups in `picker.json`. A group references every measured entry with the same vanilla sprite pixels, including rotated states and different blocks that reuse an image. Animation sheets and playback metadata distinguish animated sprites. Full blocks and blocks that own the sprite come first, followed by default and unrotated states where available. For side faces with no default orientation available, the generator prefers the back, left and right in that order. The picker uses the first eligible entry in each group. The full face catalog still describes the exact state available to sampling and saved swatches.
+
 ## Sources
 
 - The primary reference is Paulprints' MC Palette Picker. The checked-in projection contains 520 measurements of 410 block records from its Minecraft 26.3 data. Generation uses a reference measurement when the local model resolves the same complete texture layers at full UV. The original data blob is `0783e9301a31e222d26a958767850a9bb93ee751`. The MIT notice accompanies the imported measurements. [Pinned source data](https://github.com/paulprints/MCPalletePicker/blob/5e4c6cde24e11fd3f40b0bf5ffe34976b19c1efc/src/data/blocks.json) · [MIT license](../../src/main/resources/assets/wands/pigments/LICENSE-MCPalettePicker.txt)
@@ -37,6 +39,6 @@ python tools/pigments/generate_faces.py --clients "$env:USERPROFILE/.gradle/cach
 python tools/pigments/check_faces.py
 ```
 
-After building, pass the production JAR files to `check_faces.py --jars` to compare the packaged catalog, library, studies and MIT notice with source.
+After building, pass the production JAR files to `check_faces.py --jars` to compare the packaged catalog, picker groups, library, studies and MIT notice with source.
 
 The coverage report records generated rows, cataloged block IDs, representative renderer references and unavailable directions separately for every version. [Coverage report](coverage/)
