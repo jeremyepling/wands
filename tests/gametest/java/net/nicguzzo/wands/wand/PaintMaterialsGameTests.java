@@ -24,6 +24,8 @@ import net.nicguzzo.wands.paint.TonalPalette;
 import net.minecraft.world.level.block.Blocks;
 import net.nicguzzo.wands.paint.PaintMaterials.Distribution;
 
+import java.util.Arrays;
+
 public class PaintMaterialsGameTests implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
     public void brushSelectsPaletteWithoutChangingWandOffhand(GameTestHelper test) {
@@ -95,12 +97,41 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         PaletteItem.setMode(palette, PaletteItem.PaletteMode.VERTICAL_GRADIENT);
         player.setItemInHand(InteractionHand.OFF_HAND, palette);
         var selection = PaintMaterials.resolve(player, brush);
+        int[] weighted = {3, 4};
         for (int y = 68; y <= 71; y++) {
-            test.assertTrue(selection.materialAt(new BlockPos(-81, y, 327), 68, 71).is(y < 71 ? Items.STONE : Items.SPRUCE_PLANKS),
-                    "The 3:1 weights should select three stone layers and one upper spruce layer");
+            int wandIndex = PaintMaterials.materialIndex(Distribution.VERTICAL_GRADIENT, weighted, new BlockPos(-81, y, 327), 68, 71);
+            test.assertTrue(wandIndex == (y < 71 ? 0 : 1),
+                    "An ordinary wand should still place three weighted stone rows and one upper spruce row");
         }
-        test.assertTrue(selection.materialAt(new BlockPos(10, 71, 7), 71, 71).isEmpty(),
-                "Vertical Gradient must not supply a horizontal distribution");
+        test.assertTrue(PaintMaterials.materialIndex(Distribution.VERTICAL_GRADIENT, weighted, new BlockPos(10, 71, 7), 71, 71) < 0,
+                "The ordinary wand calculation must still reject an empty vertical range");
+        int[] stoneRows = new int[4];
+        for (int x = -64; x < 64; x++) {
+            for (int z = 16; z < 32; z++) {
+                for (int row = 0; row < stoneRows.length; row++) {
+                    var material = selection.materialAt(new BlockPos(x, 68 + row, z), 68, 71);
+                    test.assertTrue(material.is(Items.STONE) || material.is(Items.SPRUCE_PLANKS),
+                            "The Paintbrush should use only the two specified palette entries");
+                    if (material.is(Items.STONE)) stoneRows[row]++;
+                }
+            }
+        }
+        test.assertTrue(stoneRows[0] > stoneRows[3] && Arrays.stream(stoneRows).sum() > 4096,
+                "The weight and lower placement of the first Paintbrush swatch should survive blending: "
+                        + Arrays.toString(stoneRows));
+
+        var singleRow = palette(test, new ItemStack(Items.COBBLESTONE), new ItemStack(Items.STONE, 16));
+        var grid = PaletteItem.getInventory(singleRow, test.getLevel());
+        grid.setItem(19, new ItemStack(Items.SPRUCE_PLANKS));
+        PaletteItem.setInventory(singleRow, grid, test.getLevel());
+        PaletteItem.setMode(singleRow, PaletteItem.PaletteMode.VERTICAL_GRADIENT);
+        player.setItemInHand(InteractionHand.OFF_HAND, singleRow);
+        var oneRowSelection = PaintMaterials.resolve(player, brush);
+        for (int x = -16; x <= 16; x++) {
+            test.assertTrue(oneRowSelection.materialAt(new BlockPos(x, 71, 7), 71, 71).is(Items.STONE),
+                    "A one-row Paintbrush selection should sample the middle of the weighted palette");
+        }
+        player.setItemInHand(InteractionHand.OFF_HAND, palette);
         PaintMaterials.setDistribution(brush, Distribution.RANDOM);
         var random = PaintMaterials.resolve(player, brush);
         int stone = 0;
@@ -125,22 +156,35 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         PaletteItem.setMode(palette, PaletteItem.PaletteMode.VERTICAL_GRADIENT);
         player.setItemInHand(InteractionHand.OFF_HAND, palette);
         var selection = PaintMaterials.resolve(player, brush);
-        int middleStone = 0;
+        int[] even = {1, 2};
+        int wandMiddleStone = 0;
+        int[] brushStoneByRow = new int[31];
         for (int x = -32; x < 32; x++) {
-            int stoneRows = 0;
+            int wandStoneRows = 0;
             for (int y = 50; y <= 80; y++) {
-                var material = selection.materialAt(new BlockPos(x, y, 0), 50, 80);
-                if (material.is(Items.STONE)) {
-                    stoneRows++;
-                    if (y == 65) middleStone++;
-                    test.assertTrue(y <= 65, "The upper half should use spruce");
+                var pos = new BlockPos(x, y, 0);
+                if (PaintMaterials.materialIndex(Distribution.VERTICAL_GRADIENT, even, pos, 50, 80) == 0) {
+                    wandStoneRows++;
+                    if (y == 65) wandMiddleStone++;
+                    test.assertTrue(y <= 65, "The ordinary wand should keep stone across the lower half");
                 } else {
-                    test.assertTrue(material.is(Items.SPRUCE_PLANKS) && y >= 65, "The lower half should use stone");
+                    test.assertTrue(y >= 65, "The ordinary wand should keep spruce across the upper half");
                 }
+                var brushMaterial = selection.materialAt(pos, 50, 80);
+                test.assertTrue(brushMaterial.is(Items.STONE) || brushMaterial.is(Items.SPRUCE_PLANKS),
+                        "A Paintbrush should use one of the two explicit gradient swatches on every cell");
+                if (brushMaterial.is(Items.STONE)) brushStoneByRow[y - 50]++;
             }
-            test.assertTrue(stoneRows == 15 || stoneRows == 16, "Equal weights should split the 31 rows");
+            test.assertTrue(wandStoneRows == 15 || wandStoneRows == 16, "Equal weights should split the ordinary wand's 31 rows");
         }
-        test.assertTrue(middleStone > 0 && middleStone < 64, "Dither should vary only the transition row");
+        test.assertTrue(wandMiddleStone > 0 && wandMiddleStone < 64, "The ordinary wand should dither just the middle row");
+        int mixedRows = 0;
+        for (int stone : brushStoneByRow) if (stone > 0 && stone < 64) mixedRows++;
+        int totalStone = Arrays.stream(brushStoneByRow).sum();
+        test.assertTrue(mixedRows >= 3 && brushStoneByRow[10] > brushStoneByRow[20]
+                        && brushStoneByRow[14] < 64 && brushStoneByRow[16] > 0
+                        && totalStone > 800 && totalStone < 1184,
+                "Equal weights should blend both ways across several Paintbrush rows while keeping the overall vertical order and balance");
         test.succeed();
     }
 
