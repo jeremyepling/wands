@@ -210,6 +210,9 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
             test.assertTrue(bottomLightness < topLightness && (height == 3 || intermediate),
                     "The vertical gradient should remain visible, with intermediate tones along the taller wall");
             if (height == 3) {
+                test.assertTrue(java.util.stream.Stream.of(simple, advanced, gradient).flatMap(plan -> plan.values().stream())
+                                .allMatch(state -> Math.abs(lightness(state) - source) <= .055 + 1e-6),
+                        "Every automatic swatch on the small wall should stay within 0.055 OKLab lightness of the brick");
                 var chosen = new SimpleContainer(54);
                 chosen.setItem(0, new ItemStack(Items.POLISHED_DEEPSLATE));
                 chosen.setItem(1, new ItemStack(Items.QUARTZ_BLOCK));
