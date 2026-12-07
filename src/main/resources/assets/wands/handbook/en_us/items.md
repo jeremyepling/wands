@@ -147,7 +147,7 @@ Ground Weathering mixes mossy and neutral blocks near outdoor soil, leaving much
 
 Use {key:wand_mode} to switch to Rectangle for small accents or sections divided by a beam. Click two opposite corners on the same plane. Air, windows and framing keep their shape.
 
-On a small wall, Shadow can reach the darkest palette color directly beneath a solid projection. Vertical Gradient spans the palette from the lowest eligible row to the highest.
+On a small wall, automatic Shadow and Gradient use tones close to the wall color. Larger walls gradually open up the full palette range. A hand-picked palette keeps its chosen range.
 
 Press {key:cycle_palette} to choose a carried palette for this brush. Press {key:palette_menu} to edit that palette. To change to a single material, equip the replacement block in your offhand.
 
