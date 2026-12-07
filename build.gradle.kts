@@ -34,6 +34,21 @@ sourceSets {
     }
 }
 
+if (minecraft == "26.1.2") {
+    val cameraMixins = listOf("ArchitectsCameraMixin", "ArchitectsCameraGuiMixin", "ArchitectsCameraKeyboardMixin",
+        "ArchitectsCameraPlayerInputMixin", "ArchitectsCameraRendererMixin", "ArchitectsCameraHandMixin")
+    tasks.named<ProcessResources>("processResources") {
+        inputs.property("cameraMixins", cameraMixins)
+        filesMatching("wands.mixins.json") {
+            filter { line: String ->
+                if (line.trim() == "\"LevelRendererMixin\"")
+                    line + cameraMixins.joinToString("") { ",\n    \"$it\"" }
+                else line
+            }
+        }
+    }
+}
+
 if (modstitch.isModDevGradleLegacy) {
     // Forge uses SRG members at runtime. Modstitch generates this refmap with the mixin AP.
     tasks.named<ProcessResources>("processResources") {

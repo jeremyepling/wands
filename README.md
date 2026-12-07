@@ -24,6 +24,7 @@ Building Wands lets you place, destroy, or replace hundreds of blocks at once so
 - **Real-time ghost preview** shows exactly what will change before you commit
 - **Creative Undo** — press U to undo the last operation or Shift+U to redo it in the same dimension
 - **Tiered progression** from Stone to Netherite, with configurable block limits
+- **[Architect’s Camera](ARCHITECTS_CAMERA.md)** gives Creative builders detached flight, saved viewpoints, and photographic comparisons on 26.1.2.
 
 ---
 

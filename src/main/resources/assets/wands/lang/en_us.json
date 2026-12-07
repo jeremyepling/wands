@@ -519,5 +519,10 @@
   "item.wands.organic_patches": "Organic patches",
   "item.wands.vertical_gradient": "Vertical gradient",
   "tooltip.wands.palette.mode.organic_patches_desc": "Clusters materials in patches that continue across adjacent surfaces.",
-  "tooltip.wands.palette.mode.vertical_gradient_desc": "Earlier slots appear low and later slots high. Larger stacks cover taller bands."
+  "tooltip.wands.palette.mode.vertical_gradient_desc": "Earlier slots appear low and later slots high. Larger stacks cover taller bands.",
+  "item.wands.architects_camera": "Architect's Camera",
+  "key.wands.camera_view": "Architect's Camera View",
+  "key.wands.camera_lens": "Architect's Camera Lens",
+  "key.wands.camera_shutter": "Expose Photographic Plate",
+  "key.wands.camera_compare": "Compare Photographic Plate"
 }

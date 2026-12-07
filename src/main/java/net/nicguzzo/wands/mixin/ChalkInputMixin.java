@@ -32,9 +32,25 @@ public abstract class ChalkInputMixin {
     }
     *///?}
 
+    //?if = 26.1.2 {
+    @Inject(method = "handleKeybinds", at = @At("HEAD"), cancellable = true)
+    private void wandsCameraInput(CallbackInfo ci) {
+        if (net.nicguzzo.wands.client.camera.ArchitectsCamera.active()) {
+            net.nicguzzo.wands.client.camera.ArchitectsCamera.input((Minecraft) (Object) this);
+            ci.cancel();
+        }
+    }
+    //?}
+
     @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
     private void wandsUseChalk(CallbackInfo ci) {
         Minecraft client = (Minecraft) (Object) this;
+        //?if = 26.1.2 {
+        if (net.nicguzzo.wands.client.camera.ArchitectsCamera.use(client)) {
+            ci.cancel();
+            return;
+        }
+        //?}
         if (PaintClient.use(client) || ExtrudeClient.use(client) || ChalkClient.use(client)) ci.cancel();
     }
 

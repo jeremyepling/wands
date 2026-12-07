@@ -142,6 +142,9 @@ public class WandsMod {
             }
             Networking.SendPlayerData(player,wand.player_data);
             ChalkService.sync(player, wand);
+            //?if = 26.1.2 {
+            net.nicguzzo.wands.networking.CameraWorldAccess.sync(player);
+            //?}
         }
     }
     static public void onPlayerQuit(ServerPlayer player) {
