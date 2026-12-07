@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
 import net.minecraft.util.Mth;
@@ -185,16 +186,16 @@ public class RenderUtils {
 
     }
     static void render_shape(PoseStack pose, VertexConsumer vertices, BlockState state, double x, double y, double z) {
-        renderModel(pose, vertices, state, x, y, z, null, 15728880, 1.0f);
+        renderModel(pose, vertices, state, x, y, z, null, 15728880, 1.0f, null);
     }
-    static void renderFace(PoseStack pose, VertexConsumer vertices, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade) {
+    static void renderFace(PoseStack pose, VertexConsumer vertices, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position) {
         pose.pushPose();
         pose.translate(x, y, z);
-        renderModel(pose, vertices, state, 0, 0, 0, face, faceLight, shade);
+        renderModel(pose, vertices, state, 0, 0, 0, face, faceLight, shade, position);
         pose.popPose();
     }
     //? if>=26.1 {
-    static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade) {
+    static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position) {
         net.minecraft.client.renderer.block.dispatch.BlockStateModel bakedModel;
         try {
             Minecraft client=Minecraft.getInstance();
@@ -229,7 +230,8 @@ public class RenderUtils {
                             if (quad.materialInfo().isTinted()) {
                                 net.minecraft.client.color.block.BlockTintSource tintSource = client.getBlockColors().getTintSource(state, quad.materialInfo().tintIndex());
                                 if (tintSource != null) {
-                                    kk = tintSource.color(state);
+                                    kk = position == null ? tintSource.color(state) : tintSource.colorInWorld(state,
+                                            (net.minecraft.client.renderer.block.BlockAndTintGetter) client.level, position);
                                 }
                             }
                             float ff = (float) (kk >> 16 & 0xFF) / 255.0F;
@@ -265,7 +267,7 @@ public class RenderUtils {
 //?}
 
 //? if>=1.21.11 <26.1{
-    /*static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade){
+    /*static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position){
         net.minecraft.client.renderer.block.model.BlockStateModel bakedModel;
         BlockRenderDispatcher blockRenderer = Minecraft.getInstance().getBlockRenderer();
         Minecraft client = Minecraft.getInstance();
@@ -308,7 +310,7 @@ public class RenderUtils {
                                 //RenderSystem.setShaderTexture(0, abstractTexture.getTextureView());
 
                                 //float f = wand.level.getShade(quad.direction(), quad.shade());
-                                int kk = client.getBlockColors().getColor(state, null, null, 0);
+                                int kk = client.getBlockColors().getColor(state, position == null ? null : client.level, position, 0);
                                 float ff = (float) (kk >> 16 & 0xFF) / 255.0F;
                                 float gg = (float) (kk >> 8 & 0xFF) / 255.0F;
                                 float hh = (float) (kk & 0xFF) / 255.0F;
@@ -335,7 +337,7 @@ public class RenderUtils {
     }
 *///?}
 //?if >=1.21.1 <1.21.11{
-    /*static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade){
+    /*static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position){
             BakedModel bakedModel;
             BlockRenderDispatcher blockRenderer = Minecraft.getInstance().getBlockRenderer();
             Minecraft client = Minecraft.getInstance();
@@ -365,7 +367,7 @@ public class RenderUtils {
                     if (!bake_list.isEmpty()) {
                         for (BakedQuad quad : bake_list) {
                             RenderSystem.setShaderTexture(0, quad.getSprite().atlasLocation());
-                            int kk = client.getBlockColors().getColor(state, null, null, 0);
+                            int kk = client.getBlockColors().getColor(state, position == null ? null : client.level, position, 0);
                             float ff = (float) (kk >> 16 & 0xFF) / 255.0F;
                             float gg = (float) (kk >> 8 & 0xFF) / 255.0F;
                             float hh = (float) (kk & 0xFF) / 255.0F;
@@ -395,7 +397,7 @@ public class RenderUtils {
 
 *///?}
 //?if <1.21.1{
-    /*static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade){
+    /*static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position){
         BakedModel bakedModel;
         BlockRenderDispatcher blockRenderer = Minecraft.getInstance().getBlockRenderer();
         //RenderSystem.setShaderColor(1.0f,1.0f,1.0f,1.0f);
@@ -425,7 +427,7 @@ public class RenderUtils {
                 if (!bake_list.isEmpty()) {
                     for (BakedQuad quad : bake_list) {
                         RenderSystem.setShaderTexture(0, quad.getSprite().atlasLocation());
-                        int kk = client.getBlockColors().getColor(state, null, null, 0);
+                        int kk = client.getBlockColors().getColor(state, position == null ? null : client.level, position, 0);
                         float ff = (float) (kk >> 16 & 0xFF) / 255.0F;
                         float gg = (float) (kk >> 8 & 0xFF) / 255.0F;
                         float hh = (float) (kk & 0xFF) / 255.0F;

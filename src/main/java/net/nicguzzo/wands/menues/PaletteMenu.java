@@ -24,6 +24,7 @@ import net.nicguzzo.wands.paint.PaintMaterials;
 import net.nicguzzo.wands.paint.PigmentPalette;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.PaintSelection;
+import net.nicguzzo.wands.paint.PaintStyle;
 import net.nicguzzo.wands.wand.PlayerWand;
 import net.minecraft.server.level.ServerPlayer;
 //?if fabric{
@@ -125,7 +126,8 @@ public class PaletteMenu extends AbstractContainerMenu {
             PaintSelection selected = wand != null && wand.paintLock != null ? wand.paintLock
                     : PaintService.target(player, wand == null ? null : wand.paintCorner);
             if (selected != null) {
-                var draft = PigmentPalette.automatic(selected.anchorState(), selected.face());
+                var draft = PigmentPalette.automatic(selected.anchorState(), selected.face(),
+                        PaintStyle.current(player, player.getMainHandItem()));
                 if (!draft.isEmpty()) {
                     Compat.open_menu(player, draft, 1);
                     return;
