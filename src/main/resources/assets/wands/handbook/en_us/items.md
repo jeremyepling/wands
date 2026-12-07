@@ -153,7 +153,7 @@ Press {key:cycle_palette} to choose a carried palette for this brush. Press {key
 
 Carry the appropriate mining tool in Survival or select specific tool slots with {key:wand_menu}.
 
-Hold Shift and Alt while scrolling to choose advanced modes, including Random speckles, Organic Patches, Vertical Gradient and Organic Blend. Alt-scroll returns to the standard modes. In a gradient, earlier palette slots start at the bottom. Larger stacks give a material a larger share. Each wall uses its own height for the gradient.
+Hold Shift and Alt while scrolling to choose advanced modes, including Random speckles, Organic Patches, Vertical Gradient and Organic Blend. Alt-scroll returns to the standard modes. Vertical Gradient favors earlier palette slots near the bottom and later slots near the top. Neighboring tones reach into each other in irregular patches. Each wall uses its own height and can use just part of the palette. Larger stacks give a material a larger share.
 
 Use Organic Blend for broad patches of related tones on walls, floors or ceilings. After locking the surface, scroll to change patch size from 6 to 18 blocks. Shift-scroll changes blend strength in steps of 5%. Each brush starts at 9 blocks and 35% and remembers both settings.
 

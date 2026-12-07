@@ -62,7 +62,7 @@ public final class PaintMaterials {
         public Component name() { return name; }
 
         public ItemStack materialAt(BlockPos cell, int minY, int maxY) {
-            int index = materialIndex(distribution, weights, cell, minY, maxY);
+            int index = brushMaterialIndex(distribution, weights, cell, minY, maxY);
             return index < 0 ? ItemStack.EMPTY : entries.get(index).copyWithCount(1);
         }
 
@@ -308,6 +308,18 @@ public final class PaintMaterials {
         return bucket(hash(cell.getX(), cell.getY(), cell.getZ(), 0x9E3779B97F4A7C15L), 100) < intensity;
     }
 
+    static int brushMaterialIndex(Distribution distribution, int[] thresholds, BlockPos cell, int minY, int maxY) {
+        if (distribution != Distribution.VERTICAL_GRADIENT) return materialIndex(distribution, thresholds, cell, minY, maxY);
+        if (thresholds.length == 0 || maxY < minY) return -1;
+        double height = maxY - (double) minY + 1;
+        double row = (cell.getY() - (double) minY + .5) / height;
+        // Sample toward the middle so a wall can omit extreme swatches even at full intensity.
+        double tone = .13 + .74 * row + OrganicBlend.gradientOffset(cell);
+        int total = thresholds[thresholds.length - 1];
+        int value = Math.max(0, Math.min(total - 1, (int) (tone * total)));
+        return weightedIndex(thresholds, value);
+    }
+
     public static int materialIndex(Distribution distribution, int[] thresholds, BlockPos cell, int minY, int maxY) {
         if (thresholds.length == 0) return -1;
         int total = thresholds[thresholds.length - 1];
@@ -327,6 +339,10 @@ public final class PaintMaterials {
             }
             default -> value = materialValue(distribution, total, cell);
         }
+        return weightedIndex(thresholds, value);
+    }
+
+    private static int weightedIndex(int[] thresholds, int value) {
         for (int i = 0; i < thresholds.length; i++) {
             if (value < thresholds[i]) return i;
         }

@@ -80,12 +80,12 @@ final class PaintRamp {
     BlockState ordinary(BlockPos pos, Pigments.Face surface, PaintMaterials.Distribution distribution, int minY, int maxY) {
         if (faces.isEmpty()) return null;
         if (!measuredOrder) {
-            int index = PaintMaterials.materialIndex(distribution, bands, pos, minY, maxY);
+            int index = PaintMaterials.brushMaterialIndex(distribution, bands, pos, minY, maxY);
             return index < 0 ? null : states.get(index);
         }
         if (surface == null) return null;
         if (distribution == PaintMaterials.Distribution.VERTICAL_GRADIENT) {
-            int index = PaintMaterials.materialIndex(distribution, bands, pos, minY, maxY);
+            int index = PaintMaterials.brushMaterialIndex(distribution, bands, pos, minY, maxY);
             return index < 0 ? null : samePigment(surface, index) ? null : states.get(index);
         }
         // Center ordinary mottling on this surface's own lightness; the endpoints remain available for effects.
