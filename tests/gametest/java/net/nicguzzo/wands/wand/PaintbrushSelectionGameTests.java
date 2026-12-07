@@ -296,10 +296,21 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             press(player, WandsMod.WandKeys.PAINT_DISTRIBUTION);
             test.assertTrue(PaintStyle.TEXTURE_2.amount(brush) == 100 && wand.paintExpected.equals(unshaded),
                     "Texture 2 should remember its own Amount and active plan");
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            test.assertTrue(PaintService.automatic(player, brush), "An empty offhand should use automatic pigments here");
+            var automaticBefore = PaintService.plan(player, lock);
 
             for (int x = 3; x <= 9; x++) {
                 level.setBlockAndUpdate(first.east(x).above(height).north(), Blocks.SPRUCE_PLANKS.defaultBlockState());
             }
+            var automaticAfter = PaintService.plan(player, lock);
+            var quietPigment = Pigments.appearance(automaticBefore.get(shadedCell), Direction.NORTH);
+            var shadePigment = Pigments.appearance(automaticAfter.get(shadedCell), Direction.NORTH);
+            test.assertTrue(quietPigment != null && shadePigment != null && quietPigment.l() - shadePigment.l() >= 0.025 - 1e-6
+                            && automaticAfter.get(openCell) == automaticBefore.get(openCell),
+                    "An automatic stone-brick texture should darken beneath the new eave and leave the distant column alone");
+
+            player.setItemInHand(InteractionHand.OFF_HAND, palette);
             var shaded = PaintService.plan(player, lock);
             var shadeState = shaded.get(shadedCell);
             test.assertTrue(shaded.size() == unshaded.size() && shadeState != null && shadeState.is(Blocks.POLISHED_BASALT)
