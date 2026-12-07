@@ -34,6 +34,16 @@ final class PaintRamp {
 
     List<BlockState> states() { return states; }
 
+    /** Smaller panels have fewer rows over which to develop contrast. Keep the clicked tone as the anchor. */
+    PaintRamp forSurface(Pigments.Face anchor, int cells) {
+        if (cells >= 144 || anchor == null || faces.isEmpty()) return this;
+        double fraction = Math.max(0, cells - 36) / 108.0;
+        double fullRange = faces.stream().mapToDouble(face -> Math.abs(face.l() - anchor.l())).max().orElse(0);
+        double range = .055 + fraction * (fullRange - .055);
+        if (range >= fullRange) return this;
+        return new PaintRamp(faces.stream().filter(face -> Math.abs(face.l() - anchor.l()) <= range).toList(), anchor.face());
+    }
+
     List<BlockState> textureTones(Pigments.Face base) {
         if (base == null) return List.of();
         return faces.stream()

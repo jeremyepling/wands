@@ -199,6 +199,9 @@ public final class PaintService {
         PaintStyle style = PaintStyle.current(player, brush);
         Level level = Compat.player_level(player);
         PaintRamp ramp = ramp(player, brush, selection.anchorState(), selection.face());
+        if ((style == PaintStyle.SHADOW || style == PaintStyle.GRADIENT) && ramp != null && automatic(player, brush)) {
+            ramp = ramp.forSurface(Pigments.appearance(selection.anchorState(), selection.face()), selection.cells().size());
+        }
         if (style == PaintStyle.TEXTURE) return texture(player, brush, selection, level, ramp);
         if (style == PaintStyle.GROUND && style.simple(brush))
             return groundWeathering(player, brush, level, selection, ramp, analysis);
@@ -220,7 +223,6 @@ public final class PaintService {
             boolean simple = style.simple(brush);
             int amount = style.amount(brush);
             double strength = simple ? .85 : style.strength(brush) / 100.0;
-            if (simple && style == PaintStyle.SHADOW && selection.cells().size() <= 64) strength = 1;
             if (selection.face().getAxis() == Direction.Axis.Y || strength == 0 || simple && amount == 0) return Map.of();
             if (analysis == null) analysis = ArchitecturalEffects.analyze(level, selection, style, style.reach(brush));
             Map<Block, TonalPalette> palettes = new HashMap<>();
