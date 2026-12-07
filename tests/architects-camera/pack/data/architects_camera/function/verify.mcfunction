@@ -1,0 +1,2 @@
+# Representative roof, window, walls, courtyard, and blank palette anchors.
+execute if block -10 -49 7 minecraft:waxed_oxidized_cut_copper_stairs[facing=east] if block 0 -39 7 minecraft:waxed_oxidized_cut_copper_slab[type=bottom] if block 4 -52 15 minecraft:light_blue_stained_glass_pane if block 4 -57 15 minecraft:smooth_sandstone if block 5 -57 15 minecraft:light_blue_stained_glass_pane if block 0 -61 26 minecraft:packed_mud if block -11 -59 19 minecraft:lantern run say Architect's Camera lodge ready.
