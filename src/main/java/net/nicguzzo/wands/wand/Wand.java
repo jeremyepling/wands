@@ -486,20 +486,33 @@ public class Wand {
     }
 
     private record PaintOperation(PaintSelection selection, Map<BlockPos, BlockState> changes,
-                                  Map<BlockPos, BlockState> applied) {}
+                                  Map<BlockPos, BlockState> applied, Set<BlockPos> growthBacking) {
+        boolean growth() { return growthBacking != null; }
+
+        boolean canApply(Level level, BlockPos pos, BlockState state) {
+            return growth() ? growthBacking.contains(pos.relative(selection.face().getOpposite()))
+                    && PaintService.canPlaceGrowth(level, selection, pos, state)
+                    : selection.stillEligible(level, pos);
+        }
+    }
 
     public Map<BlockPos, BlockState> doPaint(ServerPlayer player, PaintSelection selection, Map<BlockPos, BlockState> changes) {
+        return doPaint(player, selection, changes, false);
+    }
+
+    public Map<BlockPos, BlockState> doPaint(ServerPlayer player, PaintSelection selection, Map<BlockPos, BlockState> changes, boolean growth) {
         ItemStack stack = player.getMainHandItem();
         if (!PaintService.isBrush(stack) || WandsMod.config.disable_destroy_replace || !player.getAbilities().mayBuild
                 || selection.creative() && !Compat.is_creative(player)) return Map.of();
         BlockState previous = p1_state;
         BlockBuffer previousBuffer = block_buffer;
         Map<BlockPos, BlockState> applied = new HashMap<>();
+        Set<BlockPos> growthBacking = growth ? new HashSet<>(selection.cells()) : null;
         try {
             if (selection.creative() && changes.size() > block_buffer.max) block_buffer = new BlockBuffer(changes.size());
             doPlacement(player, Compat.player_level(player), selection.anchorState(),
                     selection.anchor(), selection.face(), Vec3.atCenterOf(selection.anchor()), stack,
-                    (WandItem) stack.getItem(), false, null, null, 1, 0, new PaintOperation(selection, changes, applied));
+                    (WandItem) stack.getItem(), false, null, null, 1, 0, new PaintOperation(selection, changes, applied, growthBacking));
         } finally {
             p1_state = previous;
             block_buffer = previousBuffer;
@@ -522,10 +535,12 @@ public class Wand {
         this.removes_water = wand_item.removes_water;
         this.removes_lava = wand_item.removes_lava;
         this.can_blast = wand_item.can_blast;
-        this.replace = paint != null || (extrusion == null && WandProps.getAction(wand_stack) == WandProps.Action.REPLACE);
+        this.replace = paint != null ? !paint.growth()
+                : extrusion == null && WandProps.getAction(wand_stack) == WandProps.Action.REPLACE;
         this.destroy = paint == null && extrusion == null && WandProps.getAction(wand_stack) == WandProps.Action.DESTROY;
         this.use = paint == null && extrusion == null && WandProps.getAction(wand_stack) == WandProps.Action.USE;
-        this.replace_mode = (!replace && !destroy && !use) ? WandProps.getVal(wand_stack, WandProps.Value.REPLACE_MODE) : 1;
+        this.replace_mode = paint != null && paint.growth() ? 0
+                : (!replace && !destroy && !use) ? WandProps.getVal(wand_stack, WandProps.Value.REPLACE_MODE) : 1;
         this.target_air = WandProps.getFlag(wand_stack, WandProps.Flag.TARGET_AIR);
         if ((destroy || replace) && WandsMod.config.disable_destroy_replace) {
             destroy = false;
@@ -782,7 +797,7 @@ public class Wand {
                     for (int a = 0; a < block_buffer.get_length() && a < effectiveLimit; a++) {
                         tmp_pos.set(block_buffer.buffer_x[a], block_buffer.buffer_y[a], block_buffer.buffer_z[a]);
                         if (paint != null) {
-                            if (!paint.selection().stillEligible(level, tmp_pos)) continue;
+                            if (!paint.canApply(level, tmp_pos, block_buffer.state[a])) continue;
                             if (!level.mayInteract(player, tmp_pos)) {
                                 claimDenied = true;
                                 continue;
@@ -814,7 +829,8 @@ public class Wand {
                                 (pa != null && pa.placed < pa.available())) {
                             if (place_block(tmp_pos, block_buffer.state[a], item, needsMaterials ? pa : null, paint)) {
                                 placed++;
-                                if (paint != null) paint.applied().put(tmp_pos.immutable(), level.getBlockState(tmp_pos));
+                                if (paint != null && !paint.growth())
+                                    paint.applied().put(tmp_pos.immutable(), level.getBlockState(tmp_pos));
                             }
                         }
                         if (stop) {
@@ -1356,7 +1372,12 @@ public class Wand {
     }
 
     private void recordUndo(BlockPos pos, BlockSnapshot before, BlockPos partnerPos, BlockSnapshot partnerBefore) {
-        var block = new UndoManager.Edit(pos, before, BlockSnapshot.capture(level, pos));
+        recordUndo(pos, before, partnerPos, partnerBefore, null);
+    }
+
+    private void recordUndo(BlockPos pos, BlockSnapshot before, BlockPos partnerPos, BlockSnapshot partnerBefore,
+                            Direction requiredAttachment) {
+        var block = new UndoManager.Edit(pos, before, BlockSnapshot.capture(level, pos), requiredAttachment);
         var doorPartner = partnerPos == null ? null
                 : new UndoManager.Edit(partnerPos, partnerBefore, BlockSnapshot.capture(level, partnerPos));
         undoManager.record(block, doorPartner, WandProps.getAction(wand_stack).toString(), mode.toString());
@@ -1700,7 +1721,7 @@ public class Wand {
 
         if (state == null) return false;
         if (creative) {
-            if (paint != null && (!paint.selection().stillEligible(level, block_pos)
+            if (paint != null && (!paint.canApply(level, block_pos, state)
                     || !PaintSelection.supportedTarget(level, block_pos, state))) return false;
             BlockSnapshot before = BlockSnapshot.capture(level, block_pos);
             if (destroy) {
@@ -1719,7 +1740,8 @@ public class Wand {
             } else {
                 state.getBlock().setPlacedBy(level, block_pos, state, player, state.getBlock().asItem().getDefaultInstance());
             }
-            recordUndo(block_pos, before, doorPartner, partnerBefore);
+            Direction requiredAttachment = paint != null && paint.growth() ? paint.selection().face().getOpposite() : null;
+            recordUndo(block_pos, before, doorPartner, partnerBefore, requiredAttachment);
             return true;
         }
 
@@ -1733,8 +1755,10 @@ public class Wand {
                     : List.<InventoryManager.Withdrawal>of();
             if (withdrawals == null) return false;
             try {
-                placed = breaksExisting ? changeMinedBlock(block_pos, state, dropLoot)
-                        : level.setBlockAndUpdate(block_pos, state);
+                if (paint == null || !paint.growth() || paint.canApply(level, block_pos, state)) {
+                    placed = breaksExisting ? changeMinedBlock(block_pos, state, dropLoot)
+                            : level.setBlockAndUpdate(block_pos, state);
+                }
             } finally {
                 if (!placed && !withdrawals.isEmpty()) inventory.returnExternalMaterials(material, pa, withdrawals);
             }

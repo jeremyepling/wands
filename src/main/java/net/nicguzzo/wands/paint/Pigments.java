@@ -41,6 +41,7 @@ public final class Pigments {
     }
 
     private record Ramp(String name, List<Face> entries) {}
+    private record Accent(PaintStyle style, Face reference, Ramp ramp) {}
     private static final double MAX_AUTOMATIC_TONE_SPAN = .20;
     private static final double GENERATED_TONE_STEP = .026;
     private static final Comparator<Face> TONES = Comparator.comparingDouble(Face::l).thenComparing(Face::id)
@@ -86,6 +87,26 @@ public final class Pigments {
     public static List<Face> ramp(BlockState state, Direction normal) { return resolve(state, normal).entries; }
     public static String paletteName(BlockState state, Direction normal) { return resolve(state, normal).name; }
 
+    public static List<Face> ramp(BlockState state, Direction normal, PaintStyle style) {
+        return resolve(state, normal, style).entries;
+    }
+
+    public static String paletteName(BlockState state, Direction normal, PaintStyle style) {
+        return resolve(state, normal, style).name;
+    }
+
+    private static Ramp resolve(BlockState state, Direction normal, PaintStyle style) {
+        Face anchor = appearance(state, normal);
+        if (anchor == null || style == null) return resolve(state, normal);
+        return Holder.CATALOG.styleCache.get(style).computeIfAbsent(anchor,
+                key -> Holder.CATALOG.forBrush(key, style));
+    }
+
+    static Face uprightBasalt(Face swatch) {
+        if (swatch == null || !(swatch.id.equals("minecraft:basalt") || swatch.id.equals("minecraft:polished_basalt"))) return swatch;
+        return appearance(Compat.getBlockById(swatch.id).defaultBlockState(), swatch.face);
+    }
+
     private static Ramp resolve(BlockState state, Direction normal) {
         Face anchor = appearance(state, normal);
         return anchor == null ? new Ramp("", List.of()) : Holder.CATALOG.cache.computeIfAbsent(anchor, Holder.CATALOG::resolve);
@@ -124,8 +145,12 @@ public final class Pigments {
         final Map<Direction, List<Face>> pool = new EnumMap<>(Direction.class);
         final Map<Direction, List<Ramp>> library = new EnumMap<>(Direction.class);
         final Map<Face, Ramp> cache = new ConcurrentHashMap<>();
+        final Map<PaintStyle, Map<Face, Ramp>> styleCache = new EnumMap<>(PaintStyle.class);
+        final List<Accent> accents = new ArrayList<>();
+        final Set<String> brushPaletteNames = new HashSet<>();
 
         Catalog() {
+            for (PaintStyle style : PaintStyle.values()) styleCache.put(style, new ConcurrentHashMap<>());
             for (JsonElement id : json("full_cube_models").getAsJsonArray()) {
                 Block block = Compat.getBlockById(id.getAsString());
                 if (block != Blocks.AIR) fullCubeModels.add(block);
@@ -165,6 +190,7 @@ public final class Pigments {
             }
             loadPalettes("palettes");
             loadPalettes("study_palettes");
+            loadPalettes("brush_palettes");
         }
 
         private boolean suggested(BlockState state) {
@@ -207,7 +233,16 @@ public final class Pigments {
                     }
                     if (faces.size() >= 4) {
                         faces.sort(TONES);
-                        library.get(normal).add(new Ramp(palette.get("name").getAsString(), List.copyOf(faces)));
+                        Ramp ramp = new Ramp(palette.get("name").getAsString(), List.copyOf(faces));
+                        library.get(normal).add(ramp);
+                        if (palette.has("styles")) {
+                            brushPaletteNames.add(ramp.name);
+                            Face reference = lookup(Compat.getBlockById(palette.get("reference_block").getAsString())
+                                    .defaultBlockState(), normal);
+                            if (reference != null) for (JsonElement style : palette.getAsJsonArray("styles")) {
+                                accents.add(new Accent(PaintStyle.valueOf(style.getAsString()), reference, ramp));
+                            }
+                        }
                     }
                 }
             }
@@ -227,6 +262,7 @@ public final class Pigments {
             Ramp best = null;
             double bestScore = Double.POSITIVE_INFINITY;
             for (Ramp candidate : library.get(anchor.face)) {
+                if (brushPaletteNames.contains(candidate.name)) continue;
                 var entries = candidate.entries;
                 double score = 0;
                 double nearest = Double.POSITIVE_INFINITY;
@@ -279,6 +315,30 @@ public final class Pigments {
                 result.remove(redundant);
             }
             return new Ramp(best == null ? "Automatic" : best.name, List.copyOf(result));
+        }
+
+        private Ramp forBrush(Face anchor, PaintStyle style) {
+            // Only suggest these studies close to the demonstrated surface color.
+            double bestDistance = .055 * .055;
+            Ramp chosen = null;
+            for (Accent accent : accents) {
+                if (accent.style != style || accent.reference.face != anchor.face) continue;
+                double distance = anchor.distance(accent.reference.l, accent.reference.a, accent.reference.b);
+                if (distance < bestDistance) {
+                    chosen = accent.ramp;
+                    bestDistance = distance;
+                }
+            }
+            if (chosen == null) chosen = cache.computeIfAbsent(anchor, this::resolve);
+            List<Face> tones = new ArrayList<>();
+            if (suggested(state(anchor))) tones.add(anchor);
+            for (Face swatch : chosen.entries) {
+                if (swatch.id.equals(anchor.id) && swatch.texture.equals(anchor.texture)) continue;
+                Face oriented = uprightBasalt(swatch);
+                if (oriented != null && !tones.contains(oriented)) tones.add(oriented);
+            }
+            tones.sort(TONES);
+            return new Ramp(chosen.name, List.copyOf(tones));
         }
     }
 

@@ -109,8 +109,12 @@ public final class PaintClient {
             Direction face = hit == null ? null : hit.getDirection();
             boolean moved = !Objects.equals(point, lastHit) || face != lastFace;
             if (moved) suppressHover = false;
-            onRemembered = corner == null && remembered != null && remembered.face() == face
-                    && point != null && rememberedCells.contains(point);
+            onRemembered = false;
+            if (corner == null && remembered != null && remembered.face() == face && point != null) {
+                BlockPos growthBacking = PaintService.growthBackingHit(mc.level, hit);
+                onRemembered = rememberedCells.contains(point)
+                        || growthBacking != null && rememberedCells.contains(growthBacking);
+            }
             boolean reuse = onRemembered && !mc.player.isShiftKeyDown();
             if (!moved && !force && reuse == usingRemembered && mc.level.getGameTime() < refresh) return;
             if (!memoryReady || suppressHover) hover = null;
@@ -147,7 +151,7 @@ public final class PaintClient {
         palette = !simple && !currentPalette.isEmpty();
         PaintSelection selected = selection();
         automaticName = !simple && selected != null && automatic
-                ? net.nicguzzo.wands.paint.Pigments.paletteName(selected.anchorState(), selected.face()) : "";
+                ? net.nicguzzo.wands.paint.Pigments.paletteName(selected.anchorState(), selected.face(), style) : "";
         if (!observesGeometry) geometry = null;
         else if (!geometryCurrent) {
             geometry = ArchitecturalEffects.analyze(mc.level, selected, style, style.reach(brush));
@@ -213,11 +217,12 @@ public final class PaintClient {
         if (!locked()) return false;
         ItemStack brush = mc.player.getMainHandItem();
         PaintStyle current = PaintStyle.current(mc.player, brush);
-        boolean strength = !current.simple(brush) && current.hasStrength() && Compat.hasShiftDown();
-        WandKeys adjustment = strength
+        boolean shiftAction = Compat.hasShiftDown() && (current.simple(brush)
+                ? current == PaintStyle.GROUND && current.usesGeometry(lock.face()) : current.hasStrength());
+        WandKeys adjustment = shiftAction
                 ? (amount > 0 ? WandKeys.PAINT_STRENGTH_UP : WandKeys.PAINT_STRENGTH_DOWN)
                 : (amount > 0 ? WandKeys.PAINT_INTENSITY_UP : WandKeys.PAINT_INTENSITY_DOWN);
-        PaintService.adjust(mc.player, brush, adjustment);
+        PaintService.adjust(mc.player, brush, adjustment, lock);
         update(mc, true);
         send(adjustment);
         return true;
@@ -310,9 +315,14 @@ public final class PaintClient {
     private static void simpleHud(GuiGraphicsExtractor gui, Minecraft mc, ItemStack brush, boolean rectangle, int y) {
         String mode = style.name().toLowerCase(Locale.ROOT);
         Component name = Compat.translatable("paint.wands.mode." + mode);
-        draw(gui, mc, Compat.translatable("paint.wands.amount", name, style.amount(brush)), y - 11, 0xFFFFFFFF);
-
         PaintSelection selected = selection();
+        boolean ground = style == PaintStyle.GROUND;
+        var growth = PaintStyle.groundGrowth(brush);
+        boolean placingGrowth = ground && growth != PaintStyle.GroundGrowth.PIGMENT;
+        Component amount = ground ? Compat.translatable("paint.wands.ground_amount", name,
+                Compat.translatable("paint.wands.growth." + growth.name().toLowerCase(Locale.ROOT)), style.amount(brush, selected))
+                : Compat.translatable("paint.wands.amount", name, style.amount(brush, selected));
+        draw(gui, mc, amount, y - 11, 0xFFFFFFFF);
         String warning = null;
         String hint;
         if (!locked() && onRemembered) {
@@ -320,16 +330,17 @@ public final class PaintClient {
         } else if (selected != null && style.requiresWall() && selected.face().getAxis() == Direction.Axis.Y) {
             warning = "effect_wall";
             hint = null;
-        } else if (material.isEmpty() && !automatic) {
-            hint = "choose";
+        } else if (!placingGrowth && material.isEmpty() && !automatic) {
+            hint = ground && locked() ? "ground_choose" : "choose";
         } else if (selected == null && corner == null) {
             hint = style.requiresWall() ? "effect_wall" : "aim";
         } else if (style.architectural() && geometry != null && !geometry.hasInfluence()) {
-            warning = "no_feature." + mode;
-            hint = null;
+            warning = placingGrowth ? "no_growth_targets" : "no_feature." + mode;
+            hint = ground ? "ground_cycle" : null;
         } else {
             if (selected != null && selected.capped()) warning = "limit";
-            hint = locked() ? "apply_amount" : corner != null ? "opposite" : rectangle ? "corner" : "select";
+            if (locked()) hint = ground ? "apply_ground" : "apply_amount";
+            else hint = corner != null ? "opposite" : rectangle ? "corner" : "select";
         }
         if (hint != null) draw(gui, mc, Compat.translatable("paint.wands." + hint), y, TEXT);
         if (warning != null) draw(gui, mc, Compat.translatable("paint.wands." + warning), hint == null ? y : y - 22, WARNING);

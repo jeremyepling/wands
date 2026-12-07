@@ -2,7 +2,6 @@ package net.nicguzzo.wands.paint;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
@@ -38,82 +37,12 @@ final class PaintRamp {
     List<BlockState> textureTones(Pigments.Face base) {
         if (base == null) return List.of();
         return faces.stream()
-                .filter(face -> !face.id().equals(base.id()) && Math.abs(face.l() - base.l()) <= .085)
+                .filter(face -> !face.id().equals(base.id()) && Math.abs(face.l() - base.l()) <= .05
+                        && face.distance(base.l(), base.a(), base.b()) <= .055 * .055)
                 .sorted(Comparator.comparingDouble(face -> face.distance(base.l(), base.a(), base.b())))
                 .limit(3)
                 .sorted(Comparator.comparingDouble(Pigments.Face::l))
                 .map(Pigments::state).toList();
-    }
-
-    record TextureTones(BlockState low, BlockState high, BlockState shade) {
-        BlockState at(double field, boolean shaded) {
-            if (shaded && shade != null) return shade;
-            if (low == null) return high;
-            return high == null || field < .5 ? low : high;
-        }
-    }
-
-    TextureTones composition(Pigments.Face base, boolean automatic) {
-        if (base == null) return new TextureTones(null, null, null);
-        Pigments.Face low = null, high = null, shade = null;
-        double lowScore = Double.POSITIVE_INFINITY;
-        double highScore = Double.POSITIVE_INFINITY;
-        double shadeScore = Double.POSITIVE_INFINITY;
-        for (Pigments.Face candidate : faces) {
-            if (candidate.id().equals(base.id()) && candidate.texture().equals(base.texture())) continue;
-            double difference = candidate.l() - base.l();
-            double score = candidate.distance(base.l(), base.a(), base.b());
-            if (difference >= -.075 && difference < 0 && score < lowScore) {
-                low = candidate;
-                lowScore = score;
-            }
-            if (difference >= 0 && difference <= .075 && score < highScore) {
-                high = candidate;
-                highScore = score;
-            }
-            double distanceToShade = candidate.distance(base.l() - .105, base.a(), base.b());
-            if (difference >= -.145 && difference < 0 && distanceToShade < shadeScore) {
-                shade = candidate;
-                shadeScore = distanceToShade;
-            }
-        }
-        if (automatic && fullBlock(base)) {
-            var atlas = Pigments.candidates(base.face());
-            if (low == null) low = compositionTone(atlas, base, -.075, -.018, -.035);
-            if (high == null) high = compositionTone(atlas, base, .018, .075, .035);
-            double quietDarkness = low == null ? 0 : low.l() - base.l();
-            double shadeLimit = Math.min(-.05, quietDarkness - .025);
-            shade = compositionTone(faces, base, -.145, shadeLimit, -.105);
-            if (shade == null) shade = compositionTone(atlas, base, -.145, shadeLimit, -.105);
-        }
-        if (low != null && (shade == null || shade.l() > low.l())) shade = low;
-        return new TextureTones(low == null ? null : Pigments.state(low),
-                high == null ? null : Pigments.state(high), shade == null ? null : Pigments.state(shade));
-    }
-
-    private static Pigments.Face compositionTone(List<Pigments.Face> candidates, Pigments.Face base,
-                                                  double minLightDifference, double maxLightDifference, double target) {
-        Pigments.Face best = null;
-        double bestScore = Double.POSITIVE_INFINITY;
-        for (Pigments.Face candidate : candidates) {
-            double difference = candidate.l() - base.l();
-            if (candidate.id().equals(base.id()) || difference < minLightDifference || difference > maxLightDifference
-                    || candidate.distance(candidate.l(), base.a(), base.b()) > .04 * .04) continue;
-            double score = candidate.distance(base.l() + target, base.a(), base.b());
-            if (score < bestScore && fullBlock(candidate)) {
-                best = candidate;
-                bestScore = score;
-            }
-        }
-        return best;
-    }
-
-    private static boolean fullBlock(Pigments.Face face) {
-        BlockState state = Pigments.state(face);
-        return state.canOcclude() && state.getFluidState().isEmpty()
-                && state.getDestroySpeed(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) >= 0
-                && state.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
-                && PaintSelection.creativeBlock(state);
     }
 
     private int anchor(Pigments.Face surface) {

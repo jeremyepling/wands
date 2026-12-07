@@ -139,11 +139,13 @@ Aim at the same face of your last surface and right-click to reuse its outline, 
 
 The atlas heading shows which face you sampled. A barrel lid can turn to face a wall. A smithing table's bottom can only face down, so aim at a ceiling from below to choose that texture. When painting another side with a saved palette, the brush skips swatches it cannot turn toward that side.
 
-A fresh brush starts in Texture at 20% Amount. Hold Alt and scroll to cycle paint styles. Texture 2 starts at 35% Amount and lays down broad patches of close tones. Beneath a projecting beam or eave, it gathers darker tones in a band. Increase Amount to fill in more of the same pattern. Both Texture styles work on walls, floors and ceilings.
+A fresh brush starts in Texture. Small walls, floors and ceilings start at 20% Amount. Larger walls start lower to keep the texture subtle. Once you adjust Amount on a locked surface, the brush remembers your setting for later surfaces.
 
-Shadow darkens blocks beneath projecting beams or eaves. Runoff leaves trails under projecting edges. Ground Weathering follows nearby outdoor terrain. These wall treatments start at 35% Amount.
+Hold Alt and scroll to cycle the standard styles. Shadow darkens blocks beneath projecting beams or eaves. Runoff leaves trails under projecting edges. Ground Weathering follows nearby outdoor terrain. These wall treatments start at 35% Amount.
 
-Use {key:wand_mode} to switch to Rectangle. Click two opposite corners on the same plane to include matching blocks on both sides of a beam. Air, windows and framing keep their shape.
+With a Ground Weathering wall locked, Shift-scroll to switch between Pigment, Glow Lichen and Vines. You can apply pigment first, then reuse the wall to add growth. The brush adds growth only to empty space against the selected wall near outdoor ground. Carry the matching growth item in Survival. Placed lichen emits light and vines can spread as usual.
+
+Use {key:wand_mode} to switch to Rectangle for small accents or sections divided by a beam. Click two opposite corners on the same plane. Air, windows and framing keep their shape.
 
 Press {key:cycle_palette} to choose a carried palette for this brush. Press {key:palette_menu} to edit that palette. To change to a single material, equip the replacement block in your offhand.
 

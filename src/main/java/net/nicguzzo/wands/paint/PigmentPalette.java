@@ -28,8 +28,9 @@ public final class PigmentPalette {
             ATLAS_PREV = 90, ATLAS_NEXT = 91, ATLAS_HUE = 92;
     public static final int ATLAS_PAGE_SIZE = 40;
     private static final PigmentAtlas.Hue[] HUES = PigmentAtlas.Hue.values();
-    private static final String SOURCE = "PigmentSource", TONES = "PigmentTones";
+    private static final String SOURCE = "PigmentSource", SOURCE_STYLE = "PigmentSourceStyle", TONES = "PigmentTones";
     private final Face source;
+    private final PaintStyle sourceStyle;
     private final List<Face> swatches;
     private final List<Face> automatic;
     private List<Face> alternatives;
@@ -37,9 +38,10 @@ public final class PigmentPalette {
     private PigmentAtlas.Hue atlasHue;
     private int atlasPage;
 
-    private PigmentPalette(Face source, List<Face> initial) {
+    private PigmentPalette(Face source, PaintStyle sourceStyle, List<Face> initial) {
         this.source = source;
-        automatic = Pigments.ramp(Pigments.state(source), source.face());
+        this.sourceStyle = sourceStyle;
+        automatic = Pigments.ramp(Pigments.state(source), source.face(), sourceStyle);
         swatches = new ArrayList<>(initial.isEmpty() ? automatic : initial);
         select(Math.max(0, swatches.indexOf(source)));
     }
@@ -65,15 +67,22 @@ public final class PigmentPalette {
     public static PigmentPalette open(ItemStack item) {
         if (!isPersonal(item)) return null;
         Face seed = Compat.getCompound(Compat.getTags(item), SOURCE).map(PigmentPalette::read).orElse(null);
-        return seed == null ? null : new PigmentPalette(seed, tones(item));
+        int style = Compat.getInt(Compat.getTags(item), SOURCE_STYLE).orElse(-1);
+        PaintStyle sourceStyle = style >= 0 && style < PaintStyle.values().length ? PaintStyle.values()[style] : null;
+        return seed == null ? null : new PigmentPalette(seed, sourceStyle, tones(item));
     }
 
     public static ItemStack automatic(BlockState state, Direction normal) {
+        return automatic(state, normal, null);
+    }
+
+    public static ItemStack automatic(BlockState state, Direction normal, PaintStyle style) {
         Face face = Pigments.appearance(state, normal);
         if (face == null) return ItemStack.EMPTY;
         var draft = new ItemStack(Compat.getItemById("wands:palette"));
         CompoundTag data = Compat.getTags(draft);
         data.put(SOURCE, write(face));
+        if (style != null) data.putInt(SOURCE_STYLE, style.ordinal());
         Compat.saveCustomData(draft, data);
         return draft;
     }
@@ -103,6 +112,8 @@ public final class PigmentPalette {
         PaletteItem.setInventory(item, slots, level);
         CompoundTag tag = Compat.getTags(item);
         tag.put(SOURCE, write(source));
+        if (sourceStyle != null) tag.putInt(SOURCE_STYLE, sourceStyle.ordinal());
+        else tag.remove(SOURCE_STYLE);
         tag.put(TONES, tones);
         Compat.saveCustomData(item, tag);
     }
@@ -205,6 +216,6 @@ public final class PigmentPalette {
     }
 
     public Component name() {
-        return Compat.literal(Pigments.paletteName(Pigments.state(source), source.face()));
+        return Compat.literal(Pigments.paletteName(Pigments.state(source), source.face(), sourceStyle));
     }
 }

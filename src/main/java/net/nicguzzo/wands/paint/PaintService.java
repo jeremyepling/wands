@@ -11,6 +11,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.MultifaceBlock;
+import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.nicguzzo.wands.WandsMod;
@@ -22,6 +25,7 @@ import net.nicguzzo.wands.compat.LinkedMaterialStorage;
 import net.nicguzzo.wands.config.WandsConfig;
 import net.nicguzzo.wands.items.PaintbrushItem;
 import net.nicguzzo.wands.networking.Networking;
+import net.nicguzzo.wands.utils.WandUtils;
 import net.nicguzzo.wands.wand.InventoryManager;
 import net.nicguzzo.wands.wand.PlayerWand;
 import net.nicguzzo.wands.wand.Wand;
@@ -76,8 +80,45 @@ public final class PaintService {
         return Compat.is_creative(player) && PaintMaterials.chosenSource(player, brush).isEmpty();
     }
 
+    private static PaintStyle.GroundGrowth selectedGrowth(PaintStyle style, ItemStack brush) {
+        return style == PaintStyle.GROUND && style.simple(brush) ? PaintStyle.groundGrowth(brush) : PaintStyle.GroundGrowth.PIGMENT;
+    }
+
+    private static void rememberOffhand(ServerPlayer player, ItemStack brush) {
+        if (selectedGrowth(PaintStyle.current(player, brush), brush) == PaintStyle.GroundGrowth.PIGMENT)
+            PaintMaterials.rememberOffhand(player, brush);
+    }
+
+    /** Ray hits on an attached overlay can recall its original backing face. */
+    public static BlockPos growthBackingHit(Level level, BlockHitResult hit) {
+        if (hit == null || hit.getDirection().getAxis() == Direction.Axis.Y) return null;
+        BlockPos pos = hit.getBlockPos();
+        if (!WandUtils.isChunkLoaded(level, pos)) return null;
+        Direction attachment = hit.getDirection().getOpposite();
+        return attachedGrowth(level.getBlockState(pos), attachment) ? pos.relative(attachment) : null;
+    }
+
+    private static boolean attachedGrowth(BlockState state, Direction attachment) {
+        if (state.is(Blocks.GLOW_LICHEN)) return state.getValue(MultifaceBlock.getFaceProperty(attachment));
+        return state.is(Blocks.VINE) && state.getValue(VineBlock.getPropertyForFace(attachment));
+    }
+
+    public static boolean canPlaceGrowth(Level level, PaintSelection selection, BlockPos target, BlockState state) {
+        Direction attachment = selection.face().getOpposite();
+        BlockPos backing = target.relative(attachment);
+        return state != null && attachment.getAxis() != Direction.Axis.Y && attachedGrowth(state, attachment)
+                && selection.stillEligible(level, backing) && level.getBlockState(target).isAir()
+                && level.getWorldBorder().isWithinBounds(target) && supportsGrowth(level, target, state, attachment);
+    }
+
+    public static boolean supportsGrowth(Level level, BlockPos target, BlockState state, Direction attachment) {
+        if (!PaintSelection.supportedTarget(level, target, state)) return false;
+        BlockPos backing = target.relative(attachment);
+        return MultifaceBlock.canAttachTo(level, attachment, backing, level.getBlockState(backing));
+    }
+
     private static PaintRamp ramp(Player player, ItemStack brush, BlockState source, Direction face) {
-        if (automatic(player, brush)) return new PaintRamp(Pigments.ramp(source, face), face);
+        if (automatic(player, brush)) return new PaintRamp(Pigments.ramp(source, face, PaintStyle.current(player, brush)), face);
         ItemStack palette = PaintMaterials.palette(player, brush);
         if (!PigmentPalette.isPersonal(palette)) return null;
         return new PaintRamp(PigmentPalette.tones(palette), face);
@@ -165,9 +206,10 @@ public final class PaintService {
                 || selection.creative() && !Compat.is_creative(player)) return Map.of();
         PaintStyle style = PaintStyle.current(player, brush);
         Level level = Compat.player_level(player);
+        PaintStyle.GroundGrowth growth = selectedGrowth(style, brush);
+        if (growth != PaintStyle.GroundGrowth.PIGMENT) return groundGrowthPlan(brush, level, selection, growth, analysis);
         PaintRamp ramp = ramp(player, brush, selection.anchorState(), selection.face());
         if (style == PaintStyle.TEXTURE) return texture(player, brush, selection, level, ramp);
-        if (style == PaintStyle.TEXTURE_2) return textureComposition(player, brush, selection, level, ramp, analysis);
         if (style == PaintStyle.ORGANIC_BLEND) {
             var tones = ramp != null ? ramp.states() : PaintMaterials.resolve(player, brush).entries().stream()
                     .map(stack -> Block.byItem(stack.getItem()).defaultBlockState()).toList();
@@ -234,7 +276,7 @@ public final class PaintService {
 
     private static Map<BlockPos, BlockState> texture(Player player, ItemStack brush, PaintSelection selection,
                                                       Level level, PaintRamp ramp) {
-        int amount = PaintStyle.TEXTURE.amount(brush);
+        int amount = PaintStyle.TEXTURE.amount(brush, selection);
         if (amount == 0) return Map.of();
         var tones = ramp == null ? List.<BlockState>of() : automatic(player, brush)
                 ? ramp.textureTones(Pigments.appearance(selection.anchorState(), selection.face())) : ramp.states();
@@ -255,45 +297,23 @@ public final class PaintService {
         return changes;
     }
 
-    private static Map<BlockPos, BlockState> textureComposition(Player player, ItemStack brush, PaintSelection selection,
-                                                                Level level, PaintRamp ramp, ArchitecturalEffects.Analysis analysis) {
-        int amount = PaintStyle.TEXTURE_2.amount(brush);
-        if (amount == 0) return Map.of();
-        boolean matchProperties = ramp == null;
-        PaintMaterials.Selection materials = matchProperties ? PaintMaterials.resolve(player, brush) : null;
-        if (matchProperties) {
-            if (materials.isEmpty()) return Map.of();
-            ramp = new PaintRamp(materials.entries().stream()
-                    .map(stack -> Pigments.appearance(Block.byItem(stack.getItem()).defaultBlockState(), selection.face()))
-                    .filter(java.util.Objects::nonNull).toList(), selection.face());
-        }
+    private static Map<BlockPos, BlockState> groundGrowthPlan(ItemStack brush, Level level, PaintSelection selection,
+                                                              PaintStyle.GroundGrowth growth, ArchitecturalEffects.Analysis analysis) {
+        int amount = PaintStyle.GROUND.amount(brush);
         Direction face = selection.face();
-        boolean automatic = automatic(player, brush);
-        var tones = ramp.composition(Pigments.appearance(selection.anchorState(), face), automatic);
-        if (analysis == null && PaintStyle.TEXTURE_2.usesGeometry(face)) {
-            analysis = ArchitecturalEffects.analyze(level, selection, PaintStyle.TEXTURE_2, PaintStyle.TEXTURE_2.reach(brush));
-        }
-        double threshold = .85 - .67 * amount / 100.0;
+        if (amount == 0 || face.getAxis() == Direction.Axis.Y) return Map.of();
+        if (analysis == null) analysis = ArchitecturalEffects.analyze(level, selection, PaintStyle.GROUND, PaintStyle.GROUND.reach(brush));
+        Direction attachment = face.getOpposite();
+        BlockState state = growth == PaintStyle.GroundGrowth.GLOW_LICHEN
+                ? Blocks.GLOW_LICHEN.defaultBlockState().setValue(MultifaceBlock.getFaceProperty(attachment), true)
+                : Blocks.VINE.defaultBlockState().setValue(VineBlock.getPropertyForFace(attachment), true);
+        if (WandsConfig.denied.contains(state.getBlock())) return Map.of();
         Map<BlockPos, BlockState> changes = new LinkedHashMap<>();
-        for (BlockPos pos : selection.cells()) {
-            if (!selection.stillEligible(level, pos)) continue;
-            double mass = OrganicBlend.field(pos, 13);
-            double influence = analysis == null ? 0 : analysis.influence(pos);
-            if (amount < 100 && mass + .42 * influence <= threshold) continue;
-            // The eave establishes the band. Broad noise softens its lower edge without breaking it into speckles.
-            boolean shaded = influence > .59 + .24 * (mass - .5);
-            double toneField = OrganicBlend.field(pos.offset(113, -31, 67), 11);
-            BlockState tone = tones.at(toneField, shaded);
-            if (tone == null && !automatic) {
-                if (matchProperties) addMaterial(level, selection, changes, pos, materials.materialAt(toneField));
-                else if (!ramp.states().isEmpty()) {
-                    int index = shaded ? 0 : Math.min(ramp.states().size() - 1, (int) (toneField * ramp.states().size()));
-                    addChange(level, selection, changes, pos, ramp.states().get(index));
-                }
-            } else {
-                if (tone != null && matchProperties) tone = tone.getBlock().withPropertiesOf(level.getBlockState(pos));
-                addChange(level, selection, changes, pos, tone);
-            }
+        for (BlockPos cell : selection.cells()) {
+            double influence = analysis.influence(cell);
+            if (influence <= 0 || !OrganicBlend.covers(cell, amount * (.65 + influence))) continue;
+            BlockPos exterior = cell.relative(face);
+            if (canPlaceGrowth(level, selection, exterior, state)) changes.put(exterior, state);
         }
         return changes;
     }
@@ -329,7 +349,7 @@ public final class PaintService {
         switch (key) {
             case PAINT_SELECT -> {
                 if (wand.paintLock != null) return;
-                PaintMaterials.rememberOffhand(player, brush);
+                rememberOffhand(player, brush);
                 PaintSelection selection = target(player, wand.paintCorner);
                 if (selection != null && !selection.cells().isEmpty()) {
                     wand.paintBrush = brush;
@@ -348,10 +368,12 @@ public final class PaintService {
                 if (wand.paintLock != null) return;
                 PaintSelection selection = remembered(player, wand, item);
                 BlockHitResult hit = targetHit(player, ChalkService.range());
+                BlockPos growthBacking = growthBackingHit(Compat.player_level(player), hit);
                 if (wand.paintCorner == null && player.getAbilities().mayBuild && !WandsMod.config.disable_destroy_replace
                         && selection != null && hit != null && hit.getDirection() == selection.face()
-                        && selection.cells().contains(hit.getBlockPos())) {
-                    PaintMaterials.rememberOffhand(player, brush);
+                        && (selection.cells().contains(hit.getBlockPos())
+                        || growthBacking != null && selection.cells().contains(growthBacking))) {
+                    rememberOffhand(player, brush);
                     wand.paintBrush = brush;
                     wand.paintLevel = Compat.player_level(player);
                     wand.paintLock = selection;
@@ -366,15 +388,17 @@ public final class PaintService {
             case PAINT_CONFIRM -> {
                 PaintSelection lock = wand.paintLock;
                 if (lock != null && player.getAbilities().mayBuild && !WandsMod.config.disable_destroy_replace) {
-                    PaintMaterials.rememberOffhand(player, brush);
+                    PaintStyle style = PaintStyle.current(player, brush);
+                    boolean growth = selectedGrowth(style, brush) != PaintStyle.GroundGrowth.PIGMENT;
+                    rememberOffhand(player, brush);
                     Map<BlockPos, BlockState> changes = plan(player, lock);
-                    if (PaintStyle.current(player, brush).usesGeometry(lock.face()) && !changes.equals(wand.paintExpected)) {
+                    if (style.usesGeometry(lock.face()) && !changes.equals(wand.paintExpected)) {
                         wand.paintExpected = changes;
                         sync(player, wand);
                         Compat.displayClientMessage(player, Compat.translatable("paint.wands.preview_changed"), true);
                         return;
                     }
-                    Map<BlockPos, BlockState> applied = wand.doPaint(player, lock, changes);
+                    Map<BlockPos, BlockState> applied = wand.doPaint(player, lock, changes, growth);
                     if (!applied.isEmpty()) remember(player, wand, lock.afterPaint(applied));
                 }
                 clear(wand);
@@ -388,7 +412,7 @@ public final class PaintService {
                 Compat.saveCustomData(brush, tag);
             }
             case PAINT_INTENSITY_UP, PAINT_INTENSITY_DOWN, PAINT_STRENGTH_UP, PAINT_STRENGTH_DOWN -> {
-                adjust(player, brush, key);
+                adjust(player, brush, key, wand.paintLock);
                 rememberPreview(player, wand);
                 player.inventoryMenu.broadcastChanges();
                 return;
@@ -411,11 +435,17 @@ public final class PaintService {
 
     /** Predict the same adjustment in the client HUD before the inventory acknowledgement arrives. */
     public static void adjust(Player player, ItemStack brush, WandKeys key) {
+        adjust(player, brush, key, null);
+    }
+
+    public static void adjust(Player player, ItemStack brush, WandKeys key, PaintSelection selection) {
         PaintStyle style = PaintStyle.current(player, brush);
         int step = key == WandKeys.PAINT_INTENSITY_UP || key == WandKeys.PAINT_STRENGTH_UP ? 1 : -1;
         boolean strength = key == WandKeys.PAINT_STRENGTH_UP || key == WandKeys.PAINT_STRENGTH_DOWN;
         if (style.simple(brush)) {
-            if (!strength) style.adjustAmount(brush, step);
+            if (strength && style == PaintStyle.GROUND && selection != null && style.usesGeometry(selection.face()))
+                PaintStyle.cycleGroundGrowth(brush, step);
+            if (!strength) style.adjustAmount(brush, step, selection);
         } else if (style.hasStrength()) style.adjust(brush, step, strength);
         else if (!strength) {
             CompoundTag tag = Compat.getTags(brush);

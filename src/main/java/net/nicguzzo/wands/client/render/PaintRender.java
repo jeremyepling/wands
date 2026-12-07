@@ -74,12 +74,14 @@ final class PaintRender {
             for (var entry : changes.entrySet()) {
                 BlockPos cell = entry.getKey();
                 RenderUtils.random.setSeed(cell.asLong());
-                BlockPos exterior = cell.relative(face);
+                boolean attachment = cell.get(face.getAxis()) != origin.get(face.getAxis());
+                BlockPos exterior = attachment ? cell : cell.relative(face);
                 int sky = client.level.getBrightness(net.minecraft.world.level.LightLayer.SKY, exterior);
                 int block = client.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, exterior);
+                if (attachment) block = Math.max(block, entry.getValue().getLightEmission());
                 int light = sky << 20 | block << 4;
                 RenderUtils.renderFace(matrices, vertices, entry.getValue(), cell.getX() - origin.getX(),
-                        cell.getY() - origin.getY(), cell.getZ() - origin.getZ(), face, light, shade);
+                        cell.getY() - origin.getY(), cell.getZ() - origin.getZ(), face, light, shade, cell);
             }
         });
         Colorf color = PaintClient.locked() || PaintClient.showingRemembered() ? LOCKED : TARGET;

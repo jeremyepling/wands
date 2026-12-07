@@ -1,0 +1,42 @@
+[
+  {
+    "id": "quiet_masonry",
+    "name": "Quiet masonry",
+    "styles": ["TEXTURE"],
+    "reference_block": "minecraft:stone_bricks",
+    "entries": ["minecraft:stone_bricks", "minecraft:stone", "minecraft:cobblestone", "minecraft:gravel", "minecraft:andesite"],
+    "provenance": {"kind": "original_study"}
+  },
+  {
+    "id": "quiet_chalk",
+    "name": "Quiet ivory",
+    "styles": ["TEXTURE"],
+    "reference_block": "minecraft:bone_block",
+    "entries": ["minecraft:bone_block", "minecraft:smooth_quartz", "minecraft:quartz_block", "minecraft:calcite", "minecraft:birch_wood"],
+    "provenance": {"kind": "original_study"}
+  },
+  {
+    "id": "stone_shadow",
+    "name": "Stone and bark shade",
+    "styles": ["SHADOW", "RUNOFF", "GRADIENT"],
+    "reference_block": "minecraft:stone_bricks",
+    "entries": ["minecraft:cobbled_deepslate", "minecraft:polished_basalt", "minecraft:acacia_wood", "minecraft:tuff", "minecraft:stone", "minecraft:andesite"],
+    "provenance": {"kind": "original_study"}
+  },
+  {
+    "id": "ivory_shadow",
+    "name": "Sandstone and birch shade",
+    "styles": ["SHADOW", "RUNOFF"],
+    "reference_block": "minecraft:bone_block",
+    "entries": ["minecraft:stripped_oak_log", "minecraft:stripped_birch_log", "minecraft:sandstone", "minecraft:smooth_sandstone", "minecraft:bone_block"],
+    "provenance": {"kind": "original_study"}
+  },
+  {
+    "id": "moss_touched_stone",
+    "name": "Moss-touched stone",
+    "styles": ["GROUND"],
+    "reference_block": "minecraft:stone_bricks",
+    "entries": ["minecraft:tuff", "minecraft:mossy_cobblestone", "minecraft:mossy_stone_bricks", "minecraft:stone_bricks", "minecraft:stone"],
+    "provenance": {"kind": "original_study"}
+  }
+]
