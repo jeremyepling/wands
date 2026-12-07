@@ -1,26 +1,31 @@
 package net.nicguzzo.wands.paint;
 
+import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.nicguzzo.wands.compat.Compat;
 
 public enum PaintStyle {
-    RANDOM(0), PATCHES(0), GRADIENT(0), SHADOW(3), RUNOFF(5), GROUND(3), ORGANIC_BLEND(0), TEXTURE(0);
+    RANDOM(0), PATCHES(0), GRADIENT(0), SHADOW(3), RUNOFF(5), GROUND(3), ORGANIC_BLEND(0), TEXTURE(0), TEXTURE_2(0);
 
     private static final String SIMPLE = "PaintSimpleStyle";
     private static final String EFFECT = "PaintEffect";
-    private static final PaintStyle[] SIMPLE_STYLES = {TEXTURE, SHADOW, RUNOFF, GROUND};
+    private static final PaintStyle[] SIMPLE_STYLES = {TEXTURE, TEXTURE_2, SHADOW, RUNOFF, GROUND};
+    private static final PaintStyle[] HORIZONTAL_STYLES = {TEXTURE, TEXTURE_2};
 
     private final int defaultReach;
     PaintStyle(int defaultReach) { this.defaultReach = defaultReach; }
 
     public boolean architectural() { return defaultReach > 0; }
+    public boolean usesGeometry(Direction face) {
+        return face.getAxis() != Direction.Axis.Y && (architectural() || this == TEXTURE_2);
+    }
     public boolean requiresWall() { return this == GRADIENT || architectural(); }
     public boolean hasStrength() { return this == ORGANIC_BLEND || architectural(); }
 
     public boolean simple(ItemStack brush) {
-        return this == TEXTURE || Compat.getInt(Compat.getTags(brush), SIMPLE).orElse(-1) == ordinal();
+        return this == TEXTURE || this == TEXTURE_2 || Compat.getInt(Compat.getTags(brush), SIMPLE).orElse(-1) == ordinal();
     }
 
     public static PaintStyle current(Player player, ItemStack brush) {
@@ -38,21 +43,22 @@ public enum PaintStyle {
     public static void cycleSimple(Player player, ItemStack brush, int step, boolean vertical) {
         if (step == 0) return;
         PaintStyle current = current(player, brush);
+        PaintStyle[] styles = vertical ? SIMPLE_STYLES : HORIZONTAL_STYLES;
         int index = 0;
-        if (vertical && current.simple(brush)) {
-            for (int i = 0; i < SIMPLE_STYLES.length; i++) {
-                if (SIMPLE_STYLES[i] == current) index = Math.floorMod(i + Integer.signum(step), SIMPLE_STYLES.length);
+        if (current.simple(brush)) {
+            for (int i = 0; i < styles.length; i++) {
+                if (styles[i] == current) index = Math.floorMod(i + Integer.signum(step), styles.length);
             }
         }
         var data = Compat.getTags(brush);
-        data.putInt(SIMPLE, SIMPLE_STYLES[index].ordinal());
+        data.putInt(SIMPLE, styles[index].ordinal());
         Compat.saveCustomData(brush, data);
     }
 
-    /** Cycle the existing full controls without including Texture in the legacy order. */
+    /** Cycle the advanced controls within their original range. */
     public static void cycle(Player player, ItemStack brush, int step, boolean vertical) {
         PaintStyle next = current(player, brush);
-        if (next == TEXTURE) next = RANDOM;
+        if (next.ordinal() >= TEXTURE.ordinal()) next = RANDOM;
         do {
             next = values()[Math.floorMod(next.ordinal() + Integer.signum(step), TEXTURE.ordinal())];
         } while (step != 0 && !vertical && next.requiresWall());
@@ -65,6 +71,7 @@ public enum PaintStyle {
     }
 
     public int reach(ItemStack brush) {
+        if (this == TEXTURE_2) return 3;
         if (architectural() && simple(brush)) return defaultReach;
         return Mth.clamp(Compat.getInt(Compat.getTags(brush), "PaintReach" + name()).orElse(defaultReach), 1, 8);
     }

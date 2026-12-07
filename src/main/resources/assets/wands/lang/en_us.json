@@ -479,6 +479,7 @@
   "paint.wands.pigment.aim": "Aim at a building surface to inspect its face colors.",
   "paint.wands.match": "Matching palette materials",
   "paint.wands.mode.texture": "Texture",
+  "paint.wands.mode.texture_2": "Texture 2",
   "paint.wands.mode.shadow": "Shadow",
   "paint.wands.mode.runoff": "Runoff",
   "paint.wands.mode.ground": "Ground Weathering",

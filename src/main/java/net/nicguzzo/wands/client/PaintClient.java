@@ -125,9 +125,13 @@ public final class PaintClient {
         refresh = mc.level.getGameTime() + 4;
         ItemStack offhand = mc.player.getOffhandItem();
         ItemStack currentPalette = PaintMaterials.palette(mc.player, brush);
+        PaintStyle nextStyle = PaintStyle.current(mc.player, brush);
+        boolean observesGeometry = locked() && nextStyle.usesGeometry(lock.face());
+        boolean geometryCurrent = !observesGeometry
+                || geometry != null && geometry.matches(mc.level, lock, nextStyle, nextStyle.reach(brush));
         if (locked() && !force && Compat.is_same_with_components(previewBrush, brush)
                 && Compat.is_same_with_components(previewOffhand, offhand)
-                && Compat.is_same_with_components(previewPalette, currentPalette)) {
+                && Compat.is_same_with_components(previewPalette, currentPalette) && geometryCurrent) {
             shortage = changes.isEmpty() ? null : PaintService.shortage(mc.player, changes);
             return;
         }
@@ -136,7 +140,7 @@ public final class PaintClient {
             previewOffhand = offhand.copy();
             previewPalette = currentPalette.copy();
         }
-        style = PaintStyle.current(mc.player, brush);
+        style = nextStyle;
         boolean simple = style.simple(brush);
         material = PaintMaterials.resolve(mc.player, brush);
         automatic = PaintService.automatic(mc.player, brush);
@@ -144,8 +148,8 @@ public final class PaintClient {
         PaintSelection selected = selection();
         automaticName = !simple && selected != null && automatic
                 ? net.nicguzzo.wands.paint.Pigments.paletteName(selected.anchorState(), selected.face()) : "";
-        if (!locked() || !style.architectural()) geometry = null;
-        else if (geometry == null || !geometry.matches(mc.level, selected, style, style.reach(brush))) {
+        if (!observesGeometry) geometry = null;
+        else if (!geometryCurrent) {
             geometry = ArchitecturalEffects.analyze(mc.level, selected, style, style.reach(brush));
         }
         changes = locked() ? PaintService.plan(mc.player, lock, geometry) : Map.of();

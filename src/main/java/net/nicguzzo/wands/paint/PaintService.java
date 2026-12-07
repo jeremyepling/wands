@@ -167,6 +167,7 @@ public final class PaintService {
         Level level = Compat.player_level(player);
         PaintRamp ramp = ramp(player, brush, selection.anchorState(), selection.face());
         if (style == PaintStyle.TEXTURE) return texture(player, brush, selection, level, ramp);
+        if (style == PaintStyle.TEXTURE_2) return textureComposition(player, brush, selection, level, ramp, analysis);
         if (style == PaintStyle.ORGANIC_BLEND) {
             var tones = ramp != null ? ramp.states() : PaintMaterials.resolve(player, brush).entries().stream()
                     .map(stack -> Block.byItem(stack.getItem()).defaultBlockState()).toList();
@@ -254,6 +255,49 @@ public final class PaintService {
         return changes;
     }
 
+    private static Map<BlockPos, BlockState> textureComposition(Player player, ItemStack brush, PaintSelection selection,
+                                                                Level level, PaintRamp ramp, ArchitecturalEffects.Analysis analysis) {
+        int amount = PaintStyle.TEXTURE_2.amount(brush);
+        if (amount == 0) return Map.of();
+        boolean matchProperties = ramp == null;
+        PaintMaterials.Selection materials = matchProperties ? PaintMaterials.resolve(player, brush) : null;
+        if (matchProperties) {
+            if (materials.isEmpty()) return Map.of();
+            ramp = new PaintRamp(materials.entries().stream()
+                    .map(stack -> Pigments.appearance(Block.byItem(stack.getItem()).defaultBlockState(), selection.face()))
+                    .filter(java.util.Objects::nonNull).toList(), selection.face());
+        }
+        Direction face = selection.face();
+        boolean automatic = automatic(player, brush);
+        var tones = ramp.composition(Pigments.appearance(selection.anchorState(), face), automatic);
+        if (analysis == null && PaintStyle.TEXTURE_2.usesGeometry(face)) {
+            analysis = ArchitecturalEffects.analyze(level, selection, PaintStyle.TEXTURE_2, PaintStyle.TEXTURE_2.reach(brush));
+        }
+        double threshold = .85 - .67 * amount / 100.0;
+        Map<BlockPos, BlockState> changes = new LinkedHashMap<>();
+        for (BlockPos pos : selection.cells()) {
+            if (!selection.stillEligible(level, pos)) continue;
+            double mass = OrganicBlend.field(pos, 13);
+            double influence = analysis == null ? 0 : analysis.influence(pos);
+            if (amount < 100 && mass + .42 * influence <= threshold) continue;
+            // The eave establishes the band. Broad noise softens its lower edge without breaking it into speckles.
+            boolean shaded = influence > .59 + .24 * (mass - .5);
+            double toneField = OrganicBlend.field(pos.offset(113, -31, 67), 11);
+            BlockState tone = tones.at(toneField, shaded);
+            if (tone == null && !automatic) {
+                if (matchProperties) addMaterial(level, selection, changes, pos, materials.materialAt(toneField));
+                else if (!ramp.states().isEmpty()) {
+                    int index = shaded ? 0 : Math.min(ramp.states().size() - 1, (int) (toneField * ramp.states().size()));
+                    addChange(level, selection, changes, pos, ramp.states().get(index));
+                }
+            } else {
+                if (tone != null && matchProperties) tone = tone.getBlock().withPropertiesOf(level.getBlockState(pos));
+                addChange(level, selection, changes, pos, tone);
+            }
+        }
+        return changes;
+    }
+
     private static void addMaterial(Level level, PaintSelection selection, Map<BlockPos, BlockState> changes,
                                     BlockPos pos, ItemStack material) {
         if (material.getItem() instanceof BlockItem blockItem)
@@ -324,7 +368,7 @@ public final class PaintService {
                 if (lock != null && player.getAbilities().mayBuild && !WandsMod.config.disable_destroy_replace) {
                     PaintMaterials.rememberOffhand(player, brush);
                     Map<BlockPos, BlockState> changes = plan(player, lock);
-                    if (PaintStyle.current(player, brush).architectural() && !changes.equals(wand.paintExpected)) {
+                    if (PaintStyle.current(player, brush).usesGeometry(lock.face()) && !changes.equals(wand.paintExpected)) {
                         wand.paintExpected = changes;
                         sync(player, wand);
                         Compat.displayClientMessage(player, Compat.translatable("paint.wands.preview_changed"), true);
@@ -381,7 +425,8 @@ public final class PaintService {
     }
 
     public static void rememberPreview(ServerPlayer player, Wand wand) {
-        wand.paintExpected = wand.paintLock != null && PaintStyle.current(player, player.getMainHandItem()).architectural()
+        wand.paintExpected = wand.paintLock != null
+                && PaintStyle.current(player, player.getMainHandItem()).usesGeometry(wand.paintLock.face())
                 ? plan(player, wand.paintLock) : null;
     }
 
