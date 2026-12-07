@@ -230,6 +230,17 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
                             && level.getBlockState(alreadyGrowing) == existingLichen
                             && lock.cells().stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.STONE_BRICKS)),
                     "Creative undo should remove its vines and preserve all original brick, glass and earlier lichen");
+
+            var unsupported = vines.keySet().stream().filter(pos -> vines.containsKey(pos.above())).findFirst().orElseThrow();
+            level.setBlockAndUpdate(unsupported.above(), vines.get(unsupported.above()));
+            set(level, unsupported.south(), Blocks.AIR);
+            test.assertTrue(vines.get(unsupported).canSurvive(level, unsupported),
+                    "A hanging vine would survive from the vine above even after its original wall support is removed");
+            WandsMod.process_keys(player, WandKeys.UNDO.ordinal(), true, false);
+            test.assertTrue(level.getBlockState(unsupported).isAir() && player.getOffhandItem().getCount() == 64
+                            && vines.entrySet().stream().filter(entry -> !entry.getKey().equals(unsupported))
+                            .allMatch(entry -> level.getBlockState(entry.getKey()) == entry.getValue()),
+                    "Redo should restore the still-supported vines without recreating the attachment on removed brick");
             test.succeed();
         } finally {
             eraseWall(level, first, 12, 4);
