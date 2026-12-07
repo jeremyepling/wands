@@ -88,14 +88,24 @@ public class OrganicBlendGameTests implements FabricGameTest {
                 "Default Texture should leave a broad majority of blocks alone; affected " + affected);
 
         PaintStyle.cycleSimple(player, brush, 1, true);
+        test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.TEXTURE_2 && PaintStyle.TEXTURE_2.amount(brush) == 35,
+                "The original Texture should be followed by a separate Texture 2 at Amount 35");
+        PaintStyle.cycleSimple(player, brush, 1, true);
         test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.SHADOW && PaintStyle.SHADOW.simple(brush),
-                "First simple style after Texture should be Shadow");
+                "Shadow should remain available after Texture 2");
         PaintService.adjust(player, brush, WandKeys.PAINT_INTENSITY_UP);
         test.assertTrue(PaintStyle.SHADOW.amount(brush) == 40 && PaintStyle.SHADOW.reach(brush) == 3,
                 "Simple Shadow uses the same Amount control and keeps its automatic reach");
         PaintStyle.cycleSimple(player, brush, -1, true);
+        PaintStyle.cycleSimple(player, brush, -1, true);
         test.assertTrue(PaintStyle.current(player, brush) == style && style.amount(brush) == 25,
-                "Texture and Shadow should remember independent settings");
+                "Texture should keep its independent Amount after cycling through the other simple effects");
+        PaintStyle.cycleSimple(player, brush, 1, false);
+        test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.TEXTURE_2,
+                "Texture 2 should be available on floors and ceilings");
+        PaintStyle.cycleSimple(player, brush, 1, false);
+        test.assertTrue(PaintStyle.current(player, brush) == style && style.amount(brush) == 25,
+                "The horizontal styles should cycle back to the original Texture");
         test.succeed();
     }
 }

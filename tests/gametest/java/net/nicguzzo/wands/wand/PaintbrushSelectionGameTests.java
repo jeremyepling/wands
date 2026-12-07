@@ -238,6 +238,93 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
+    public void textureTwoKeepsItsPlanAsAmountGrowsAndRefreshesForAnEave(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = painter(test);
+        var brush = player.getMainHandItem();
+        var wand = PlayerWand.get(player);
+        BlockPos first = test.absolutePos(new BlockPos(1, 162, 4));
+        int width = 18;
+        int height = 7;
+        BlockPos shadedCell = first.east(6).above(height - 1);
+        BlockPos openCell = first.east(15).above(height - 1);
+        var bricks = Blocks.STONE_BRICKS.defaultBlockState();
+        try {
+            for (int x = -1; x <= width; x++) {
+                level.getChunkAt(first.east(x).north(2));
+                level.getChunkAt(first.east(x).south());
+            }
+            for (int x = 0; x < width; x++) {
+                for (int y = 0; y < height; y++) level.setBlockAndUpdate(first.east(x).above(y), bricks);
+            }
+            var palette = item("palette");
+            var swatches = new SimpleContainer(54);
+            swatches.setItem(0, new ItemStack(Items.TUFF));
+            swatches.setItem(1, new ItemStack(Items.STONE));
+            swatches.setItem(2, new ItemStack(Items.POLISHED_BASALT));
+            PaletteItem.setInventory(palette, swatches, level);
+            player.setItemInHand(InteractionHand.OFF_HAND, palette);
+            aim(player, first.east(6).above(3));
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var lock = wand.paintLock;
+            test.assertTrue(lock != null && lock.cells().size() == width * height,
+                    "The plain brick facade should lock every exposed cell");
+            var oldTexture = PaintService.plan(player, lock);
+            press(player, WandsMod.WandKeys.PAINT_DISTRIBUTION);
+            test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.TEXTURE_2 && wand.paintLock == lock,
+                    "The next simple style must be Texture 2 on the same locked surface");
+            var defaultPlan = PaintService.plan(player, lock);
+            for (int amount = 35; amount > 0; amount -= 5) press(player, WandsMod.WandKeys.PAINT_INTENSITY_DOWN);
+            var previous = PaintService.plan(player, lock);
+            test.assertTrue(PaintStyle.TEXTURE_2.amount(brush) == 0 && previous.isEmpty(),
+                    "Amount zero should plan no texture changes");
+            for (int amount = 5; amount <= 100; amount += 5) {
+                press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+                var next = PaintService.plan(player, lock);
+                test.assertTrue(PaintStyle.TEXTURE_2.amount(brush) == amount && next.entrySet().containsAll(previous.entrySet()),
+                        "Increasing Texture 2 Amount should preserve exact existing positions and swatches at " + amount);
+                if (amount == 35) test.assertTrue(next.equals(defaultPlan), "Returning to Amount 35 should replay the same plan");
+                previous = next;
+            }
+            var unshaded = previous;
+            test.assertTrue(unshaded.size() == width * height && unshaded.values().stream()
+                            .allMatch(state -> state.is(Blocks.TUFF) || state.is(Blocks.STONE)),
+                    "A plain facade at full Amount should use only the two near-base swatches");
+            press(player, WandsMod.WandKeys.PAINT_DISTRIBUTION_PREVIOUS);
+            test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.TEXTURE && PaintService.plan(player, lock).equals(oldTexture),
+                    "Returning to Texture should restore its existing Amount and exact plan");
+            press(player, WandsMod.WandKeys.PAINT_DISTRIBUTION);
+            test.assertTrue(PaintStyle.TEXTURE_2.amount(brush) == 100 && wand.paintExpected.equals(unshaded),
+                    "Texture 2 should remember its own Amount and active plan");
+
+            for (int x = 3; x <= 9; x++) {
+                level.setBlockAndUpdate(first.east(x).above(height).north(), Blocks.SPRUCE_PLANKS.defaultBlockState());
+            }
+            var shaded = PaintService.plan(player, lock);
+            var shadeState = shaded.get(shadedCell);
+            test.assertTrue(shaded.size() == unshaded.size() && shadeState != null && shadeState.is(Blocks.POLISHED_BASALT)
+                            && shaded.get(openCell) == unshaded.get(openCell),
+                    "An added eave should select the darkest measured shade directly below it and preserve an open column");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(wand.paintLock == lock && shaded.equals(wand.paintExpected) && level.getBlockState(shadedCell) == bricks,
+                    "A changed eave should refresh the locked plan before making any edits");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(wand.paintLock == null && shaded.entrySet().stream()
+                            .allMatch(entry -> level.getBlockState(entry.getKey()) == entry.getValue()),
+                    "Confirming again should apply the refreshed Texture 2 plan exactly");
+            test.succeed();
+        } finally {
+            for (int x = 0; x < width; x++) {
+                for (int y = 0; y < height; y++) level.setBlockAndUpdate(first.east(x).above(y), Blocks.AIR.defaultBlockState());
+            }
+            for (int x = 3; x <= 9; x++) {
+                level.setBlockAndUpdate(first.east(x).above(height).north(), Blocks.AIR.defaultBlockState());
+            }
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
     public void paintArchitectureMeasuresFullSurfaceCacheReuse(GameTestHelper test) {
         ServerLevel level = test.getLevel();
         BlockPos first = test.absolutePos(new BlockPos(0, 76, 4));
