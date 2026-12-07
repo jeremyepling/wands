@@ -3,9 +3,11 @@ package net.nicguzzo.wands.wand;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
@@ -15,11 +17,14 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.MultifaceBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
+import net.nicguzzo.wands.WandsMod.WandKeys;
 import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.paint.ArchitecturalEffects;
 import net.nicguzzo.wands.paint.PaintSelection;
@@ -123,6 +128,107 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
                 for (int y = 1; y <= 4; y++) set(level, cell.north(z).below(y), Blocks.AIR);
                 set(level, floating.north(z).below(), Blocks.AIR);
             }
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void groundGrowthAttachesOutsideTheWallAndSpendsOnlySuccessfulSurvivalPlacements(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.SURVIVAL);
+        player.giveExperiencePoints(100);
+        var brush = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "paintbrush")));
+        player.setItemInHand(InteractionHand.MAIN_HAND, brush);
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.POLISHED_DEEPSLATE, 64));
+        var namedLichen = new ItemStack(Items.GLOW_LICHEN, 2);
+        namedLichen.set(DataComponents.CUSTOM_NAME, Component.literal("Workshop growth stock"));
+        player.getInventory().setItem(6, namedLichen);
+        BlockPos first = test.absolutePos(new BlockPos(1, 168, 5));
+        BlockPos anchor = first.east(6).above();
+        BlockPos occupied = first.north();
+        BlockPos alreadyGrowing = first.east().north();
+        var attached = MultifaceBlock.getFaceProperty(Direction.SOUTH);
+        var existingLichen = Blocks.GLOW_LICHEN.defaultBlockState().setValue(attached, true);
+        var wand = PlayerWand.get(player);
+        try {
+            for (int x = -1; x <= 12; x++) level.getChunkAt(first.east(x).north(4));
+            wall(level, first, 12, 4);
+            for (int x = 0; x < 12; x++) {
+                for (int depth = 1; depth <= 3; depth++) {
+                    var grass = first.east(x).north(depth).below();
+                    set(level, grass.below(), Blocks.DIRT);
+                    set(level, grass, Blocks.GRASS_BLOCK);
+                }
+            }
+            set(level, occupied, Blocks.GLASS);
+            level.setBlockAndUpdate(alreadyGrowing, existingLichen);
+            player.setPos(anchor.getX() + .5, anchor.getY() - 1, anchor.getZ() - 2.5);
+            Vec3 delta = Vec3.atCenterOf(anchor).subtract(player.getEyePosition());
+            player.setYRot((float) Math.toDegrees(Math.atan2(-delta.x, delta.z)));
+            player.setXRot((float) Math.toDegrees(Math.atan2(-delta.y, Math.hypot(delta.x, delta.z))));
+            for (int i = 0; i < 3; i++) press(player, WandKeys.PAINT_DISTRIBUTION);
+            test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.GROUND
+                            && PaintStyle.groundGrowth(brush) == PaintStyle.GroundGrowth.PIGMENT,
+                    "Ground should keep pigment as its default finish");
+            press(player, WandKeys.PAINT_SELECT);
+            var lock = wand.paintLock;
+            test.assertTrue(lock != null && lock.face() == Direction.NORTH, "The test should lock the north side of the brick wall");
+            for (int amount = 35; amount < 100; amount += 5) press(player, WandKeys.PAINT_INTENSITY_UP);
+            var pigment = PaintService.plan(player, lock);
+            test.assertTrue(!pigment.isEmpty() && lock.cells().containsAll(pigment.keySet()),
+                    "Default Ground should still preview pigment on the original backing blocks");
+
+            press(player, WandKeys.PAINT_STRENGTH_UP);
+            var lichen = PaintService.plan(player, lock);
+            test.assertTrue(PaintStyle.groundGrowth(brush) == PaintStyle.GroundGrowth.GLOW_LICHEN
+                            && lichen.size() > namedLichen.getCount() && lichen.entrySet().stream().allMatch(entry ->
+                            lock.cells().contains(entry.getKey().south()) && level.getBlockState(entry.getKey()).isAir()
+                                    && entry.getValue().is(Blocks.GLOW_LICHEN) && entry.getValue().getValue(attached)),
+                    "Lichen must preview outside the wall, attached south from each empty destination to the brick");
+            test.assertTrue(player.getInventory().getItem(6).getCount() == 2
+                            && player.getInventory().getItem(6).getHoverName().getString().equals("Workshop growth stock"),
+                    "Opting into growth and previewing must preserve the original named supply stack");
+            press(player, WandKeys.PAINT_CONFIRM);
+            long placed = lichen.entrySet().stream().filter(entry -> level.getBlockState(entry.getKey()) == entry.getValue()).count();
+            test.assertTrue(wand.paintLock == null && placed == 2 && player.getInventory().getItem(6).isEmpty()
+                            && player.getOffhandItem().getCount() == 64,
+                    "Survival should place only two lichen and debit only its two stocked lichen");
+            press(player, WandKeys.PAINT_CONFIRM);
+            test.assertTrue(lichen.entrySet().stream().filter(entry -> level.getBlockState(entry.getKey()) == entry.getValue()).count() == placed
+                            && level.getBlockState(occupied).is(Blocks.GLASS) && level.getBlockState(alreadyGrowing) == existingLichen,
+                    "Repeated confirmation must preserve material, glass and pre-existing growth");
+
+            player.setGameMode(GameType.CREATIVE);
+            press(player, WandKeys.PAINT_SELECT);
+            var creativeLock = wand.paintLock;
+            test.assertTrue(creativeLock != null, "The brick wall should remain selectable after decorating it");
+            press(player, WandKeys.PAINT_STRENGTH_UP);
+            var vines = PaintService.plan(player, creativeLock);
+            test.assertTrue(PaintStyle.groundGrowth(brush) == PaintStyle.GroundGrowth.VINES && !vines.isEmpty()
+                            && vines.entrySet().stream().allMatch(entry -> creativeLock.cells().contains(entry.getKey().south())
+                            && level.getBlockState(entry.getKey()).isAir() && entry.getValue().is(Blocks.VINE)
+                            && entry.getValue().getValue(VineBlock.SOUTH)),
+                    "Vines should preview as a separate wall attachment and avoid the preceding lichen");
+            press(player, WandKeys.PAINT_CONFIRM);
+            test.assertTrue(vines.entrySet().stream().allMatch(entry -> level.getBlockState(entry.getKey()) == entry.getValue())
+                            && player.getOffhandItem().getCount() == 64,
+                    "Creative application should match the vine preview without charging pigment stock");
+            press(player, WandKeys.UNDO);
+            test.assertTrue(vines.keySet().stream().allMatch(pos -> level.getBlockState(pos).isAir())
+                            && lichen.entrySet().stream().filter(entry -> level.getBlockState(entry.getKey()) == entry.getValue()).count() == placed
+                            && level.getBlockState(occupied).is(Blocks.GLASS) && level.getBlockState(alreadyGrowing) == existingLichen
+                            && lock.cells().stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.STONE_BRICKS)),
+                    "Creative undo should remove its vines and preserve all original brick, glass and earlier lichen");
+            test.succeed();
+        } finally {
+            eraseWall(level, first, 12, 4);
+            for (int x = 0; x < 12; x++) {
+                for (int depth = 1; depth <= 3; depth++) {
+                    for (int y = -2; y < 4; y++) set(level, first.offset(x, y, -depth), Blocks.AIR);
+                }
+            }
+            PlayerWand.remove_player(player);
         }
     }
 
@@ -235,6 +341,10 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
 
     private static double effect(ServerLevel level, PaintSelection selection, BlockPos cell, PaintStyle style, int reach) {
         return ArchitecturalEffects.influence(level, selection, cell, style, reach);
+    }
+
+    private static void press(ServerPlayer player, WandKeys key) {
+        WandsMod.process_keys(player, key.ordinal(), false, false);
     }
 
     private static void wall(ServerLevel level, BlockPos first, int width, int height) {
