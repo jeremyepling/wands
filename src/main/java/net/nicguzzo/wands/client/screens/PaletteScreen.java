@@ -1,5 +1,6 @@
 package net.nicguzzo.wands.client.screens;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -224,7 +225,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     /*public boolean mouseClicked(double mouseX, double mouseY, int button) {
         boolean hasShiftDown=hasShiftDown();
     *///?}
-        if (pigments != null) return button == 0 && pigments.click((int)mouseX, (int)mouseY);
+        if (pigments != null) return button == InputConstants.MOUSE_BUTTON_LEFT && pigments.click((int)mouseX, (int)mouseY);
         btn_rotate.click((int)mouseX, (int)mouseY);
         modeToggle.click((int)mouseX, (int)mouseY);
         if(PaletteItem.getMode(this.menu.palette) == PaletteMode.GRADIENT) {
@@ -232,26 +233,37 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
         }
         Slot slot = this.find_slot(mouseX, mouseY);
         if(slot!=null){
-            switch(button){
+            int menuButton = containerButton(button);
+            switch(menuButton){
                 case 0:
                     if (hasShiftDown) {
-                        this.slotClicked(slot, slot.index, button, ContainerInput.QUICK_MOVE);
+                        this.slotClicked(slot, slot.index, menuButton, ContainerInput.QUICK_MOVE);
                     }else{
-                        this.slotClicked(slot, slot.index, button, ContainerInput.PICKUP);
+                        this.slotClicked(slot, slot.index, menuButton, ContainerInput.PICKUP);
                     }
 
                 break;
                 case 1:
-                    this.slotClicked(slot, slot.index, button, ContainerInput.PICKUP);
+                    this.slotClicked(slot, slot.index, menuButton, ContainerInput.PICKUP);
 
                 break;
                 case 2:
-                    this.slotClicked(slot, slot.index, button, ContainerInput.CLONE);
+                    this.slotClicked(slot, slot.index, menuButton, ContainerInput.CLONE);
 
                 break;
             }
         }
         return true;
+    }
+
+    // Inventory actions use the same IDs on GLFW and SDL, even though native mouse buttons differ.
+    private static int containerButton(int mouseButton) {
+        return switch (mouseButton) {
+            case InputConstants.MOUSE_BUTTON_LEFT -> 0;
+            case InputConstants.MOUSE_BUTTON_RIGHT -> 1;
+            case InputConstants.MOUSE_BUTTON_MIDDLE -> 2;
+            default -> -1;
+        };
     }
     @Override
     //?if >= 1.21.11{
@@ -268,13 +280,14 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     //?}else{
     /*public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY){
     *///?}
-        if (pigments != null) return true;
+        int menuButton = containerButton(button);
+        if (pigments != null || menuButton < 0) return true;
         Slot slot = this.find_slot(mouseX, mouseY);
         if(slot!=null){
             Minecraft client=Minecraft.getInstance();
             ItemStack itemStack = Compat.get_carried(client.player,this.menu);
             if(itemStack != ItemStack.EMPTY && slot.getItem() == ItemStack.EMPTY){
-                this.slotClicked(slot, slot.index, button, ContainerInput.QUICK_CRAFT);
+                this.slotClicked(slot, slot.index, menuButton, ContainerInput.QUICK_CRAFT);
 
             }
         }
