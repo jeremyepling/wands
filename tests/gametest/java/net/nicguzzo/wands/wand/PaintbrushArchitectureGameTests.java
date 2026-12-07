@@ -189,6 +189,14 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
             test.assertTrue(player.getInventory().getItem(6).getCount() == 2
                             && player.getInventory().getItem(6).getHoverName().getString().equals("Workshop growth stock"),
                     "Opting into growth and previewing must preserve the original named supply stack");
+            var lateGlass = lichen.keySet().stream().filter(pos -> !pos.south().equals(anchor)).findFirst().orElseThrow();
+            set(level, lateGlass, Blocks.GLASS);
+            var refreshedLichen = PaintService.plan(player, lock);
+            press(player, WandKeys.PAINT_CONFIRM);
+            test.assertTrue(wand.paintLock == lock && refreshedLichen.size() >= 2 && !refreshedLichen.containsKey(lateGlass)
+                            && refreshedLichen.equals(wand.paintExpected) && player.getInventory().getItem(6).getCount() == 2
+                            && player.getInventory().getItem(6).getHoverName().getString().equals("Workshop growth stock"),
+                    "An obstructed destination should refresh the plan without charging or altering the named supply");
             press(player, WandKeys.PAINT_CONFIRM);
             long placed = lichen.entrySet().stream().filter(entry -> level.getBlockState(entry.getKey()) == entry.getValue()).count();
             test.assertTrue(wand.paintLock == null && placed == 2 && player.getInventory().getItem(6).isEmpty()
@@ -196,7 +204,8 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
                     "Survival should place only two lichen and debit only its two stocked lichen");
             press(player, WandKeys.PAINT_CONFIRM);
             test.assertTrue(lichen.entrySet().stream().filter(entry -> level.getBlockState(entry.getKey()) == entry.getValue()).count() == placed
-                            && level.getBlockState(occupied).is(Blocks.GLASS) && level.getBlockState(alreadyGrowing) == existingLichen,
+                            && level.getBlockState(occupied).is(Blocks.GLASS) && level.getBlockState(lateGlass).is(Blocks.GLASS)
+                            && level.getBlockState(alreadyGrowing) == existingLichen,
                     "Repeated confirmation must preserve material, glass and pre-existing growth");
 
             player.setGameMode(GameType.CREATIVE);
@@ -217,7 +226,8 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
             press(player, WandKeys.UNDO);
             test.assertTrue(vines.keySet().stream().allMatch(pos -> level.getBlockState(pos).isAir())
                             && lichen.entrySet().stream().filter(entry -> level.getBlockState(entry.getKey()) == entry.getValue()).count() == placed
-                            && level.getBlockState(occupied).is(Blocks.GLASS) && level.getBlockState(alreadyGrowing) == existingLichen
+                            && level.getBlockState(occupied).is(Blocks.GLASS) && level.getBlockState(lateGlass).is(Blocks.GLASS)
+                            && level.getBlockState(alreadyGrowing) == existingLichen
                             && lock.cells().stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.STONE_BRICKS)),
                     "Creative undo should remove its vines and preserve all original brick, glass and earlier lichen");
             test.succeed();
