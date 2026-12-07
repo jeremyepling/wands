@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 public class PigmentsGameTests implements FabricGameTest {
@@ -73,7 +74,8 @@ public class PigmentsGameTests implements FabricGameTest {
         var alternatives = Pigments.nearest(anchor, Direction.NORTH, 10);
         test.assertTrue(alternatives.size() == 10, "Picker should offer ten alternatives");
         var orderedDistances = catalog.stream()
-                .filter(f -> !(f.id().equals(anchor.id()) && f.texture().equals(anchor.texture())))
+                .map(Pigments::pickerFace).distinct()
+                .filter(f -> !f.texture().equals(anchor.texture()))
                 .mapToDouble(f -> distance(anchor, f)).sorted().limit(10).toArray();
         for (int i = 0; i < 10; i++) {
             test.assertTrue(Math.abs(orderedDistances[i] - distance(anchor, alternatives.get(i))) < 1e-10,
@@ -83,11 +85,71 @@ public class PigmentsGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
+    public void pickerCoalescesSharedTexturesByDirection(GameTestHelper test) {
+        for (Direction normal : Direction.values()) {
+            var clay = Pigments.appearance(Blocks.CLAY.defaultBlockState(), normal);
+            var candidates = Pigments.candidates(normal);
+            var nearest = Pigments.nearest(clay, normal, candidates.size());
+            Set<String> textures = new HashSet<>();
+            for (var face : nearest) {
+                test.assertTrue(face.face() == normal && textures.add(face.texture())
+                                && face.equals(Pigments.pickerFace(face)),
+                        "Nearest contains a duplicate or misplaced texture for " + normal + ": " + face);
+            }
+            var stone = Pigments.appearance(Blocks.STONE.defaultBlockState(), normal);
+            var variants = List.of(Blocks.STONE, Blocks.INFESTED_STONE, Blocks.STONE_STAIRS, Blocks.STONE_SLAB);
+            var representative = Pigments.pickerFace(stone);
+            test.assertTrue(representative != null && Pigments.state(representative).is(Blocks.STONE)
+                            && nearest.contains(representative),
+                    "The picker should represent the shared stone texture with stone for " + normal);
+            for (var variant : variants) {
+                var sampled = Pigments.appearance(variant.defaultBlockState(), normal);
+                test.assertTrue(sampled != null && Pigments.state(sampled).is(variant)
+                                && stone.texture().equals(sampled.texture())
+                                && representative.equals(Pigments.pickerFace(sampled)),
+                        "The shared stone texture should keep its exact sample and map to stone for " + variant + " / " + normal);
+            }
+            var stairs = Pigments.appearance(Blocks.STONE_STAIRS.defaultBlockState(), normal);
+            test.assertTrue(Pigments.nearest(stairs, normal, candidates.size()).stream()
+                            .noneMatch(face -> face.texture().equals(stone.texture())),
+                    "Nearest must omit the selected texture even when selected through stone stairs for " + normal);
+        }
+
+        var furnace = Blocks.FURNACE.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH);
+        var front = Pigments.appearance(furnace, Direction.NORTH);
+        var litFront = Pigments.appearance(furnace.setValue(BlockStateProperties.LIT, true), Direction.NORTH);
+        var side = Pigments.appearance(furnace.setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST), Direction.NORTH);
+        var dispenser = Blocks.DISPENSER.defaultBlockState().setValue(BlockStateProperties.FACING, Direction.EAST);
+        var dropper = Blocks.DROPPER.defaultBlockState().setValue(BlockStateProperties.FACING, Direction.EAST);
+        var dispenserSide = Pigments.appearance(dispenser, Direction.NORTH);
+        var dropperSide = Pigments.appearance(dropper, Direction.NORTH);
+        test.assertTrue(front != null && litFront != null && side != null && dispenserSide != null && dropperSide != null,
+                "The furnace, dispenser and dropper should have measured faces for this fixture");
+        test.assertTrue(Set.copyOf(List.of(front.texture(), litFront.texture(), side.texture())).size() == 3,
+                "Furnace front, lit front and side should expose distinct textures");
+        var sideRepresentative = Pigments.pickerFace(side);
+        test.assertTrue(sideRepresentative != null && sideRepresentative.equals(Pigments.pickerFace(dispenserSide))
+                        && sideRepresentative.equals(Pigments.pickerFace(dropperSide)),
+                "Furnaces, dispensers and droppers should share one picker entry for the side");
+        for (var face : List.of(front, litFront, side)) {
+            var representative = Pigments.pickerFace(face);
+            test.assertTrue(representative != null && representative.texture().equals(face.texture())
+                            && PigmentAtlas.faces(Direction.NORTH, PigmentAtlas.hue(representative)).contains(representative),
+                    "The atlas should offer furnace texture " + face.texture());
+        }
+        var matches = Pigments.nearest(front, Direction.NORTH, Pigments.candidates(Direction.NORTH).size());
+        test.assertTrue(matches.contains(Pigments.pickerFace(litFront)) && matches.contains(sideRepresentative),
+                "The lit front and side should stay available when the unlit front is selected");
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
     public void pigmentAtlasGroupsPagesAndSavesExactFaces(GameTestHelper test) {
         for (Direction normal : Direction.values()) {
             var draft = PigmentPalette.open(PigmentPalette.automatic(Blocks.STONE.defaultBlockState(), normal));
             test.assertTrue(draft.edit(PigmentPalette.ATLAS_OPEN) && draft.atlasOpen(), "Atlas should open from the editor");
             Set<Pigments.Face> seen = new HashSet<>();
+            Set<String> textures = new HashSet<>();
             for (Hue hue : Hue.values()) {
                 draft.edit(PigmentPalette.ATLAS_HUE + hue.ordinal());
                 var faces = PigmentAtlas.faces(normal, hue);
@@ -103,7 +165,8 @@ public class PigmentsGameTests implements FabricGameTest {
                     test.assertTrue(draft.atlasPage() == page && visible.equals(faces.subList(start, Math.min(start + 40, faces.size()))),
                             "Unexpected atlas page " + page + " for " + normal + " / " + hue);
                     for (var face : visible) {
-                        test.assertTrue(seen.add(face) && face.face() == normal && PigmentAtlas.hue(face) == hue,
+                        test.assertTrue(seen.add(face) && textures.add(face.texture())
+                                        && face.face() == normal && PigmentAtlas.hue(face) == hue,
                                 "Duplicate or misplaced face in " + normal + " / " + hue + ": " + face);
                         test.assertTrue(face.l() >= lightness, "Lightness must increase across atlas pages in " + hue);
                         lightness = face.l();
@@ -112,8 +175,10 @@ public class PigmentsGameTests implements FabricGameTest {
                             "Next must stop at the last page of " + hue);
                 }
             }
-            test.assertTrue(seen.equals(new HashSet<>(Pigments.candidates(normal))),
-                    "Every suggested catalog face must appear in the " + normal + " atlas");
+            var representatives = Pigments.candidates(normal).stream().map(Pigments::pickerFace).toList();
+            test.assertTrue(representatives.stream().allMatch(Objects::nonNull)
+                            && seen.equals(new HashSet<>(representatives)),
+                    "Every suggested catalog texture must have a representative in the " + normal + " atlas");
         }
         assertExactAtlasSave(test);
         test.succeed();
@@ -124,10 +189,13 @@ public class PigmentsGameTests implements FabricGameTest {
         player.getAbilities().instabuild = true;
         var brush = new ItemStack(Compat.getItemById("wands:paintbrush"));
         player.setItemInHand(InteractionHand.MAIN_HAND, brush);
-        var seed = PigmentPalette.automatic(Blocks.STONE.defaultBlockState(), Direction.WEST);
+        var stairs = Blocks.STONE_STAIRS.defaultBlockState();
+        var seed = PigmentPalette.automatic(stairs, Direction.WEST);
         var menu = new PaletteMenu(8, player.getInventory(), new PaletteMenuData(seed));
         var draft = menu.pigments;
         int selected = draft.selected() == 0 ? 1 : 0;
+        test.assertTrue(Pigments.state(draft.source()) == stairs && draft.swatches().contains(draft.source()),
+                "Sampling stairs should retain their exact state in the palette source and swatches");
         menu.clickMenuButton(player, PigmentPalette.SELECT + selected);
         var barrel = Blocks.BARREL.defaultBlockState().setValue(BarrelBlock.FACING, Direction.WEST);
         var chosen = Pigments.appearance(barrel, Direction.WEST);
@@ -151,7 +219,7 @@ public class PigmentsGameTests implements FabricGameTest {
         var reopened = PigmentPalette.open(saved.copy());
         test.assertTrue(reopened != null && reopened.source().equals(draft.source())
                         && reopened.swatches().equals(expected) && Pigments.state(reopened.swatches().get(selected)) == barrel,
-                "Saved palette must preserve the exact barrel lid block state and exposed face");
+                "Saved palette must preserve the exact sampled stairs and chosen barrel lid");
     }
 
     @GameTest(template = EMPTY_STRUCTURE)

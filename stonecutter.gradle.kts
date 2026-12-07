@@ -26,7 +26,7 @@ subprojects.map { it.name.substringBeforeLast('-') }.distinct().forEach { versio
     val reference = tools.resolve("mcpalettepicker-colors.json")
     val resources = file("src/resources_per_version/$version/resources/assets/wands/pigments")
     val generated = listOf(resources.resolve("faces.json"), resources.resolve("full_cube_models.json"),
-        tools.resolve("coverage/$version.json"))
+        resources.resolve("picker.json"), tools.resolve("coverage/$version.json"))
     val receipt = tools.resolve("stamps/$version.sha256")
     val files = listOf(generator, reference) + generated
     fun fingerprint() = (listOf(version) + files.map { file ->

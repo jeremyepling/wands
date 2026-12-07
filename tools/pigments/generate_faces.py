@@ -20,6 +20,10 @@ DIRECTIONS = {
     "south": (0, 0, 1), "west": (-1, 0, 0), "east": (1, 0, 0),
 }
 SIDE = set(DIRECTIONS) - {"up", "down"}
+PICKER_DEFAULTS = {
+    "axis": "y", "face": "floor", "facing": "north", "half": "bottom", "hinge": "left",
+    "shape": "straight", "type": "bottom",
+}
 REFERENCE = json.loads((HERE / "mcpalettepicker-colors.json").read_text(encoding="utf-8"))
 LINEAR = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4
           for v in (i / 255 for i in range(256))]
@@ -241,18 +245,37 @@ class Assets:
 
     @lru_cache(maxsize=4096)
     def open_texture(self, texture):
+        image = self.read_texture(texture)
+        if image is None:
+            return None
+        path = asset("textures", texture, ".png")
+        if path + ".mcmeta" in self.names:
+            animation = self.json(path + ".mcmeta").get("animation")
+            if animation is not None:
+                image = animation_frame(image, animation)
+        return image
+
+    def read_texture(self, texture):
         from PIL import Image
 
         path = asset("textures", texture, ".png")
         if path not in self.names:
             return None
         with Image.open(BytesIO(self.jar.read(path))) as raw:
-            image = raw.convert("RGBA")
-        if path + ".mcmeta" in self.names:
-            animation = self.json(path + ".mcmeta").get("animation")
-            if animation is not None:
-                image = animation_frame(image, animation)
-        return image
+            return raw.convert("RGBA")
+
+    @lru_cache(maxsize=4096)
+    def picker_texture(self, texture):
+        image = self.read_texture(texture)
+        if image is None:
+            return texture
+        # Hidden RGB values under fully transparent pixels do not affect the swatch.
+        alpha = image.getchannel("A")
+        image.paste((0, 0, 0, 0), mask=alpha.point([255] + [0] * 255))
+        path = asset("textures", texture, ".png") + ".mcmeta"
+        animation = self.json(path).get("animation") if path in self.names else None
+        # Keep distinct animation sheets and playback metadata even when frame zero matches.
+        return image.size, hashlib.sha256(image.tobytes()).digest(), json.dumps(animation, sort_keys=True)
 
     @lru_cache(maxsize=8192)
     def tile(self, texture, uv, color):
@@ -399,6 +422,32 @@ def full_cube_state(assets, state):
                for part in state.get("multipart", []))
 
 
+def picker_rank(row, normal, full_cube, unrotated):
+    block = row["id"].split(":", 1)[1]
+    texture = row["texture"].rsplit("/", 1)[-1]
+    owner = texture == block or texture.startswith(block + "_")
+    properties = row["properties"]
+    default_changes = sum(
+        value != PICKER_DEFAULTS.get(key, "false") for key, value in properties.items()
+        if key in PICKER_DEFAULTS or value in {"false", "true"}
+    )
+    # After the default or unrotated state, prefer showing the back, left, then right.
+    relative = 0
+    if normal in SIDE and properties.get("facing") in SIDE:
+        clockwise = ("north", "east", "south", "west")
+        relative = (clockwise.index(properties["facing"]) - clockwise.index(normal)) % 4
+        relative = {2: 0, 1: 1, 3: 2, 0: 3}[relative]
+    return (not full_cube, not owner, default_changes, not unrotated, relative,
+            len(properties), row["id"], row["texture"], tuple(properties.items()))
+
+
+def picker_groups(entries):
+    return {
+        normal: [[index for _, index in sorted(group)] for group in groups.values()]
+        for normal, groups in entries.items()
+    }
+
+
 def build_full_cube_models(jar_path, destination, version):
     with ZipFile(jar_path) as jar:
         assets = Assets(jar, version)
@@ -411,7 +460,7 @@ def build_full_cube_models(jar_path, destination, version):
     print(f"{version}: {len(blocks)} blocks with full cube models")
 
 
-def build(jar_path, destination, version):
+def build(jar_path, destination, picker, version):
     with ZipFile(jar_path) as jar:
         assets = Assets(jar, version)
         prefix = "assets/minecraft/blockstates/"
@@ -422,19 +471,26 @@ def build(jar_path, destination, version):
         representative = []
         unsupported = []
         partial = {}
+        picker_entries = {normal: defaultdict(list) for normal in DIRECTIONS}
         for path in files:
             short = path.removeprefix(prefix).removesuffix(".json")
             block = resource(short)
             cases = []
             models_seen = []
-            for properties, models in state_models(assets.json(path)):
+            unrotated = set()
+            state = assets.json(path)
+            full_cube = full_cube_state(assets, state)
+            for properties, models in state_models(state):
                 for variant in models:
                     if "model" not in variant:
                         continue
                     model = resource(variant["model"])
                     if model not in models_seen:
                         models_seen.append(model)
-                    for face, (rank, measurement) in assets.faces(block, model, variant.get("x", 0), variant.get("y", 0)).items():
+                    x, y = variant.get("x", 0), variant.get("y", 0)
+                    if not x and not y:
+                        unrotated.add(frozenset(properties.items()))
+                    for face, (rank, measurement) in assets.faces(block, model, x, y).items():
                         cases.append((properties, face, rank, measurement))
             if not cases:
                 fallback = assets.fallback(block, models_seen)
@@ -450,13 +506,25 @@ def build(jar_path, destination, version):
             for (properties, (texture, lab, source)), faces in rows.items():
                 faces.sort(key=list(DIRECTIONS).index)
                 l, a, b = (round(channel, 5) for channel in lab)
-                output.append(dict(id=block, texture=texture, face=faces, properties=dict(properties), l=l, a=a, b=b))
+                row = dict(id=block, texture=texture, face=faces, properties=dict(properties), l=l, a=a, b=b)
+                identity = assets.picker_texture(texture)
+                base_orientation = any(state >= set(properties) for state in unrotated)
+                for normal in faces:
+                    rank = picker_rank(row, normal, full_cube, base_orientation)
+                    picker_entries[normal][identity].append((rank, len(output)))
+                output.append(row)
                 totals[source] += 1
                 source_blocks[source].add(block)
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("w", encoding="utf-8", newline="\n") as handle:
         handle.write("[\n" + ",\n".join("  " + json.dumps(row, separators=(",", ":")) for row in output) + "\n]\n")
+    with picker.open("w", encoding="utf-8", newline="\n") as handle:
+        groups = picker_groups(picker_entries)
+        handle.write("{\n" + ",\n".join(
+            f'  "{normal}":[\n' + ",\n".join("    " + json.dumps(group, separators=(",", ":")) for group in entries)
+            + "\n  ]" for normal, entries in groups.items()
+        ) + "\n}\n")
     digest = hashlib.sha256(jar_path.read_bytes()).hexdigest()
     summary = dict(version=version, jar_sha256=digest, vanilla_blockstates=len(files),
                    included=len(files)-len(unsupported), rows=len(output), by_source=dict(totals),
@@ -523,13 +591,14 @@ def main():
             stage = Path(tmp)
             build_full_cube_models(jar_path, stage / "full_cube_models.json", version)
             if not args.full_cube_models_only:
-                summary = build(jar_path, stage / "faces.json", version)
+                summary = build(jar_path, stage / "faces.json", stage / "picker.json", version)
                 report = args.project / "tools/pigments/coverage" / f"{version}.json"
                 report.parent.mkdir(parents=True, exist_ok=True)
                 report.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8", newline="\n")
             for output in stage.iterdir():
                 output.replace(destination / output.name)
-        for fn in (Assets.model, Assets.full_cube_model, Assets.open_texture, Assets.tile, Assets.measure, Assets.faces):
+        for fn in (Assets.model, Assets.full_cube_model, Assets.open_texture, Assets.picker_texture,
+                   Assets.tile, Assets.measure, Assets.faces):
             fn.cache_clear()
 
 

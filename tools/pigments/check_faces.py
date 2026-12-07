@@ -29,7 +29,7 @@ def available(entry, normal, by_block):
                for row in by_block.get(block, []))
 
 
-def check(version, rows, summary, palettes):
+def check(version, rows, picker, summary, palettes):
     by_block = defaultdict(list)
     coverage = defaultdict(set)
     for row in rows:
@@ -79,7 +79,37 @@ def check(version, rows, summary, palettes):
             assert sum(available(entry, normal, by_block) for entry in palette["entries"]) >= 4, (
                 version, palette["id"], normal
             )
-    print(f"{version}: {len(by_block)} blocks and {len(rows)} face rows verified")
+
+    assert set(picker) == NORMALS, version
+    sides = {"north": "south", "south": "north", "west": "north", "east": "north"}
+    for normal, groups in picker.items():
+        assert all(group for group in groups), (version, normal)
+        indices = [index for group in groups for index in group]
+        assert sorted(indices) == [index for index, row in enumerate(rows) if normal in row["face"]], (
+            version, normal
+        )
+
+        def group_for(texture):
+            match = [group for group in groups if any(rows[index]["texture"] == "minecraft:block/" + texture
+                                                       for index in group)]
+            assert len(match) == 1, (version, normal, texture)
+            return match[0]
+
+        planks = group_for("oak_planks")
+        assert rows[planks[0]]["id"] == "minecraft:oak_planks", (version, normal)
+        assert {"minecraft:oak_stairs", "minecraft:oak_slab"} <= {rows[index]["id"] for index in planks}, (
+            version, normal
+        )
+        if normal in sides:
+            assert group_for("jukebox_side") == group_for("note_block"), (version, normal)
+            furnace = group_for("furnace_side")
+            assert rows[furnace[0]]["id"] == "minecraft:furnace", (version, normal)
+            assert rows[furnace[0]]["properties"] == {"facing": sides[normal]}, (version, normal)
+            assert sum(rows[index]["id"] == "minecraft:furnace" for index in furnace) == 3, (version, normal)
+            assert group_for("furnace_front") != group_for("furnace_front_on"), (version, normal)
+
+    group_count = sum(map(len, picker.values()))
+    print(f"{version}: {len(by_block)} blocks, {len(rows)} face rows and {group_count} picker groups verified")
 
 
 def face_path(version):
@@ -93,6 +123,7 @@ def check_archive(path, releases):
         name: SHARED / name for name in ("palettes.json", "study_palettes.json", "LICENSE-MCPalettePicker.txt")
     }
     sources["faces.json"] = face_path(version)
+    sources["picker.json"] = face_path(version).with_name("picker.json")
     with ZipFile(path) as jar:
         for name, source in sources.items():
             assert jar.read(f"{ASSETS}/{name}") == source.read_bytes(), f"{path}: stale or missing {name}"
@@ -119,6 +150,7 @@ if __name__ == "__main__":
             assert credit["kind"] == "community_palette", family
     for summary in summaries:
         version = summary["version"]
-        check(version, read(face_path(version)), summary, palettes)
+        faces = face_path(version)
+        check(version, read(faces), read(faces.with_name("picker.json")), summary, palettes)
     for jar in args.jars:
         check_archive(jar, [summary["version"] for summary in summaries])

@@ -182,7 +182,9 @@ public final class PigmentPalette {
                 select(selected);
             }
         } else if (action == ATLAS_OPEN) {
-            Face tone = swatches.get(selected);
+            Face selectedTone = swatches.get(selected);
+            Face representative = Pigments.pickerFace(selectedTone);
+            Face tone = representative == null ? selectedTone : representative;
             atlasHue = PigmentAtlas.hue(tone);
             atlasPage = Math.max(0, PigmentAtlas.faces(source.face(), atlasHue).indexOf(tone)) / ATLAS_PAGE_SIZE;
         } else if (action >= SELECT && action < SELECT + swatches.size()) {

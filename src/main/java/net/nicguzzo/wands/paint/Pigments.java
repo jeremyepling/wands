@@ -1,5 +1,6 @@
 package net.nicguzzo.wands.paint;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -130,10 +131,16 @@ public final class Pigments {
 
     public static List<Face> candidates(Direction normal) { return Holder.CATALOG.pool.get(normal); }
 
+    static List<Face> pickerFaces(Direction normal) { return Holder.CATALOG.picker.get(normal); }
+
+    /** The offered swatch for this measured face, including faces from existing personal palettes. */
+    public static Face pickerFace(Face face) { return Holder.CATALOG.representatives.get(face); }
+
     public static List<Face> nearest(Face selected, Direction normal, int count) {
         if (selected == null || count <= 0) return List.of();
-        return Holder.CATALOG.pool.get(normal).stream()
-                .filter(f -> !(f.id.equals(selected.id) && f.texture.equals(selected.texture)))
+        Face current = pickerFace(orient(selected, normal));
+        return pickerFaces(normal).stream()
+                .filter(f -> !f.equals(current))
                 .sorted(Comparator.comparingDouble(f -> f.distance(selected.l, selected.a, selected.b)))
                 .limit(count).toList();
     }
@@ -143,6 +150,8 @@ public final class Pigments {
         final Map<Block, List<Face>> byBlock = new HashMap<>();
         final Map<Direction, List<Face>> measured = new EnumMap<>(Direction.class);
         final Map<Direction, List<Face>> pool = new EnumMap<>(Direction.class);
+        final Map<Direction, List<Face>> picker = new EnumMap<>(Direction.class);
+        final Map<Face, Face> representatives = new HashMap<>();
         final Map<Direction, List<Ramp>> library = new EnumMap<>(Direction.class);
         final Map<Face, Ramp> cache = new ConcurrentHashMap<>();
         final Map<PaintStyle, Map<Face, Ramp>> styleCache = new EnumMap<>(PaintStyle.class);
@@ -159,38 +168,59 @@ public final class Pigments {
                 measured.put(normal, new ArrayList<>());
                 library.put(normal, new ArrayList<>());
             }
-            for (JsonElement row : json("faces").getAsJsonArray()) {
-                JsonObject data = row.getAsJsonObject();
+            var catalog = json("faces").getAsJsonArray();
+            Face[][] rows = new Face[catalog.size()][Direction.values().length];
+            for (int i = 0; i < rows.length; i++) {
+                JsonObject data = catalog.get(i).getAsJsonObject();
                 Map<String, String> properties = new HashMap<>();
                 if (data.has("properties")) data.getAsJsonObject("properties").entrySet()
                         .forEach(e -> properties.put(e.getKey(), e.getValue().getAsString()));
                 JsonElement faces = data.get("face");
-                if (faces.isJsonArray()) faces.getAsJsonArray().forEach(f -> add(data, properties, f.getAsString()));
-                else add(data, properties, faces.getAsString());
+                if (faces.isJsonArray()) {
+                    for (var f : faces.getAsJsonArray()) add(rows[i], data, properties, f.getAsString());
+                } else add(rows[i], data, properties, faces.getAsString());
             }
             for (var entries : byBlock.values()) {
                 entries.sort(Comparator.comparingInt((Face f) -> f.properties.size()).reversed());
             }
-            for (Direction normal : Direction.values()) {
-                // Identical pigment on several equivalent rotations needs only one entry in the picker.
-                Map<List<String>, Face> unique = new LinkedHashMap<>();
-                Map<List<String>, Face> suggestions = new LinkedHashMap<>();
-                for (Face face : measured.get(normal)) {
-                    var key = List.of(face.id, face.texture);
-                    if (suggestions.containsKey(key)) continue;
-                    // A more specific multipart selector can override a less specific face on the same state.
-                    BlockState candidate = state(face);
-                    Face visible = lookup(candidate, normal);
-                    if (visible == null || !visible.texture.equals(face.texture)) continue;
-                    unique.putIfAbsent(key, face);
-                    if (suggested(candidate)) suggestions.put(key, face);
-                }
-                measured.put(normal, List.copyOf(unique.values()));
-                pool.put(normal, List.copyOf(suggestions.values()));
-            }
+            var groups = json("picker").getAsJsonObject();
+            for (Direction normal : Direction.values())
+                indexPicker(rows, normal, groups.getAsJsonArray(normal.getSerializedName()));
             loadPalettes("palettes");
             loadPalettes("study_palettes");
             loadPalettes("brush_palettes");
+        }
+
+        private void indexPicker(Face[][] rows, Direction normal, JsonArray groups) {
+            var swatches = new ArrayList<Face>();
+            var materials = new ArrayList<Face>();
+            for (var group : groups) {
+                Face representative = null;
+                Set<String> blocks = new HashSet<>();
+                var indices = group.getAsJsonArray();
+                for (var index : indices) {
+                    Face face = rows[index.getAsInt()][normal.ordinal()];
+                    if (face == null) continue;
+                    // A more specific multipart selector can override this row on the resolved state.
+                    BlockState candidate = state(face);
+                    Face visible = lookup(candidate, normal);
+                    if (visible == null || !visible.texture.equals(face.texture)) continue;
+                    measured.get(normal).add(face);
+                    if (suggested(candidate) && blocks.add(face.id)) {
+                        materials.add(face);
+                        if (representative == null) representative = face;
+                    }
+                }
+                if (representative != null) {
+                    swatches.add(representative);
+                    for (var index : indices) {
+                        Face alias = rows[index.getAsInt()][normal.ordinal()];
+                        if (alias != null) representatives.put(alias, representative);
+                    }
+                }
+            }
+            picker.put(normal, List.copyOf(swatches));
+            pool.put(normal, List.copyOf(materials));
         }
 
         private boolean suggested(BlockState state) {
@@ -248,14 +278,14 @@ public final class Pigments {
             }
         }
 
-        private void add(JsonObject row, Map<String, String> props, String normal) {
+        private void add(Face[] directions, JsonObject row, Map<String, String> props, String normal) {
             Face face = new Face(row.get("id").getAsString(), row.get("texture").getAsString(),
                     Direction.valueOf(normal.toUpperCase(java.util.Locale.ROOT)), props,
                     row.get("l").getAsDouble(), row.get("a").getAsDouble(), row.get("b").getAsDouble());
             BlockState candidate = state(face);
             if (candidate.isAir()) return;
             byBlock.computeIfAbsent(candidate.getBlock(), ignored -> new ArrayList<>()).add(face);
-            measured.get(face.face).add(face);
+            directions[face.face.ordinal()] = face;
         }
 
         private Ramp resolve(Face anchor) {
