@@ -138,46 +138,99 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void smallWallShadowAndGradientReachTheAutomaticPaletteEnds(GameTestHelper test) {
-        var level = test.getLevel();
+    public void smallWallShadowAndGradientKeepGentlerAutomaticTones(GameTestHelper test) {
         var player = test.makeMockServerPlayerInLevel();
         PlayerWand.add_player(player);
         player.setGameMode(GameType.CREATIVE);
+        BlockPos first = test.absolutePos(new BlockPos(1, 160, 5));
+        try {
+            var small = measureWallTones(test, player, first, 6, 3);
+            var large = measureWallTones(test, player, first, 16, 12);
+            test.assertTrue(small.simpleShadow() > 0 && small.advancedShadow() > 0
+                            && small.simpleShadow() <= .055 + 1e-6 && small.advancedShadow() <= .055 + 1e-6
+                            && small.simpleShadow() < large.simpleShadow() && small.advancedShadow() < large.advancedShadow()
+                            && small.gradient() > 0 && small.gradient() <= .11 + 1e-6 && small.gradient() < large.gradient(),
+                    "Automatic stone-brick tones should stay closer to the base on the 6x3 wall than on the 16x12 wall"
+                            + " (small=" + small + ", large=" + large + ")");
+            test.succeed();
+        } finally {
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    private record TonalSpans(double simpleShadow, double advancedShadow, double gradient) {}
+
+    private static TonalSpans measureWallTones(GameTestHelper test, ServerPlayer player, BlockPos first, int width, int height) {
+        var level = test.getLevel();
         var brush = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "paintbrush")));
         player.setItemInHand(InteractionHand.MAIN_HAND, brush);
-        BlockPos first = test.absolutePos(new BlockPos(1, 160, 5));
-        BlockPos base = first.east(2);
-        BlockPos top = base.above(2);
+        player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+        BlockPos base = first.east(width / 2 - 1);
+        BlockPos top = base.above(height - 1);
+        BlockPos openTop = first.east(width - 2).above(height - 1);
         var bricks = Blocks.STONE_BRICKS.defaultBlockState();
+        double source = lightness(bricks);
         try {
-            wall(level, first, 6, 3);
-            for (int x = 0; x < 6; x++) set(level, first.east(x).above(3).north(), Blocks.SPRUCE_PLANKS);
+            wall(level, first, width, height);
+            for (int x = 0; x < width / 2; x++) set(level, first.east(x).above(height).north(), Blocks.SPRUCE_PLANKS);
             aimNorthFace(player, base.above());
             press(player, WandKeys.PAINT_DISTRIBUTION);
             press(player, WandKeys.PAINT_SELECT);
             var lock = PlayerWand.get(player).paintLock;
-            test.assertTrue(lock != null && lock.cells().size() == 18 && PaintStyle.current(player, brush) == PaintStyle.SHADOW,
-                    "A six by three wall under a solid eave must lock in simple Shadow");
+            test.assertTrue(lock != null && lock.cells().size() == width * height && PaintStyle.current(player, brush) == PaintStyle.SHADOW,
+                    "The enclosed and open sides of the wall must both be locked in simple Shadow");
             for (int amount = 35; amount < 100; amount += 5) press(player, WandKeys.PAINT_INTENSITY_UP);
-            var shadowRamp = Pigments.ramp(bricks, Direction.NORTH, PaintStyle.SHADOW);
-            var shadow = PaintService.plan(player, lock);
-            test.assertTrue(!shadowRamp.isEmpty() && shadow.getOrDefault(top, bricks) == Pigments.state(shadowRamp.getFirst()),
-                    "Full Amount on a small wall should reach the darkest measured swatch directly under the eave");
+            var simple = PaintService.plan(player, lock);
+            press(player, WandKeys.PAINT_ADVANCED_NEXT);
+            press(player, WandKeys.PAINT_ADVANCED_PREVIOUS);
+            test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.SHADOW && !PaintStyle.SHADOW.simple(brush),
+                    "Advanced reverse scroll from Runoff should select advanced Shadow");
+            for (int strength = 75; strength < 100; strength += 5) press(player, WandKeys.PAINT_STRENGTH_UP);
+            var advanced = PaintService.plan(player, lock);
+            test.assertTrue(!simple.containsKey(openTop) && !advanced.containsKey(openTop),
+                    "An uncovered top row cell should remain original in either Shadow mode");
+            double simpleDrop = source - lightness(simple.getOrDefault(top, bricks));
+            double advancedDrop = source - lightness(advanced.getOrDefault(top, bricks));
 
             press(player, WandKeys.PAINT_ADVANCED_PREVIOUS);
-            test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.GRADIENT, "Advanced reverse scroll from Shadow should select Gradient");
+            test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.GRADIENT,
+                    "Advanced reverse scroll from Shadow should select Gradient");
             for (int intensity = 30; intensity < 100; intensity += 5) press(player, WandKeys.PAINT_INTENSITY_UP);
-            var gradientRamp = Pigments.ramp(bricks, Direction.NORTH, PaintStyle.GRADIENT);
             var gradient = PaintService.plan(player, lock);
-            test.assertTrue(gradientRamp.size() > 1 && gradient.getOrDefault(base, bricks) == Pigments.state(gradientRamp.getFirst())
-                            && gradient.getOrDefault(top, bricks) == Pigments.state(gradientRamp.getLast()),
-                    "Full-intensity Gradient should reach both ends of the automatic palette on a three-row wall");
-            test.succeed();
+            double bottomLightness = lightness(gradient.getOrDefault(base, bricks));
+            double topLightness = lightness(gradient.getOrDefault(top, bricks));
+            double previous = bottomLightness;
+            boolean intermediate = false;
+            for (int row = 1; row < height; row++) {
+                double current = lightness(gradient.getOrDefault(base.above(row), bricks));
+                test.assertTrue(current >= previous - 1e-6, "Automatic gradient should step from dark to light across the wall");
+                if (current > bottomLightness && current < topLightness) intermediate = true;
+                previous = current;
+            }
+            test.assertTrue(bottomLightness < topLightness && (height == 3 || intermediate),
+                    "The vertical gradient should remain visible, with intermediate tones along the taller wall");
+            if (height == 3) {
+                var chosen = new SimpleContainer(54);
+                chosen.setItem(0, new ItemStack(Items.POLISHED_DEEPSLATE));
+                chosen.setItem(1, new ItemStack(Items.QUARTZ_BLOCK));
+                var palette = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "palette")));
+                PaletteItem.setInventory(palette, chosen, level);
+                player.setItemInHand(InteractionHand.OFF_HAND, palette);
+                var manual = PaintService.plan(player, lock);
+                test.assertTrue(manual.getOrDefault(base, bricks).is(Blocks.POLISHED_DEEPSLATE)
+                                && manual.getOrDefault(top, bricks).is(Blocks.QUARTZ_BLOCK),
+                        "The same small wall should retain deliberate high-contrast swatches when using an explicit palette");
+            }
+            return new TonalSpans(simpleDrop, advancedDrop, topLightness - bottomLightness);
         } finally {
-            eraseWall(level, first, 6, 3);
-            for (int x = 0; x < 6; x++) set(level, first.east(x).above(3).north(), Blocks.AIR);
-            PlayerWand.remove_player(player);
+            press(player, WandKeys.PAINT_CANCEL);
+            eraseWall(level, first, width, height);
+            for (int x = 0; x < width / 2; x++) set(level, first.east(x).above(height).north(), Blocks.AIR);
         }
+    }
+
+    private static double lightness(BlockState state) {
+        return Pigments.appearance(state, Direction.NORTH).l();
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
