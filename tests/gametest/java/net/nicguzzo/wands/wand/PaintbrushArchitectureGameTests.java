@@ -35,7 +35,9 @@ import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.PaintStyle;
 import net.nicguzzo.wands.paint.Pigments;
 
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 public class PaintbrushArchitectureGameTests implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
@@ -197,39 +199,67 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
                     "Advanced reverse scroll from Shadow should select Gradient");
             for (int intensity = 30; intensity < 100; intensity += 5) press(player, WandKeys.PAINT_INTENSITY_UP);
             var gradient = PaintService.plan(player, lock);
-            double bottomLightness = lightness(gradient.getOrDefault(base, bricks));
-            double topLightness = lightness(gradient.getOrDefault(top, bricks));
-            double previous = bottomLightness;
-            boolean intermediate = false;
-            for (int row = 1; row < height; row++) {
-                double current = lightness(gradient.getOrDefault(base.above(row), bricks));
-                test.assertTrue(current >= previous - 1e-6, "Automatic gradient should step from dark to light across the wall");
-                if (current > bottomLightness && current < topLightness) intermediate = true;
-                previous = current;
+            var bands = gradientBands(gradient, first, width, height, bricks);
+            test.assertTrue(gradient.equals(PaintService.plan(player, lock)) && bands.meanSpan() > 0,
+                    "A stable plan should keep the average upper row lighter than the average lower row");
+            if (height > 3) {
+                test.assertTrue(bands.mixedRows() >= height / 2 && bands.interlockedRows() >= 3
+                                && bands.solidSlabs() == 0 && bands.mixedEndpoint(),
+                        "The taller gradient should interlock adjacent tones without broad uniform rows or forced endpoints: " + bands);
             }
-            test.assertTrue(bottomLightness < topLightness && (height == 3 || intermediate),
-                    "The vertical gradient should remain visible, with intermediate tones along the taller wall");
             if (height == 3) {
                 test.assertTrue(java.util.stream.Stream.of(simple, advanced, gradient).flatMap(plan -> plan.values().stream())
                                 .allMatch(state -> Math.abs(lightness(state) - source) <= .055 + 1e-6),
                         "Every automatic swatch on the small wall should stay within 0.055 OKLab lightness of the brick");
-                var chosen = new SimpleContainer(54);
-                chosen.setItem(0, new ItemStack(Items.POLISHED_DEEPSLATE));
-                chosen.setItem(1, new ItemStack(Items.QUARTZ_BLOCK));
-                var palette = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "palette")));
-                PaletteItem.setInventory(palette, chosen, level);
-                player.setItemInHand(InteractionHand.OFF_HAND, palette);
-                var manual = PaintService.plan(player, lock);
-                test.assertTrue(manual.getOrDefault(base, bricks).is(Blocks.POLISHED_DEEPSLATE)
-                                && manual.getOrDefault(top, bricks).is(Blocks.QUARTZ_BLOCK),
-                        "The same small wall should retain deliberate high-contrast swatches when using an explicit palette");
             }
-            return new TonalSpans(simpleDrop, advancedDrop, topLightness - bottomLightness);
+
+            var chosen = new SimpleContainer(54);
+            chosen.setItem(0, new ItemStack(Items.POLISHED_DEEPSLATE, height == 3 ? 1 : 3));
+            chosen.setItem(1, new ItemStack(Items.QUARTZ_BLOCK));
+            var palette = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "palette")));
+            PaletteItem.setInventory(palette, chosen, level);
+            player.setItemInHand(InteractionHand.OFF_HAND, palette);
+            var manual = PaintService.plan(player, lock);
+            var manualBands = gradientBands(manual, first, width, height, bricks);
+            long dark = manual.values().stream().filter(state -> state.is(Blocks.POLISHED_DEEPSLATE)).count();
+            long light = manual.values().stream().filter(state -> state.is(Blocks.QUARTZ_BLOCK)).count();
+            test.assertTrue(manual.size() == width * height && dark + light == manual.size() && dark > 0 && light > 0
+                            && manualBands.meanSpan() > 0
+                            && (height == 3 ? manualBands.meanSpan() > bands.meanSpan() : dark > light && manualBands.interlockedRows() > 0),
+                    "Explicit gradients should preserve high-contrast small palettes and weighted, overlapping large transitions: " + manualBands);
+            return new TonalSpans(simpleDrop, advancedDrop, bands.meanSpan());
         } finally {
             press(player, WandKeys.PAINT_CANCEL);
             eraseWall(level, first, width, height);
             for (int x = 0; x < width / 2; x++) set(level, first.east(x).above(height).north(), Blocks.AIR);
         }
+    }
+
+    private record GradientBands(double meanSpan, int mixedRows, int interlockedRows, int solidSlabs, boolean mixedEndpoint) {}
+
+    private static GradientBands gradientBands(Map<BlockPos, BlockState> plan, BlockPos first,
+                                                int width, int height, BlockState source) {
+        Set<Double> previous = Set.of();
+        int mixedRows = 0, interlockedRows = 0, solidSlabs = 0;
+        boolean mixedEndpoint = false;
+        double bottom = 0, top = 0;
+        for (int y = 0; y < height; y++) {
+            var tones = new HashSet<Double>();
+            double total = 0;
+            for (int x = 0; x < width; x++) {
+                double tone = lightness(plan.getOrDefault(first.offset(x, y, 0), source));
+                tones.add(tone);
+                total += tone;
+            }
+            if (tones.size() > 1) mixedRows++;
+            if (tones.stream().filter(previous::contains).count() > 1) interlockedRows++;
+            if (tones.size() == 1 && tones.equals(previous)) solidSlabs++;
+            if (y == 0) bottom = total / width;
+            if (y == height - 1) top = total / width;
+            if ((y == 0 || y == height - 1) && tones.size() > 1) mixedEndpoint = true;
+            previous = tones;
+        }
+        return new GradientBands(top - bottom, mixedRows, interlockedRows, solidSlabs, mixedEndpoint);
     }
 
     private static double lightness(BlockState state) {
