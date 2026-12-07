@@ -1,0 +1,33 @@
+package net.nicguzzo.wands.testclient;
+
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonInfo;
+import net.nicguzzo.wands.testclient.mixin.KeyboardInput;
+import net.nicguzzo.wands.testclient.mixin.MouseInput;
+
+final class ClientInput {
+    static Screen screen(Minecraft client) { return client.screen; }
+
+    static void setScreen(Minecraft client, Screen screen) { client.setScreen(screen); }
+
+    static void clearToasts(Minecraft client) { client.getToastManager().clear(); }
+
+    static RenderTarget renderTarget(Minecraft client) { return client.getMainRenderTarget(); }
+
+    static void keyJ(Minecraft client, int action, int modifiers) {
+        ((KeyboardInput) client.keyboardHandler).paletteTest$keyPress(
+                client.getWindow().handle(), action, new KeyEvent(InputConstants.KEY_J, 0, modifiers));
+    }
+
+    static void move(Minecraft client, double x, double y) {
+        ((MouseInput) client.mouseHandler).paletteTest$move(client.getWindow().handle(), x, y);
+    }
+
+    static void button(Minecraft client, MouseButtonInfo button, int action) {
+        ((MouseInput) client.mouseHandler).paletteTest$button(client.getWindow().handle(), button, action);
+    }
+}

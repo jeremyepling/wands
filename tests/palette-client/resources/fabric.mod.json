@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "wands-palette-client-test",
+  "version": "1.0.0",
+  "name": "Building Wands Palette Client Test",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["net.nicguzzo.wands.testclient.PaletteClientTest"]
+  },
+  "mixins": ["wands-palette-client-test.mixins.json"],
+  "depends": {"wands": "*", "fabric-lifecycle-events-v1": "*"}
+}
