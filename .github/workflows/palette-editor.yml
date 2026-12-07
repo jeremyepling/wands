@@ -25,13 +25,14 @@ jobs:
       - name: Install client test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri libegl-mesa0 mesa-vulkan-drivers
           python -m pip install Pillow
       - name: Click the palette editor in Minecraft
         timeout-minutes: 15
         env:
           LIBGL_ALWAYS_SOFTWARE: "true"
           SDL_VIDEO_DRIVER: x11
+          SDL_VIDEO_X11_FORCE_EGL: "1"
           SDL_AUDIO_DRIVER: dummy
         run: xvfb-run -a -s "-screen 0 1920x1080x24" ./gradlew "-Dorg.gradle.java.home=$JAVA_HOME" ":${{ matrix.target }}:runPaletteClientTest"
       - uses: actions/upload-artifact@v5
