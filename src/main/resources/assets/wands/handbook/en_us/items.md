@@ -139,7 +139,9 @@ Aim at the same face of your last surface and right-click to reuse its outline, 
 
 The atlas heading shows which face you sampled. A barrel lid can turn to face a wall. A smithing table's bottom can only face down, so aim at a ceiling from below to choose that texture. When painting another side with a saved palette, the brush skips swatches it cannot turn toward that side.
 
-A fresh brush starts in Texture at 20% Amount. Hold Alt and scroll to change how the brush paints a wall. Shadow darkens blocks beneath projecting beams or eaves. Runoff leaves trails under projecting edges. Ground Weathering follows nearby outdoor terrain. Each wall treatment starts at 35% Amount. Use Texture on walls, floors and ceilings.
+A fresh brush starts in Texture at 20% Amount. Hold Alt and scroll to cycle paint styles. Texture 2 starts at 35% Amount and lays down broad patches of close tones. Beneath a projecting beam or eave, it gathers darker tones in a band. Increase Amount to fill in more of the same pattern. Both Texture styles work on walls, floors and ceilings.
+
+Shadow darkens blocks beneath projecting beams or eaves. Runoff leaves trails under projecting edges. Ground Weathering follows nearby outdoor terrain. These wall treatments start at 35% Amount.
 
 Use {key:wand_mode} to switch to Rectangle. Click two opposite corners on the same plane to include matching blocks on both sides of a beam. Air, windows and framing keep their shape.
 

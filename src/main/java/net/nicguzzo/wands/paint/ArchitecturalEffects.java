@@ -95,7 +95,7 @@ public final class ArchitecturalEffects {
             BlockState front = at(outside);
             if (wall == null || !wall.is(selection.original(cell)) || front == null || !front.isAir()) return 0;
             return switch (style) {
-                case SHADOW, RUNOFF -> belowProjection(cell, outside);
+                case SHADOW, TEXTURE_2, RUNOFF -> belowProjection(cell, outside);
                 case GROUND -> aboveGround(outside);
                 default -> 0;
             };
@@ -109,7 +109,7 @@ public final class ArchitecturalEffects {
                 Projection projection = projection(top);
                 if (projection != Projection.NONE) {
                     double gap = distance - 1 + projection.bottom;
-                    if (style == PaintStyle.SHADOW) return projection.coverage * fade(gap, reach);
+                    if (style != PaintStyle.RUNOFF) return projection.coverage * fade(gap, reach);
                     return streak(lip, gap) * projection.coverage;
                 }
                 if (style == PaintStyle.RUNOFF) {
