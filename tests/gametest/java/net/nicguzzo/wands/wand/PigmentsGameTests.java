@@ -204,7 +204,17 @@ public class PigmentsGameTests implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
     public void automaticSpecialEffectsUseMaterialSpecificPalettesAndUprightBasalt(GameTestHelper test) {
         var brick = Blocks.STONE_BRICKS.defaultBlockState();
+        var boneBlock = Blocks.BONE_BLOCK.defaultBlockState();
         var basalt = Blocks.POLISHED_BASALT.defaultBlockState();
+        var quietMasonry = Pigments.ramp(brick, Direction.NORTH, PaintStyle.TEXTURE).stream()
+                .map(Pigments::state).map(state -> state.getBlock()).toList();
+        var quietIvory = Pigments.ramp(boneBlock, Direction.NORTH, PaintStyle.TEXTURE).stream()
+                .map(Pigments::state).map(state -> state.getBlock()).toList();
+        test.assertTrue(quietMasonry.containsAll(List.of(Blocks.STONE_BRICKS, Blocks.STONE, Blocks.ANDESITE))
+                        && quietMasonry.stream().noneMatch(block -> block == Blocks.ACACIA_WOOD || block == Blocks.COBBLED_DEEPSLATE)
+                        && quietIvory.containsAll(List.of(Blocks.BONE_BLOCK, Blocks.SMOOTH_QUARTZ, Blocks.CALCITE))
+                        && !quietIvory.contains(Blocks.COBBLED_DEEPSLATE),
+                "Normal Texture should use close stone and ivory palettes without introducing deep shade accents");
         for (var effect : List.of(PaintStyle.SHADOW, PaintStyle.RUNOFF)) {
             var masonry = Pigments.ramp(brick, Direction.NORTH, effect).stream().map(Pigments::state).toList();
             test.assertTrue(masonry.stream().map(state -> state.getBlock()).toList().containsAll(List.of(
@@ -215,14 +225,14 @@ public class PigmentsGameTests implements FabricGameTest {
                             && masonry.stream().filter(state -> state.is(Blocks.ACACIA_WOOD))
                             .allMatch(state -> state == Blocks.ACACIA_WOOD.defaultBlockState()),
                     effect + " should use quiet masonry pigments with upright polished basalt and acacia bark");
-            var bone = Pigments.ramp(Blocks.BONE_BLOCK.defaultBlockState(), Direction.NORTH, effect)
+            var bone = Pigments.ramp(boneBlock, Direction.NORTH, effect)
                     .stream().map(Pigments::state).map(state -> state.getBlock()).toList();
             test.assertTrue(bone.containsAll(List.of(Blocks.SANDSTONE, Blocks.STRIPPED_BIRCH_LOG)),
                     effect + " should keep bone in a pale sandstone and birch range");
         }
         var masonryGround = Pigments.ramp(brick, Direction.NORTH, PaintStyle.GROUND).stream()
                 .map(Pigments::state).map(state -> state.getBlock()).toList();
-        var boneGround = Pigments.ramp(Blocks.BONE_BLOCK.defaultBlockState(), Direction.NORTH, PaintStyle.GROUND)
+        var boneGround = Pigments.ramp(boneBlock, Direction.NORTH, PaintStyle.GROUND)
                 .stream().map(Pigments::state).map(state -> state.getBlock()).toList();
         var moss = Set.of(Blocks.MOSSY_STONE_BRICKS, Blocks.MOSSY_COBBLESTONE);
         test.assertTrue(masonryGround.stream().anyMatch(moss::contains) && boneGround.stream().noneMatch(moss::contains),
