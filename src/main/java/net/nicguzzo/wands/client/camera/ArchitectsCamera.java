@@ -9,6 +9,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -17,6 +18,7 @@ import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.client.WandsModClient;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.ArchitectsCameraItem;
+import net.nicguzzo.wands.items.CameraLensItem;
 import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
@@ -39,6 +41,7 @@ public final class ArchitectsCamera {
     private static ClientLevel level;
     private static ClientPacketListener permittedConnection;
     private static UUID permittedWorld;
+    private static boolean serverBlockCollision = true;
     private static Path attemptedLocation;
     private static Pose pose;
     private static Pose transitionOrigin;
@@ -60,6 +63,7 @@ public final class ArchitectsCamera {
     static float divider = 0.5f;
     private static long lastFlightFrame;
     private static boolean handheldRaise;
+    private static float playerHealth;
 
     private ArchitectsCamera() {}
 
@@ -85,19 +89,38 @@ public final class ArchitectsCamera {
     }
 
     private static boolean allowed(Minecraft client) {
-        return client.player != null && client.player.isCreative() && client.player.isAlive()
-                && !client.player.isPassenger() && !client.player.isSleeping() && client.getCameraEntity() == client.player
+        return client.player != null && client.gameMode != null && client.player.isAlive()
+                && (client.player.isCreative() || client.gameMode.getPlayerMode() == GameType.SURVIVAL
+                && holdingCamera(client))
+                && !client.player.isPassenger() && !client.player.isSleeping() && !client.player.isUsingItem()
+                && client.getCameraEntity() == client.player
                 && !WandsMod.config.disable_architects_camera
                 && (client.getSingleplayerServer() != null || client.getConnection() != null
                 && client.getConnection() == permittedConnection && permittedWorld != null);
     }
 
+    private static boolean holdingCamera(Minecraft client) {
+        return client.player != null && client.player.getMainHandItem().getItem() instanceof ArchitectsCameraItem;
+    }
+
+    private static boolean canUseLens(Lens candidate) {
+        var player = game().player;
+        return candidate == Lens.CLEAR || player != null && (player.isCreative()
+                || player.getInventory().contains(CameraLensItem::isGrayscale));
+    }
+
+    private static boolean blockCollision() {
+        return game().getSingleplayerServer() != null
+                ? WandsMod.config.architects_camera_block_collision
+                : serverBlockCollision;
+    }
+
     public static boolean use(Minecraft client) {
         if (active()) return true;
-        if (client.player == null || !(client.player.getMainHandItem().getItem() instanceof ArchitectsCameraItem)) return false;
+        if (!holdingCamera(client)) return false;
         if (waitingForUseRelease) return true;
         if (!allowed(client) || book == null) {
-            message("Architect’s Camera requires Creative mode and world permission.");
+            message("Camera Mode requires Survival or Creative, world permission, and idle hands.");
             return true;
         }
         var p = client.player;
@@ -115,6 +138,7 @@ public final class ArchitectsCamera {
     private static void begin(Pose start) {
         if (!active()) {
             raisedAt = now();
+            playerHealth = game().player.getHealth() + game().player.getAbsorptionAmount();
             lastFlightFrame = 0;
             if (game().gameMode != null) game().gameMode.stopDestroyBlock();
             game().player.playSound(SoundEvents.SPYGLASS_USE, 0.6f, 0.9f);
@@ -124,11 +148,14 @@ public final class ArchitectsCamera {
 
     public static boolean leave() {
         if (pose == null && !selector) return false;
+        if (active()) discardGameClicks(game());
         pose = null;
         handheldRaise = false;
         transitionOrigin = null;
         selected = null;
         selector = false;
+        switchTicks = 0;
+        wasSwitchDown = false;
         comparison = Comparison.LIVE;
         flying = false;
         waitingForUseRelease = game().options.keyUse.isDown();
@@ -140,20 +167,31 @@ public final class ArchitectsCamera {
         if (client.getConnection() != permittedConnection) {
             permittedConnection = null;
             permittedWorld = null;
+            serverBlockCollision = true;
         }
         if (!active() && !client.options.keyUse.isDown()) waitingForUseRelease = false;
         if (client.level != level) {
-            leave();
+            closeObservation(client);
             CameraPlates.clearTextures();
             level = client.level;
         }
         loadBook(client);
         if (!allowed(client) || book == null) {
-            leave();
+            closeObservation(client);
             return;
         }
+        if (active()) {
+            float health = client.player.getHealth() + client.player.getAbsorptionAmount();
+            if (health < playerHealth) {
+                closeObservation(client);
+                message("Camera Mode closed because you took damage.");
+                return;
+            }
+            playerHealth = health;
+            if (!canUseLens(lens)) lens = Lens.CLEAR;
+        }
         if (active() && !available(currentPose().position())) {
-            leave();
+            closeObservation(client);
             message("Camera view is unavailable.");
         }
         if (client.screen != null || client.getOverlay() != null) {
@@ -184,13 +222,20 @@ public final class ArchitectsCamera {
         if (WandsModClient.wand_menu_km.consumeClick()) client.setScreen(new CameraScreen());
     }
 
-    public static void receiveWorld(String id) {
+    private static void closeObservation(Minecraft client) {
+        leave();
+        if (client.screen instanceof CameraScreen) client.setScreen(null);
+    }
+
+    public static void receiveWorld(String id, boolean collision) {
         try {
             permittedWorld = UUID.fromString(id);
             permittedConnection = game().getConnection();
+            serverBlockCollision = collision;
         } catch (IllegalArgumentException e) {
             permittedWorld = null;
             permittedConnection = null;
+            serverBlockCollision = true;
         }
     }
 
@@ -221,7 +266,11 @@ public final class ArchitectsCamera {
     public static void input(Minecraft client) {
         boolean use = client.options.keyUse.consumeClick();
         if (!client.options.keyUse.isDown()) waitingForUseRelease = false;
-        if (use && !waitingForUseRelease && flying && !selector && comparison == Comparison.LIVE) deploy();
+        if (use && allowed(client) && !waitingForUseRelease && flying && !selector && comparison == Comparison.LIVE) deploy();
+        discardGameClicks(client);
+    }
+
+    private static void discardGameClicks(Minecraft client) {
         for (KeyMapping mapping : client.options.keyMappings) {
             if (mapping != switchView && mapping != switchLens && mapping != shutter && mapping != comparisonKey
                     && mapping != WandsModClient.wand_menu_km) {
@@ -255,6 +304,10 @@ public final class ArchitectsCamera {
         if (comparison != Comparison.LIVE || selector || CameraPlates.capturing()) return;
         pose = new Pose(pose.position(), pose.yaw() + (float) dx * 0.15f, pose.pitch() + (float) dy * 0.15f, pose.fov());
         transitionOrigin = null;
+    }
+
+    public static void screenOpened(net.minecraft.client.gui.screens.Screen screen) {
+        if (active() && screen != null && !(screen instanceof CameraScreen)) leave();
     }
 
     public static void advanceFlight() {
@@ -306,7 +359,7 @@ public final class ArchitectsCamera {
                 if (!level.hasChunk(x, z)) return false;
             }
         }
-        return level.getWorldBorder().isWithinBounds(box) && level.noCollision(box);
+        return level.getWorldBorder().isWithinBounds(box) && (!blockCollision() || level.noCollision(box));
     }
 
     public static Pose currentPose() {
@@ -385,7 +438,7 @@ public final class ArchitectsCamera {
     }
 
     static void open(View view) {
-        if (view == null || !view.dimension().equals(dimension()) || !available(view.pose().position())) {
+        if (!allowed(game()) || view == null || !view.dimension().equals(dimension()) || !available(view.pose().position())) {
             message("No available camera in this dimension.");
             return;
         }
@@ -395,7 +448,7 @@ public final class ArchitectsCamera {
         selected = view;
         book.selected = view.id();
         save();
-        lens = view.lens();
+        lens = canUseLens(view.lens()) ? view.lens() : Lens.CLEAR;
         flying = false;
         begin(view.pose());
         transitionOrigin = previous != null && previous.position().distanceTo(pose.position()) < 2 ? previous : null;
@@ -454,7 +507,12 @@ public final class ArchitectsCamera {
     }
 
     static void changeLens() {
-        lens = Lens.values()[(lens.ordinal() + 1) % Lens.values().length];
+        Lens next = Lens.values()[(lens.ordinal() + 1) % Lens.values().length];
+        if (!canUseLens(next)) {
+            message("Carry a grayscale lens to use these optics.");
+            return;
+        }
+        lens = next;
         lensAt = now();
         click(1.2f);
         if (selected != null) replace(new View(selected.id(), selected.dimension(), selected.name(), selected.color(),

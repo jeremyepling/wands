@@ -1,5 +1,7 @@
 # Architect’s Camera client fixture
 
+For a separate check of Survival crafting, controls, and collision, use the [Survival camera regression](SURVIVAL.md).
+
 Use this lodge in a disposable Minecraft 26.1.2 Fabric world with Building Wands. The data pack builds a sandstone and timber lodge with a deepslate roof, copper ridge and porch, two colors of window glass, a brick chimney, and a garden courtyard. The scene gives you roof and window details to inspect and a sandstone wall section to repaint.
 
 ## Setup

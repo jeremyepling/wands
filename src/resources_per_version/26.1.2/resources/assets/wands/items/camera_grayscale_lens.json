@@ -1,0 +1,6 @@
+{
+    "model": {
+        "type": "minecraft:model",
+        "model": "wands:item/camera_grayscale_lens"
+    }
+}

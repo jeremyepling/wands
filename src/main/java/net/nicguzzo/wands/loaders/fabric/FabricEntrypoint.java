@@ -116,6 +116,10 @@ public class FabricEntrypoint implements ModInitializer {
         //?if = 26.1.2 {
         Item camera = Registry.register(BuiltInRegistries.ITEM, net.nicguzzo.wands.items.ArchitectsCameraItem.ID.id(),
                 net.nicguzzo.wands.items.ArchitectsCameraItem.create());
+        Item clearLens = Registry.register(BuiltInRegistries.ITEM, net.nicguzzo.wands.items.CameraLensItem.CLEAR_ID.id(),
+                net.nicguzzo.wands.items.CameraLensItem.create(net.nicguzzo.wands.items.CameraLensItem.CLEAR_ID));
+        Item grayscaleLens = Registry.register(BuiltInRegistries.ITEM, net.nicguzzo.wands.items.CameraLensItem.GRAYSCALE_ID.id(),
+                net.nicguzzo.wands.items.CameraLensItem.create(net.nicguzzo.wands.items.CameraLensItem.GRAYSCALE_ID));
         //?}
         Item PAINTBRUSH_ITEM = Registry.register(BuiltInRegistries.ITEM, WandsMod.paintbrush_id.id(), net.nicguzzo.wands.items.PaintbrushItem.create());
         Item PALETTE_ITEM = Registry.register(BuiltInRegistries.ITEM, WandsMod.palette_id.id(), PaletteItem.create());
@@ -142,6 +146,8 @@ public class FabricEntrypoint implements ModInitializer {
             output.accept(PAINTBRUSH_ITEM);
             //?if = 26.1.2 {
             output.accept(camera);
+            output.accept(clearLens);
+            output.accept(grayscaleLens);
             //?}
             output.accept(BLUEPRINT_ITEM);
         })

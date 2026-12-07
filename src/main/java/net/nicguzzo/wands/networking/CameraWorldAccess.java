@@ -13,6 +13,7 @@ import java.util.UUID;
 
 public final class CameraWorldAccess {
     public static final String KEY = "WandsArchitectsCameraWorld";
+    public static final String BLOCK_COLLISION = "WandsArchitectsCameraBlockCollision";
 
     private CameraWorldAccess() {}
 
@@ -28,6 +29,7 @@ public final class CameraWorldAccess {
             UUID worldId = UUID.fromString(Files.readString(idFile));
             CompoundTag access = new CompoundTag();
             access.putString(KEY, worldId.toString());
+            access.putBoolean(BLOCK_COLLISION, config.architects_camera_block_collision);
             Networking.SendPlayerData(player, access);
         } catch (IOException | IllegalArgumentException e) {
             WandsMod.LOGGER.warn("Could not enable Architect's Camera for the joining player", e);

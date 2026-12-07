@@ -33,6 +33,11 @@ public abstract class ChalkInputMixin {
     *///?}
 
     //?if = 26.1.2 {
+    @Inject(method = "setScreen", at = @At("HEAD"))
+    private void wandsCameraScreenChanged(net.minecraft.client.gui.screens.Screen screen, CallbackInfo ci) {
+        net.nicguzzo.wands.client.camera.ArchitectsCamera.screenOpened(screen);
+    }
+
     @Inject(method = "handleKeybinds", at = @At("HEAD"), cancellable = true)
     private void wandsCameraInput(CallbackInfo ci) {
         if (net.nicguzzo.wands.client.camera.ArchitectsCamera.active()) {

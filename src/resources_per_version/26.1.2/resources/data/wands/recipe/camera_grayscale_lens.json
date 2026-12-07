@@ -1,0 +1,13 @@
+{
+    "type": "minecraft:crafting_shapeless",
+    "category": "misc",
+    "ingredients": [
+        "wands:camera_clear_lens",
+        "minecraft:gray_dye",
+        "minecraft:amethyst_shard"
+    ],
+    "result": {
+        "id": "wands:camera_grayscale_lens",
+        "count": 1
+    }
+}

@@ -74,7 +74,7 @@ public final class CameraOverlay {
             gui.fill(w / 2, h / 2 - 4, w / 2 + 1, h / 2 + 5, 0x99ffe5ac);
         }
         float turn = (1 - Mth.clamp((now() - lensAt) / 180f, 0, 1)) * 0.65f;
-        var icon = CameraPlates.id("textures/gui/lens_" + lens.name().toLowerCase(Locale.ROOT) + ".png");
+        var icon = CameraPlates.id("textures/item/lens_" + lens.name().toLowerCase(Locale.ROOT) + ".png");
         gui.pose().pushMatrix().translate(15, 15).rotate(turn).translate(-15, -15);
         gui.blit(RenderPipelines.GUI_TEXTURED, icon, 7, 7, 0, 0, 16, 16, 16, 16);
         gui.pose().popMatrix();
