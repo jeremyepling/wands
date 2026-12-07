@@ -17,6 +17,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class MouseScrollMixin {
     @Shadow @Final private Minecraft minecraft;
 
+    //?if = 26.1.2 {
+    @org.spongepowered.asm.mixin.injection.Redirect(method = "turnPlayer", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/player/LocalPlayer;turn(DD)V"))
+    private void wandsTurnCamera(net.minecraft.client.player.LocalPlayer player, double x, double y) {
+        if (net.nicguzzo.wands.client.camera.ArchitectsCamera.active()) net.nicguzzo.wands.client.camera.ArchitectsCamera.rotate(x, y);
+        else player.turn(x, y);
+    }
+    //?}
+
     @Inject(method = "onScroll", at = @At("HEAD"), cancellable = true)
     private void wandsScroll(long window, double horizontal, double vertical, CallbackInfo ci) {
         if (window != Compat.getWindow() || vertical == 0 || minecraft.player == null || minecraft.level == null) return;
@@ -24,6 +33,12 @@ public abstract class MouseScrollMixin {
         /*if (minecraft.gui.screen() != null || minecraft.gui.overlay() != null) return;
         *///?}else{
         if (minecraft.screen != null || minecraft.getOverlay() != null) return;
+        //?}
+        //?if = 26.1.2 {
+        if (net.nicguzzo.wands.client.camera.ArchitectsCamera.scroll(vertical)) {
+            ci.cancel();
+            return;
+        }
         //?}
         if (PaintClient.scroll(minecraft, vertical) || ExtrudeClient.scroll(minecraft, vertical) || ChalkClient.scroll(minecraft, vertical)) ci.cancel();
     }

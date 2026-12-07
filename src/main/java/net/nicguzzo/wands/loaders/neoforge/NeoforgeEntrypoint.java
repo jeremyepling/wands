@@ -101,6 +101,10 @@ public class NeoforgeEntrypoint {
             MagicBagItem::create_tier_3);
 
     public static final Supplier<net.nicguzzo.wands.items.ChalkItem> CHALK_ITEM = ITEMS.register(WandsMod.chalk_str, net.nicguzzo.wands.items.ChalkItem::create);
+    //?if = 26.1.2 {
+    public static final Supplier<net.nicguzzo.wands.items.ArchitectsCameraItem> CAMERA_ITEM =
+            ITEMS.register(net.nicguzzo.wands.items.ArchitectsCameraItem.NAME, net.nicguzzo.wands.items.ArchitectsCameraItem::create);
+    //?}
     public static final Supplier<net.nicguzzo.wands.items.PaintbrushItem> PAINTBRUSH_ITEM = ITEMS.register(WandsMod.paintbrush_str, net.nicguzzo.wands.items.PaintbrushItem::create);
 
     public static final Supplier<PaletteItem> PALETTE_ITEM = ITEMS.register(WandsMod.palette_str,
@@ -129,6 +133,9 @@ public class NeoforgeEntrypoint {
         output.accept(PALETTE_ITEM.get());
         output.accept(CHALK_ITEM.get());
         output.accept(PAINTBRUSH_ITEM.get());
+        //?if = 26.1.2 {
+        output.accept(CAMERA_ITEM.get());
+        //?}
         output.accept(BLUEPRINT_ITEM.get());
     })
     .build()

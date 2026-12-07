@@ -69,6 +69,8 @@ public class LevelRendererMixin {
     public void renderLevel(GraphicsResourceAllocator resourceAllocator, DeltaTracker deltaTracker, boolean renderOutline, CameraRenderState cameraState, Matrix4fc modelViewMatrix, GpuBufferSlice terrainFog, Vector4f fogColor, boolean shouldRenderSky, net.minecraft.client.renderer.chunk.ChunkSectionsToRender chunkSectionsToRender, CallbackInfo ci){
         posestack.setIdentity();
         posestack.mulPose(modelViewMatrix);
+        net.nicguzzo.wands.client.camera.CameraMountRender.render(posestack, renderBuffers.bufferSource(), cameraState.pos);
+        if (net.nicguzzo.wands.client.camera.ArchitectsCamera.active()) return;
         if(ClientRender.wand != null) {
             ClientRender.render(posestack, renderBuffers.bufferSource());
         }

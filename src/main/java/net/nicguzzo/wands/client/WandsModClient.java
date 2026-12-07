@@ -154,6 +154,9 @@ public class WandsModClient {
         keys.put(handbook_km, WandsMod.WandKeys.HANDBOOK);
 
         keys.forEach((km, v) -> Compat.register_key((KeyMapping) km));
+        //?if = 26.1.2 {
+        net.nicguzzo.wands.client.camera.ArchitectsCamera.registerKeys();
+        //?}
 
         // Build reverse lookup: WandKeys -> KeyMapping
         keys.forEach((km, v) -> reverseKeys.put((WandsMod.WandKeys) v, (KeyMapping) km));
@@ -169,6 +172,9 @@ public class WandsModClient {
     }
 
     static public void render_hud(GuiGraphicsExtractor gui){
+        //?if = 26.1.2 {
+        if (net.nicguzzo.wands.client.camera.ArchitectsCamera.active()) return;
+        //?}
         if (PaintClient.hud(gui)) return;
         WandsModClient.render_wand_info(gui);
         if (ExtrudeClient.hud(gui)) return;
@@ -205,6 +211,13 @@ public class WandsModClient {
             sanitizeLegacyUnboundKeys(client);
         }
         *///?}
+        //?if = 26.1.2 {
+        net.nicguzzo.wands.client.camera.ArchitectsCamera.tick(client);
+        if (net.nicguzzo.wands.client.camera.ArchitectsCamera.active()) {
+            prevKeyState.clear();
+            return;
+        }
+        //?}
         PaintClient.tick(client);
         ChalkClient.tick(client);
         ExtrudeClient.tick(client);
