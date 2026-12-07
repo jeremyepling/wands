@@ -38,6 +38,14 @@ final class OrganicBlend {
         return amount >= 100 || amount > 0 && field(pos, 6) > .86 - .72 * amount / 100;
     }
 
+    static double gradientOffset(BlockPos pos) {
+        // Broad lobes move neighboring rows together; the smaller field breaks up their edges.
+        double x = pos.getX(), y = pos.getY(), z = pos.getZ();
+        double broad = noise(.18 * x + 17.4, .12 * y, .18 * z - 9.7);
+        double edge = noise(.43 * x - 28.2, .36 * y + 11.5, .43 * z);
+        return .21 * broad + .07 * edge;
+    }
+
     static double field(BlockPos pos, int patchSize) {
         double scale = 0.51 / patchSize;
         double x = pos.getX() * scale, y = pos.getY() * scale, z = pos.getZ() * scale;

@@ -251,11 +251,8 @@ public final class PaintService {
             minY = Math.min(minY, pos.getY());
             maxY = Math.max(maxY, pos.getY());
         }
-        if (materials.distribution() == PaintMaterials.Distribution.VERTICAL_GRADIENT) {
-            if (selection.face().getAxis() == net.minecraft.core.Direction.Axis.Y) return Map.of();
-            // A one-row vertical wall uses the bottom swatch.
-            if (minY == maxY) maxY++;
-        }
+        if (materials.distribution() == PaintMaterials.Distribution.VERTICAL_GRADIENT
+                && selection.face().getAxis() == Direction.Axis.Y) return Map.of();
         Map<BlockPos, BlockState> changes = new LinkedHashMap<>();
         for (BlockPos pos : selection.cells()) {
             if (!PaintMaterials.affects(pos, intensity)
