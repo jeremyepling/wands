@@ -4,10 +4,14 @@ import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.BarrelBlock;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.menues.PaletteMenu;
@@ -215,7 +219,7 @@ public class PigmentsGameTests implements FabricGameTest {
                         && !draft.atlasOpen() && draft.swatches().equals(expected),
                 "Picking a face must return to the editor with only the selected swatch replaced");
         test.assertTrue(PaintMaterials.savePigments(player, seed, draft), "Expected the personal palette to save");
-        var saved = PaintMaterials.palette(player, brush);
+        var saved = PaintMaterials.palette(player, brush, stairs);
         var reopened = PigmentPalette.open(saved.copy());
         test.assertTrue(reopened != null && reopened.source().equals(draft.source())
                         && reopened.swatches().equals(expected) && Pigments.state(reopened.swatches().get(selected)) == barrel,
@@ -267,6 +271,87 @@ public class PigmentsGameTests implements FabricGameTest {
             }
         }
         test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void automaticPigmentSuggestionsUseSurvivalMaterials(GameTestHelper test) {
+        Set<Block> excluded = Set.of(Blocks.COMMAND_BLOCK, Blocks.BEDROCK, Blocks.BUDDING_AMETHYST,
+                Blocks.REINFORCED_DEEPSLATE, Blocks.INFESTED_STONE);
+        for (Direction normal : Direction.values()) {
+            var clay = Pigments.appearance(Blocks.CLAY.defaultBlockState(), normal);
+            var candidates = Pigments.candidates(normal);
+            assertSurvivalFaces(test, candidates, excluded, "material candidates", normal);
+            assertSurvivalFaces(test, Pigments.nearest(clay, normal, Integer.MAX_VALUE), excluded, "nearest", normal);
+            for (Hue hue : Hue.values()) {
+                assertSurvivalFaces(test, PigmentAtlas.faces(normal, hue), excluded, "atlas " + hue, normal);
+            }
+            for (var palette : Pigments.library(normal).entrySet()) {
+                assertSurvivalFaces(test, palette.getValue(), excluded, "library palette " + palette.getKey(), normal);
+            }
+
+            for (var block : excluded) {
+                var sample = block == Blocks.COMMAND_BLOCK ? conditionalCommandBlock() : block.defaultBlockState();
+                var source = Pigments.appearance(sample, normal);
+                var draft = PigmentPalette.open(PigmentPalette.automatic(sample, normal));
+                test.assertTrue(source != null && draft != null && source.equals(draft.source()),
+                        "Sampling should retain the measured source for " + block + " / " + normal);
+                test.assertFalse(draft.swatches().isEmpty(), "Automatic palette should have tones for " + block + " / " + normal);
+                assertSurvivalFaces(test, draft.swatches(), excluded, "automatic palette for " + block, normal);
+                for (PaintStyle style : List.of(PaintStyle.TEXTURE, PaintStyle.SHADOW, PaintStyle.RUNOFF, PaintStyle.GROUND)) {
+                    assertSurvivalFaces(test, Pigments.ramp(sample, normal, style), excluded,
+                            style + " palette for " + block, normal);
+                }
+            }
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void savedTechnicalPigmentsRetainExactFaces(GameTestHelper test) {
+        var command = conditionalCommandBlock();
+        var bedrock = Blocks.BEDROCK.defaultBlockState();
+        var stone = Blocks.STONE.defaultBlockState();
+        var source = Pigments.appearance(command, Direction.EAST);
+        test.assertTrue(source != null && Pigments.state(source) == command,
+                "An excluded command block should retain its conditional state and orientation when sampled");
+
+        var legacy = new ItemStack(Compat.getItemById("wands:palette"));
+        var data = Compat.getTags(legacy);
+        data.put("PigmentSource", savedFace(command, Direction.EAST));
+        var tones = new ListTag();
+        tones.add(savedFace(bedrock, Direction.EAST));
+        tones.add(savedFace(command, Direction.EAST));
+        tones.add(savedFace(stone, Direction.EAST));
+        data.put("PigmentTones", tones);
+        Compat.saveCustomData(legacy, data);
+
+        var expected = List.of(Pigments.appearance(bedrock, Direction.EAST), source,
+                Pigments.appearance(stone, Direction.EAST));
+        var reopened = PigmentPalette.open(legacy);
+        test.assertTrue(reopened != null && reopened.source().equals(source) && reopened.swatches().equals(expected),
+                "A previously saved palette should keep its exact technical source and ordered swatches");
+        reopened.store(legacy, test.getLevel());
+        test.assertTrue(PigmentPalette.tones(legacy).equals(expected), "Resaving should preserve legacy technical swatches");
+        test.succeed();
+    }
+
+    private static void assertSurvivalFaces(GameTestHelper test, List<Pigments.Face> faces,
+                                            Set<Block> excluded, String surface, Direction normal) {
+        var invalid = faces.stream().filter(face -> excluded.contains(Pigments.state(face).getBlock()))
+                .map(Pigments.Face::id).distinct().toList();
+        test.assertTrue(invalid.isEmpty(), "Excluded pigments in " + surface + " / " + normal + ": " + invalid);
+    }
+
+    private static BlockState conditionalCommandBlock() {
+        return Blocks.COMMAND_BLOCK.defaultBlockState().setValue(BlockStateProperties.FACING, Direction.NORTH)
+                .setValue(BlockStateProperties.CONDITIONAL, true);
+    }
+
+    private static CompoundTag savedFace(BlockState state, Direction side) {
+        var face = new CompoundTag();
+        face.put("State", Compat.writeBlockState(state));
+        face.putInt("Face", side.ordinal());
+        return face;
     }
 
     @GameTest(template = EMPTY_STRUCTURE)

@@ -598,7 +598,11 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
     }
 
     private static ItemStack atlasPalette(GameTestHelper test, Pigments.Face chosen) {
-        var palette = PigmentPalette.automatic(Blocks.STONE.defaultBlockState(), chosen.face());
+        return atlasPalette(test, Blocks.STONE.defaultBlockState(), chosen);
+    }
+
+    private static ItemStack atlasPalette(GameTestHelper test, BlockState source, Pigments.Face chosen) {
+        var palette = PigmentPalette.automatic(source, chosen.face());
         var draft = PigmentPalette.open(palette);
         var hue = PigmentAtlas.hue(chosen);
         int index = PigmentAtlas.faces(chosen.face(), hue).indexOf(chosen);
@@ -616,6 +620,70 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
         test.assertTrue(draft.swatches().equals(List.of(chosen)), "The chosen face should be the only saved swatch");
         draft.store(palette, test.getLevel());
         return palette;
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void savedTextureFollowsTheSourceMaterialAcrossBuildings(GameTestHelper test) {
+        var player = painter(test);
+        var level = test.getLevel();
+        var first = test.absolutePos(new BlockPos(1, 136, 4));
+        var otherStone = first.east(3);
+        var oakWall = first.east(6);
+        var stone = Blocks.STONE.defaultBlockState();
+        var oak = Blocks.OAK_PLANKS.defaultBlockState();
+        var bricks = Blocks.BRICKS.defaultBlockState();
+        var gold = Blocks.GOLD_BLOCK.defaultBlockState();
+        try {
+            level.setBlockAndUpdate(first, stone);
+            level.setBlockAndUpdate(otherStone, stone);
+            level.setBlockAndUpdate(oakWall, oak);
+            aim(player, oakWall);
+            for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+            var automaticOak = PaintService.plan(player, PaintService.target(player, null));
+
+            aim(player, first);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var edited = atlasPalette(test, stone, Pigments.appearance(bricks, Direction.NORTH));
+            test.assertTrue(PaintMaterials.savePigments(player, edited, PigmentPalette.open(edited)), "Save the edited stone palette");
+            test.assertTrue(PaintService.plan(player, PlayerWand.get(player).paintLock).equals(java.util.Map.of(first, bricks)),
+                    "Saving should update the preview on the locked stone wall");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(level.getBlockState(first) == bricks, "The original stone wall should match the edited preview");
+
+            // Recreate an existing brush whose personal save used the old global palette field.
+            var brush = player.getMainHandItem();
+            var savedStone = PaintMaterials.palette(player, brush, stone);
+            var legacy = Compat.getTags(brush);
+            legacy.putString("PaintPalette", PaletteItem.getId(savedStone));
+            Compat.saveCustomData(brush, legacy);
+            aim(player, oakWall);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var oakSelection = PlayerWand.get(player).paintLock;
+            test.assertTrue(PaintService.plan(player, oakSelection).equals(automaticOak),
+                    "A different building material should preview its own original automatic colors");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(level.getBlockState(oakWall) == automaticOak.getOrDefault(oakWall, oak),
+                    "Confirm should apply the oak preview exactly");
+            level.setBlockAndUpdate(oakWall, oak);
+            var oakEdit = atlasPalette(test, oak, Pigments.appearance(gold, Direction.NORTH));
+            test.assertTrue(PaintMaterials.savePigments(player, oakEdit, PigmentPalette.open(oakEdit)), "Save a separate oak palette");
+            test.assertTrue(PaintService.plan(player, PaintService.target(player, null)).equals(java.util.Map.of(oakWall, gold)),
+                    "The oak edit should apply to oak");
+
+            aim(player, otherStone);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            test.assertTrue(PaintService.plan(player, PlayerWand.get(player).paintLock).equals(java.util.Map.of(otherStone, bricks)),
+                    "A second stone building should remember the stone edit after saving the oak palette");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(level.getBlockState(otherStone) == bricks, "The second stone wall should use the stone edit");
+            player.setItemInHand(InteractionHand.OFF_HAND, savedStone.copy());
+            test.assertTrue(PaintMaterials.palette(player, brush, oak) == player.getOffhandItem(),
+                    "Explicitly holding the stone palette should override the oak association");
+            test.succeed();
+        } finally {
+            for (BlockPos cell : List.of(first, otherStone, oakWall)) level.setBlockAndUpdate(cell, Blocks.AIR.defaultBlockState());
+            PlayerWand.remove_player(player);
+        }
     }
 
     @GameTest(template = EMPTY_STRUCTURE)

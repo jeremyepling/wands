@@ -126,8 +126,11 @@ public class PaletteMenu extends AbstractContainerMenu {
             PaintSelection selected = wand != null && wand.paintLock != null ? wand.paintLock
                     : PaintService.target(player, wand == null ? null : wand.paintCorner);
             if (selected != null) {
-                var draft = PigmentPalette.automatic(selected.anchorState(), selected.face(),
-                        PaintStyle.current(player, player.getMainHandItem()));
+                var draft = PaintMaterials.scopedPalette(player, selected.anchorState());
+                if (draft.isEmpty()) {
+                    draft = PigmentPalette.automatic(selected.anchorState(), selected.face(),
+                            PaintStyle.current(player, player.getMainHandItem()));
+                }
                 if (!draft.isEmpty()) {
                     Compat.open_menu(player, draft, 1);
                     return;
@@ -151,6 +154,8 @@ public class PaletteMenu extends AbstractContainerMenu {
             if (id != PigmentPalette.SAVE) return pigments.edit(id);
             if (pigments.enabled(id) && player instanceof ServerPlayer server && server.containerMenu == this
                     && PaintMaterials.savePigments(server, palette, pigments)) {
+                var wand = PlayerWand.get(server);
+                if (wand != null) PaintService.rememberPreview(server, wand);
                 server.closeContainer();
                 return true;
             }

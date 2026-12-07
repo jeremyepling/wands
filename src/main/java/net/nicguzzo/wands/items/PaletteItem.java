@@ -5,6 +5,10 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+//?if >= 1.21.11 {
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.EquipmentSlot;
+//?}
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -16,6 +20,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.component.TooltipDisplay;
 //? }
 import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -40,6 +45,8 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 public class PaletteItem extends Item {
+    private static final String SCOPED_OFFHAND = "PigmentScopedOffhand";
+
     public enum PaletteMode {
         RANDOM("item.wands.random", "random"),
         ROUND_ROBIN("item.wands.round_robin", "round_robin"),
@@ -66,6 +73,30 @@ public class PaletteItem extends Item {
 
     public PaletteItem(Properties properties) {
         super(properties);
+    }
+
+    public static boolean scopedOffhand(ItemStack stack) {
+        return stack.getItem() instanceof PaletteItem && Compat.getTags(stack).contains(SCOPED_OFFHAND);
+    }
+
+    public static void setScopedOffhand(ItemStack stack, boolean scoped) {
+        CompoundTag data = Compat.getTags(stack);
+        if (scoped) data.putBoolean(SCOPED_OFFHAND, true);
+        else if (data.contains(SCOPED_OFFHAND)) data.remove(SCOPED_OFFHAND);
+        else return;
+        Compat.saveCustomData(stack, data);
+    }
+
+    @Override
+    //?if >= 1.21.11 {
+    public void inventoryTick(ItemStack stack, ServerLevel level, Entity owner, @Nullable EquipmentSlot slot) {
+    //?} else {
+    /*public void inventoryTick(ItemStack stack, Level level, Entity owner, int slot, boolean selected) {
+        if (level.isClientSide()) return;
+    *///?}
+        if (owner instanceof Player player && player.getOffhandItem() != stack) {
+            setScopedOffhand(stack, false);
+        }
     }
 
     public static PaletteItem create(){

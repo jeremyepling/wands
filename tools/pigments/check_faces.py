@@ -22,14 +22,16 @@ def identifier(value):
     return value if ":" in value else "minecraft:" + value
 
 
-def available(entry, normal, by_block):
+def suggested(entry, normal, by_block, exclusions):
     block = identifier(entry["id"] if isinstance(entry, dict) else entry)
     texture = entry.get("texture") if isinstance(entry, dict) else None
-    return any(normal in row["face"] and (texture is None or row["texture"] == identifier(texture))
-               for row in by_block.get(block, []))
+    return block not in exclusions and any(
+        normal in row["face"] and (texture is None or row["texture"] == identifier(texture))
+        for row in by_block.get(block, [])
+    )
 
 
-def check(version, rows, picker, summary, palettes):
+def check(version, rows, picker, summary, palettes, exclusions):
     by_block = defaultdict(list)
     coverage = defaultdict(set)
     for row in rows:
@@ -76,7 +78,7 @@ def check(version, rows, picker, summary, palettes):
     for palette in palettes:
         assert all(isinstance(entry, (str, dict)) for entry in palette["entries"]), palette
         for normal in NORMALS:
-            assert sum(available(entry, normal, by_block) for entry in palette["entries"]) >= 4, (
+            assert sum(suggested(entry, normal, by_block, exclusions) for entry in palette["entries"]) >= 4, (
                 version, palette["id"], normal
             )
 
@@ -120,14 +122,16 @@ def check_archive(path, releases):
     version = next((release for release in releases if path.stem.endswith("_" + release)), None)
     assert version is not None, f"{path}: filename does not identify a supported release"
     sources = {
-        name: SHARED / name for name in ("palettes.json", "study_palettes.json", "LICENSE-MCPalettePicker.txt")
+        name: SHARED / name for name in (
+            "palettes.json", "study_palettes.json", "survival_exclusions.json", "LICENSE-MCPalettePicker.txt"
+        )
     }
     sources["faces.json"] = face_path(version)
     sources["picker.json"] = face_path(version).with_name("picker.json")
     with ZipFile(path) as jar:
         for name, source in sources.items():
             assert jar.read(f"{ASSETS}/{name}") == source.read_bytes(), f"{path}: stale or missing {name}"
-    print(f"{path.name}: current palettes, face data and author license verified")
+    print(f"{path.name}: current palettes, face data, Survival exclusions and author license verified")
 
 
 if __name__ == "__main__":
@@ -138,6 +142,18 @@ if __name__ == "__main__":
     summaries = [read(ROOT / f"tools/pigments/coverage/{version}.json") for version in versions]
     families = read(SHARED / "palettes.json")
     studies = read(SHARED / "study_palettes.json")
+    exclusion_ids = read(SHARED / "survival_exclusions.json")
+    assert exclusion_ids == sorted(set(exclusion_ids))
+    exclusions = set(exclusion_ids)
+    assert {f"minecraft:{block}" for block in (
+        "command_block", "bedrock", "reinforced_deepslate", "infested_stone", "budding_amethyst",
+        "spawner", "suspicious_sand", "trial_spawner", "vault", "test_block", "test_instance_block",
+        "frosted_ice", "petrified_oak_slab",
+    )} <= exclusions
+    assert exclusions.isdisjoint(f"minecraft:{block}" for block in (
+        "stone", "sand", "oak_planks", "powder_snow", "ender_chest", "dragon_egg", "heavy_core",
+    ))
+    known_blocks = set()
     palettes = families + studies
     assert len({row["id"] for row in palettes}) == len(palettes)
     assert len({row["name"] for row in palettes}) == len(palettes)
@@ -151,6 +167,10 @@ if __name__ == "__main__":
     for summary in summaries:
         version = summary["version"]
         faces = face_path(version)
-        check(version, read(faces), read(faces.with_name("picker.json")), summary, palettes)
+        rows = read(faces)
+        known_blocks.update(row["id"] for row in rows)
+        known_blocks.update(f"minecraft:{block}" for block in summary["unsupported"])
+        check(version, rows, read(faces.with_name("picker.json")), summary, palettes, exclusions)
+    assert exclusions <= known_blocks, exclusions - known_blocks
     for jar in args.jars:
         check_archive(jar, [summary["version"] for summary in summaries])
