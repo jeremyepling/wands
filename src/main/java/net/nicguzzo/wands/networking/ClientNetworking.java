@@ -101,7 +101,8 @@ public class ClientNetworking {
     static public void ReceivePlayerData(CompoundTag player_data) {
         //?if = 26.1.2 {
         if (player_data != null && player_data.contains(CameraWorldAccess.KEY)) {
-            net.nicguzzo.wands.client.camera.ArchitectsCamera.receiveWorld(player_data.getStringOr(CameraWorldAccess.KEY, ""));
+            net.nicguzzo.wands.client.camera.ArchitectsCamera.receiveWorld(
+                    player_data.getStringOr(CameraWorldAccess.KEY, ""), player_data.getBooleanOr(CameraWorldAccess.BLOCK_COLLISION, true));
             return;
         }
         //?}

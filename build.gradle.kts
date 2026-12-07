@@ -36,7 +36,7 @@ sourceSets {
 
 if (minecraft == "26.1.2") {
     val cameraMixins = listOf("ArchitectsCameraMixin", "ArchitectsCameraGuiMixin", "ArchitectsCameraKeyboardMixin",
-        "ArchitectsCameraPlayerInputMixin", "ArchitectsCameraRendererMixin", "ArchitectsCameraHandMixin")
+        "ArchitectsCameraPlayerInputMixin", "ArchitectsCameraRendererMixin", "ArchitectsCameraHandMixin", "ArchitectsCameraActionMixin")
     tasks.named<ProcessResources>("processResources") {
         inputs.property("cameraMixins", cameraMixins)
         filesMatching("wands.mixins.json") {

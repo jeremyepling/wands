@@ -200,6 +200,7 @@ public class WandsConfig {
     public boolean disable_destroy_replace = false;
     public boolean disable_architects_camera = false;
     public boolean allow_architects_camera_multiplayer = false;
+    public boolean architects_camera_block_collision = true;
     static public int def_magic_bag_1_limit = 17280; //10 full inventories
     static public int def_magic_bag_2_limit = 172800; //100 full inventories
     public int magic_bag_1_limit = def_magic_bag_1_limit;

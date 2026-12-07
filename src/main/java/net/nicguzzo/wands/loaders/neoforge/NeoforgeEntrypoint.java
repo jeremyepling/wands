@@ -104,6 +104,12 @@ public class NeoforgeEntrypoint {
     //?if = 26.1.2 {
     public static final Supplier<net.nicguzzo.wands.items.ArchitectsCameraItem> CAMERA_ITEM =
             ITEMS.register(net.nicguzzo.wands.items.ArchitectsCameraItem.NAME, net.nicguzzo.wands.items.ArchitectsCameraItem::create);
+    public static final Supplier<net.nicguzzo.wands.items.CameraLensItem> CAMERA_CLEAR_LENS =
+            ITEMS.register(net.nicguzzo.wands.items.CameraLensItem.CLEAR,
+                    () -> net.nicguzzo.wands.items.CameraLensItem.create(net.nicguzzo.wands.items.CameraLensItem.CLEAR_ID));
+    public static final Supplier<net.nicguzzo.wands.items.CameraLensItem> CAMERA_GRAYSCALE_LENS =
+            ITEMS.register(net.nicguzzo.wands.items.CameraLensItem.GRAYSCALE,
+                    () -> net.nicguzzo.wands.items.CameraLensItem.create(net.nicguzzo.wands.items.CameraLensItem.GRAYSCALE_ID));
     //?}
     public static final Supplier<net.nicguzzo.wands.items.PaintbrushItem> PAINTBRUSH_ITEM = ITEMS.register(WandsMod.paintbrush_str, net.nicguzzo.wands.items.PaintbrushItem::create);
 
@@ -135,6 +141,8 @@ public class NeoforgeEntrypoint {
         output.accept(PAINTBRUSH_ITEM.get());
         //?if = 26.1.2 {
         output.accept(CAMERA_ITEM.get());
+        output.accept(CAMERA_CLEAR_LENS.get());
+        output.accept(CAMERA_GRAYSCALE_LENS.get());
         //?}
         output.accept(BLUEPRINT_ITEM.get());
     })

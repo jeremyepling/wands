@@ -636,6 +636,8 @@
   "palette.wands.full": "Inventory full",
   "palette.wands.full_help": "Free an inventory slot and try again.",
   "item.wands.architects_camera": "Architect's Camera",
+  "item.wands.camera_clear_lens": "Clear Camera Lens",
+  "item.wands.camera_grayscale_lens": "Grayscale Camera Lens",
   "key.wands.camera_view": "Architect's Camera View",
   "key.wands.camera_lens": "Architect's Camera Lens",
   "key.wands.camera_shutter": "Expose Photographic Plate",
