@@ -8,10 +8,12 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.menues.PaletteMenuData;
 import net.nicguzzo.wands.paint.PaintMaterials;
+import net.nicguzzo.wands.paint.PaintStyle;
 import net.nicguzzo.wands.paint.PigmentAtlas;
 import net.nicguzzo.wands.paint.PigmentAtlas.Hue;
 import net.nicguzzo.wands.paint.PigmentPalette;
@@ -196,6 +198,35 @@ public class PigmentsGameTests implements FabricGameTest {
                         "Automatic paint should stay close to the source value");
             }
         }
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void automaticSpecialEffectsUseMaterialSpecificPalettesAndUprightBasalt(GameTestHelper test) {
+        var brick = Blocks.STONE_BRICKS.defaultBlockState();
+        var basalt = Blocks.POLISHED_BASALT.defaultBlockState();
+        for (var effect : List.of(PaintStyle.SHADOW, PaintStyle.RUNOFF)) {
+            var masonry = Pigments.ramp(brick, Direction.NORTH, effect).stream().map(Pigments::state).toList();
+            test.assertTrue(masonry.stream().map(state -> state.getBlock()).toList().containsAll(List.of(
+                            Blocks.TUFF, Blocks.COBBLED_DEEPSLATE, Blocks.POLISHED_BASALT, Blocks.ACACIA_WOOD,
+                            Blocks.STONE, Blocks.ANDESITE))
+                            && masonry.stream().filter(state -> state.is(Blocks.POLISHED_BASALT)).allMatch(state ->
+                            state == basalt && state.getValue(BlockStateProperties.AXIS) == Direction.Axis.Y)
+                            && masonry.stream().filter(state -> state.is(Blocks.ACACIA_WOOD))
+                            .allMatch(state -> state == Blocks.ACACIA_WOOD.defaultBlockState()),
+                    effect + " should use quiet masonry pigments with upright polished basalt and acacia bark");
+            var bone = Pigments.ramp(Blocks.BONE_BLOCK.defaultBlockState(), Direction.NORTH, effect)
+                    .stream().map(Pigments::state).map(state -> state.getBlock()).toList();
+            test.assertTrue(bone.containsAll(List.of(Blocks.SANDSTONE, Blocks.STRIPPED_BIRCH_LOG)),
+                    effect + " should keep bone in a pale sandstone and birch range");
+        }
+        var masonryGround = Pigments.ramp(brick, Direction.NORTH, PaintStyle.GROUND).stream()
+                .map(Pigments::state).map(state -> state.getBlock()).toList();
+        var boneGround = Pigments.ramp(Blocks.BONE_BLOCK.defaultBlockState(), Direction.NORTH, PaintStyle.GROUND)
+                .stream().map(Pigments::state).map(state -> state.getBlock()).toList();
+        var moss = Set.of(Blocks.MOSSY_STONE_BRICKS, Blocks.MOSSY_COBBLESTONE);
+        test.assertTrue(masonryGround.stream().anyMatch(moss::contains) && boneGround.stream().noneMatch(moss::contains),
+                "Ground should offer moss on compatible stone and retain neutral bone pigments");
         test.succeed();
     }
 
