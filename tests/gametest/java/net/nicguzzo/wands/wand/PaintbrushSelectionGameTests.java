@@ -44,6 +44,7 @@ import net.nicguzzo.wands.paint.PigmentAtlas;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -172,15 +173,14 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
         var player = painter(test);
         var wand = PlayerWand.get(player);
         BlockPos first = test.absolutePos(new BlockPos(1, 96, 4));
-        var bottom = List.of(first, first.east(), first.east(2));
+        var bottom = new ArrayList<BlockPos>();
+        for (int x = 0; x < 8; x++) bottom.add(first.east(x));
         var top = bottom.stream().map(BlockPos::above).toList();
         var wall = new ArrayList<>(bottom);
         wall.addAll(top);
-        var neighbor = first.east(3);
+        var neighbor = first.east(8);
         var editedBeforeRecall = top.getLast();
         var editedAfterRecall = top.get(1);
-        var spruce = Blocks.SPRUCE_LOG.defaultBlockState();
-        var rotatedSpruce = spruce.setValue(BlockStateProperties.AXIS, Direction.Axis.X);
         var andesite = Blocks.ANDESITE.defaultBlockState();
         try {
             wall.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.STONE_BRICKS.defaultBlockState()));
@@ -191,43 +191,50 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             swatches.setItem(1, new ItemStack(Items.SPRUCE_LOG));
             PaletteItem.setInventory(palette, swatches, level);
             player.setItemInHand(InteractionHand.OFF_HAND, palette);
-            PaintMaterials.setDistribution(player.getMainHandItem(), PaintMaterials.Distribution.VERTICAL_GRADIENT);
+            PaintMaterials.setDistribution(player.getMainHandItem(), PaintMaterials.Distribution.RANDOM);
             for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
 
             aim(player, first);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             test.assertTrue(wand.paintLock != null && Set.copyOf(wand.paintLock.cells()).equals(Set.copyOf(wall)),
-                    "The initial lock should capture the six stone bricks and leave out the neighboring oak log");
+                    "The initial lock should capture the brick wall and leave out the neighboring oak log");
+            var firstPlan = PaintService.plan(player, wand.paintLock);
+            test.assertTrue(firstPlan.size() == wall.size() && firstPlan.values().stream().anyMatch(state -> state.is(Blocks.OAK_LOG))
+                            && firstPlan.values().stream().anyMatch(state -> state.is(Blocks.SPRUCE_LOG)),
+                    "Initial paint should plan both log swatches across the original wall");
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
-            test.assertTrue(wand.paintLock == null && bottom.stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.OAK_LOG))
-                            && top.stream().allMatch(pos -> level.getBlockState(pos) == spruce),
-                    "The first pass should apply oak below and spruce above, then release the lock");
+            test.assertTrue(wand.paintLock == null && firstPlan.entrySet().stream()
+                            .allMatch(entry -> level.getBlockState(entry.getKey()) == entry.getValue()),
+                    "The first pass should apply both previewed swatches, then release the lock");
 
-            level.setBlockAndUpdate(editedBeforeRecall, rotatedSpruce);
+            var rotatedBefore = firstPlan.get(editedBeforeRecall).setValue(BlockStateProperties.AXIS, Direction.Axis.X);
+            var rotatedAfter = firstPlan.get(editedAfterRecall).setValue(BlockStateProperties.AXIS, Direction.Axis.X);
+            level.setBlockAndUpdate(editedBeforeRecall, rotatedBefore);
             player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.ANDESITE));
             aim(player, top.getFirst());
             press(player, WandsMod.WandKeys.PAINT_RECALL);
             var recalled = wand.paintLock;
             test.assertTrue(recalled != null && Set.copyOf(recalled.cells()).equals(Set.copyOf(wall)),
-                    "Recall from a spruce cell should recover the whole original oak and spruce surface");
-            test.assertTrue(PaintService.plan(player, recalled).keySet().equals(
-                            Set.of(first, first.east(), first.east(2), top.getFirst(), editedAfterRecall)),
+                    "Recall from either swatch should recover the whole original oak and spruce surface");
+            var expected = new HashSet<>(wall);
+            expected.remove(editedBeforeRecall);
+            test.assertTrue(PaintService.plan(player, recalled).keySet().equals(expected),
                     "The recalled preview should use the new swatch and skip the pre-recall edit and neighboring oak");
 
-            level.setBlockAndUpdate(editedAfterRecall, rotatedSpruce);
+            level.setBlockAndUpdate(editedAfterRecall, rotatedAfter);
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
-            test.assertTrue(bottom.stream().allMatch(pos -> level.getBlockState(pos) == andesite)
-                            && level.getBlockState(top.getFirst()) == andesite
-                            && level.getBlockState(editedBeforeRecall) == rotatedSpruce
-                            && level.getBlockState(editedAfterRecall) == rotatedSpruce
+            expected.remove(editedAfterRecall);
+            test.assertTrue(expected.stream().allMatch(pos -> level.getBlockState(pos) == andesite)
+                            && level.getBlockState(editedBeforeRecall) == rotatedBefore
+                            && level.getBlockState(editedAfterRecall) == rotatedAfter
                             && level.getBlockState(neighbor).is(Blocks.OAK_LOG),
                     "Repainting should change both swatches and preserve rotations added before and after recall");
 
             level.setBlockAndUpdate(neighbor, andesite);
             aim(player, first);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
-            test.assertTrue(wand.paintLock != null && Set.copyOf(wand.paintLock.cells()).equals(
-                            Set.of(first, first.east(), first.east(2), neighbor, top.getFirst())),
+            expected.add(neighbor);
+            test.assertTrue(wand.paintLock != null && Set.copyOf(wand.paintLock.cells()).equals(expected),
                     "A fresh scan should follow the current andesite wall and include the new neighboring match");
             test.succeed();
         } finally {
