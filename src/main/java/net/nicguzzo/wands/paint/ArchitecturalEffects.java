@@ -57,6 +57,21 @@ public final class ArchitecturalEffects {
             return !signals.isEmpty();
         }
 
+        boolean deepGroundShade(BlockPos cell) {
+            if (style != PaintStyle.GROUND || influence(cell) <= 0) return false;
+            Direction face = selection.face();
+            BlockPos exterior = cell.relative(face);
+            for (int rise = 1; rise <= reach; rise++) {
+                BlockPos inner = exterior.above(rise);
+                BlockState innerState = at(inner);
+                if (innerState == null) return false;
+                if (projection(innerState).coverage < .75) continue;
+                BlockState outerState = at(inner.relative(face));
+                if (outerState != null && projection(outerState).coverage >= .75) return true;
+            }
+            return false;
+        }
+
         /** Includes observations beyond the selected cells, e.g. a newly placed stair or an unloaded chunk. */
         public boolean matches(Level level, PaintSelection selection, PaintStyle style, int reach) {
             if (this.level != level || this.style != style || this.reach != Math.max(0, Math.min(8, reach))

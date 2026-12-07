@@ -136,7 +136,7 @@ public final class PaintMaterials {
             String id = PaletteItem.getOrCreateId(offhand);
             data.putString(PALETTE, id);
             data.putString(OFFHAND_PALETTE, id);
-        } else if (isMaterial(offhand)) {
+        } else if (isBrushMaterial(offhand, brush)) {
             CompoundTag material = Compat.ItemStack_save(offhand.copyWithCount(1), player.level());
             data.put(MATERIAL, material);
             data.put(OFFHAND_MATERIAL, material.copy());
@@ -166,6 +166,11 @@ public final class PaintMaterials {
         return !stack.isEmpty() && Block.byItem(stack.getItem()) != Blocks.AIR;
     }
 
+    private static boolean isBrushMaterial(ItemStack stack, ItemStack brush) {
+        return isMaterial(stack) && (!PaintStyle.GROUND.simple(brush)
+                || !stack.is(Blocks.GLOW_LICHEN.asItem()) && !stack.is(Blocks.VINE.asItem()));
+    }
+
     public static ItemStack palette(Player player, ItemStack brush) {
         ItemStack source = chosenSource(player, brush);
         return source.getItem() instanceof PaletteItem ? source : ItemStack.EMPTY;
@@ -174,13 +179,13 @@ public final class PaintMaterials {
     static ItemStack chosenSource(Player player, ItemStack brush) {
         ItemStack offhand = player.getOffhandItem();
         CompoundTag data = Compat.getTags(brush);
-        boolean usable = offhand.getItem() instanceof PaletteItem || isMaterial(offhand);
+        boolean usable = offhand.getItem() instanceof PaletteItem || isBrushMaterial(offhand, brush);
         if (usable && !matchesObservedOffhand(player, offhand, data)) return offhand;
         String id = Compat.getString(data, PALETTE).orElse("");
         PaletteLocation location = findPalette(player, id);
         if (location != null) return location.stack();
         ItemStack remembered = readMaterial(player, data, MATERIAL);
-        return isMaterial(remembered) ? remembered : usable ? offhand : ItemStack.EMPTY;
+        return isBrushMaterial(remembered, brush) ? remembered : usable ? offhand : ItemStack.EMPTY;
     }
 
     private static boolean matchesObservedOffhand(Player player, ItemStack offhand, CompoundTag data) {

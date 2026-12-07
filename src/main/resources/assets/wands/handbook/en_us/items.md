@@ -143,9 +143,11 @@ A fresh brush starts in Texture. Small walls, floors and ceilings start at 20% A
 
 Hold Alt and scroll to cycle the standard styles. Shadow darkens blocks beneath projecting beams or eaves. Runoff leaves trails under projecting edges. Ground Weathering follows nearby outdoor terrain. These wall treatments start at 35% Amount.
 
-With a Ground Weathering wall locked, Shift-scroll to switch between Pigment, Glow Lichen and Vines. You can apply pigment first, then reuse the wall to add growth. The brush adds growth only to empty space against the selected wall near outdoor ground. Carry the matching growth item in Survival. Placed lichen emits light and vines can spread as usual.
+Ground Weathering mixes mossy and neutral blocks near outdoor soil, leaving much of the original wall visible. A few patches of glow lichen attach to open wall faces, with occasional vines under deep overhangs. A chosen block or Palette sets the pigment materials. In Survival, carry the planned blocks and growth items. Placed lichen emits light and vines can spread as usual.
 
 Use {key:wand_mode} to switch to Rectangle for small accents or sections divided by a beam. Click two opposite corners on the same plane. Air, windows and framing keep their shape.
+
+On a small wall, Shadow can reach the darkest palette color directly beneath a solid projection. Vertical Gradient spans the palette from the lowest eligible row to the highest.
 
 Press {key:cycle_palette} to choose a carried palette for this brush. Press {key:palette_menu} to edit that palette. To change to a single material, equip the replacement block in your offhand.
 

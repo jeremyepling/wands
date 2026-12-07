@@ -11,26 +11,11 @@ public enum PaintStyle {
 
     private static final String SIMPLE = "PaintSimpleStyle";
     private static final String EFFECT = "PaintEffect";
-    private static final String GROUND_GROWTH = "PaintGroundGrowth";
     private static final int RETIRED_TEXTURE_STYLE = 8;
     private static final PaintStyle[] SIMPLE_STYLES = {TEXTURE, SHADOW, RUNOFF, GROUND};
 
     private final int defaultReach;
     PaintStyle(int defaultReach) { this.defaultReach = defaultReach; }
-
-    public enum GroundGrowth { PIGMENT, GLOW_LICHEN, VINES }
-
-    public static GroundGrowth groundGrowth(ItemStack brush) {
-        int id = Compat.getInt(Compat.getTags(brush), GROUND_GROWTH).orElse(0);
-        var values = GroundGrowth.values();
-        return id >= 0 && id < values.length ? values[id] : GroundGrowth.PIGMENT;
-    }
-
-    static void cycleGroundGrowth(ItemStack brush, int step) {
-        var data = Compat.getTags(brush);
-        data.putInt(GROUND_GROWTH, Math.floorMod(groundGrowth(brush).ordinal() + step, GroundGrowth.values().length));
-        Compat.saveCustomData(brush, data);
-    }
 
     public boolean architectural() { return defaultReach > 0; }
     public boolean usesGeometry(Direction face) {
