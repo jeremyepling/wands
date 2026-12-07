@@ -217,8 +217,7 @@ public final class PaintClient {
         if (!locked()) return false;
         ItemStack brush = mc.player.getMainHandItem();
         PaintStyle current = PaintStyle.current(mc.player, brush);
-        boolean shiftAction = Compat.hasShiftDown() && (current.simple(brush)
-                ? current == PaintStyle.GROUND && current.usesGeometry(lock.face()) : current.hasStrength());
+        boolean shiftAction = !current.simple(brush) && current.hasStrength() && Compat.hasShiftDown();
         WandKeys adjustment = shiftAction
                 ? (amount > 0 ? WandKeys.PAINT_STRENGTH_UP : WandKeys.PAINT_STRENGTH_DOWN)
                 : (amount > 0 ? WandKeys.PAINT_INTENSITY_UP : WandKeys.PAINT_INTENSITY_DOWN);
@@ -317,11 +316,7 @@ public final class PaintClient {
         Component name = Compat.translatable("paint.wands.mode." + mode);
         PaintSelection selected = selection();
         boolean ground = style == PaintStyle.GROUND;
-        var growth = PaintStyle.groundGrowth(brush);
-        boolean placingGrowth = ground && growth != PaintStyle.GroundGrowth.PIGMENT;
-        Component amount = ground ? Compat.translatable("paint.wands.ground_amount", name,
-                Compat.translatable("paint.wands.growth." + growth.name().toLowerCase(Locale.ROOT)), style.amount(brush, selected))
-                : Compat.translatable("paint.wands.amount", name, style.amount(brush, selected));
+        Component amount = Compat.translatable("paint.wands.amount", name, style.amount(brush, selected));
         draw(gui, mc, amount, y - 11, 0xFFFFFFFF);
         String warning = null;
         String hint;
@@ -330,13 +325,13 @@ public final class PaintClient {
         } else if (selected != null && style.requiresWall() && selected.face().getAxis() == Direction.Axis.Y) {
             warning = "effect_wall";
             hint = null;
-        } else if (!placingGrowth && material.isEmpty() && !automatic) {
-            hint = ground && locked() ? "ground_choose" : "choose";
+        } else if (!ground && material.isEmpty() && !automatic) {
+            hint = "choose";
         } else if (selected == null && corner == null) {
             hint = style.requiresWall() ? "effect_wall" : "aim";
         } else if (style.architectural() && geometry != null && !geometry.hasInfluence()) {
-            warning = placingGrowth ? "no_growth_targets" : "no_feature." + mode;
-            hint = ground ? "ground_cycle" : null;
+            warning = "no_feature." + mode;
+            hint = null;
         } else {
             if (selected != null && selected.capped()) warning = "limit";
             if (locked()) hint = ground ? "apply_ground" : "apply_amount";
