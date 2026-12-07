@@ -299,6 +299,45 @@ modstitch {
                     runDir("build/gametest")
                 }
             }
+            if (project.name == "26.1.2-fabric" || project.name == "26.3-fabric") {
+                val directory = rootProject.file("tests/palette-client")
+                val testMod = sourceSets.create("paletteClientTest") {
+                    java.srcDir(directory.resolve("java"))
+                    java.srcDir(directory.resolve("$minecraft/java"))
+                    resources.srcDir(directory.resolve("resources"))
+                    resources.srcDir(directory.resolve("$minecraft/resources"))
+                    compileClasspath += sourceSets.main.get().output + sourceSets.main.get().compileClasspath
+                    runtimeClasspath += sourceSets.main.get().runtimeClasspath
+                }
+                mods.create("wands-palette-client-test") { sourceSet(testMod) }
+                runs.register("paletteClientTest") {
+                    client()
+                    source(testMod)
+                    runDir("build/palette-client-test")
+                    programArgs("--width", "1440", "--height", "900", "--username", "PaletteTest")
+                    if (minecraft == "26.3") {
+                        programArgs("--graphicsBackend", "opengl")
+                    }
+                }
+                val report = layout.buildDirectory.file("palette-client-test/result.txt")
+                tasks.matching { it.name == "runPaletteClientTest" }.configureEach {
+                    doFirst {
+                        val result = report.get().asFile
+                        check(!result.exists() || result.delete()) { "Could not clear the previous palette client result" }
+                        result.parentFile.mkdirs()
+                        result.parentFile.resolve("options.txt").writeText(
+                            "onboardAccessibility:false\ntutorialStep:none\npauseOnLostFocus:false\n" +
+                                "renderDistance:5\nsimulationDistance:5\nmaxFps:60\nfullscreen:false\n"
+                        )
+                    }
+                    doLast {
+                        val result = report.get().asFile
+                        if (!result.isFile || result.readText().trim() != "PASS") {
+                            throw GradleException("Palette client regression did not pass. See ${result.parentFile}/logs/latest.log")
+                        }
+                    }
+                }
+            }
             runs {
                 named("client") {
                     programArgs("--width", "1920", "--height", "1080")
