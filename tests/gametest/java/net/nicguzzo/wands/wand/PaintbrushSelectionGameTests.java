@@ -238,99 +238,71 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void textureTwoKeepsItsPlanAsAmountGrowsAndRefreshesForAnEave(GameTestHelper test) {
+    public void originalTextureUsesLockedWallSizeUntilThePlayerSetsAmount(GameTestHelper test) {
         var level = test.getLevel();
         var player = painter(test);
         var brush = player.getMainHandItem();
-        var wand = PlayerWand.get(player);
-        BlockPos first = test.absolutePos(new BlockPos(1, 162, 4));
-        int width = 18;
-        int height = 7;
-        BlockPos shadedCell = first.east(6).above(height - 1);
-        BlockPos openCell = first.east(15).above(height - 1);
-        var bricks = Blocks.STONE_BRICKS.defaultBlockState();
+        var texture = PaintStyle.TEXTURE;
+        BlockPos first = test.absolutePos(new BlockPos(1, 174, 4));
         try {
-            for (int x = -1; x <= width; x++) {
-                level.getChunkAt(first.east(x).north(2));
-                level.getChunkAt(first.east(x).south());
+            int[][] boundaries = {{64, 20}, {65, 15}, {144, 15}, {145, 10}, {324, 10}, {325, 5}};
+            for (int[] boundary : boundaries) {
+                var cells = new ArrayList<BlockPos>();
+                for (int i = 0; i < boundary[0]; i++) cells.add(first.east(i));
+                var wall = new PaintSelection(first, cells.getLast(), Direction.NORTH, Blocks.STONE_BRICKS, cells, false);
+                var floor = new PaintSelection(first, cells.getLast(), Direction.UP, Blocks.STONE_BRICKS, cells, false);
+                test.assertTrue(texture.amount(brush, wall) == boundary[1] && texture.amount(brush, floor) == 20,
+                        "Wall defaults should follow the locked cell count without reducing floor Amount at " + cells.size());
             }
-            for (int x = 0; x < width; x++) {
-                for (int y = 0; y < height; y++) level.setBlockAndUpdate(first.east(x).above(y), bricks);
+            for (int x = 0; x < 13; x++) {
+                for (int y = 0; y < 8; y++) level.setBlockAndUpdate(first.east(x).above(y), Blocks.STONE_BRICKS.defaultBlockState());
             }
-            var palette = item("palette");
-            var swatches = new SimpleContainer(54);
-            swatches.setItem(0, new ItemStack(Items.TUFF));
-            swatches.setItem(1, new ItemStack(Items.STONE));
-            swatches.setItem(2, new ItemStack(Items.POLISHED_BASALT));
-            PaletteItem.setInventory(palette, swatches, level);
-            player.setItemInHand(InteractionHand.OFF_HAND, palette);
-            aim(player, first.east(6).above(3));
+            aim(player, first.east(5).above(3));
             press(player, WandsMod.WandKeys.PAINT_SELECT);
-            var lock = wand.paintLock;
-            test.assertTrue(lock != null && lock.cells().size() == width * height,
-                    "The plain brick facade should lock every exposed cell");
-            var oldTexture = PaintService.plan(player, lock);
-            press(player, WandsMod.WandKeys.PAINT_DISTRIBUTION);
-            test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.TEXTURE_2 && wand.paintLock == lock,
-                    "The next simple style must be Texture 2 on the same locked surface");
-            var defaultPlan = PaintService.plan(player, lock);
-            for (int amount = 35; amount > 0; amount -= 5) press(player, WandsMod.WandKeys.PAINT_INTENSITY_DOWN);
-            var previous = PaintService.plan(player, lock);
-            test.assertTrue(PaintStyle.TEXTURE_2.amount(brush) == 0 && previous.isEmpty(),
-                    "Amount zero should plan no texture changes");
-            for (int amount = 5; amount <= 100; amount += 5) {
-                press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
-                var next = PaintService.plan(player, lock);
-                test.assertTrue(PaintStyle.TEXTURE_2.amount(brush) == amount && next.entrySet().containsAll(previous.entrySet()),
-                        "Increasing Texture 2 Amount should preserve exact existing positions and swatches at " + amount);
-                if (amount == 35) test.assertTrue(next.equals(defaultPlan), "Returning to Amount 35 should replay the same plan");
-                previous = next;
-            }
-            var unshaded = previous;
-            test.assertTrue(unshaded.size() == width * height && unshaded.values().stream()
-                            .allMatch(state -> state.is(Blocks.TUFF) || state.is(Blocks.STONE)),
-                    "A plain facade at full Amount should use only the two near-base swatches");
-            press(player, WandsMod.WandKeys.PAINT_DISTRIBUTION_PREVIOUS);
-            test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.TEXTURE && PaintService.plan(player, lock).equals(oldTexture),
-                    "Returning to Texture should restore its existing Amount and exact plan");
-            press(player, WandsMod.WandKeys.PAINT_DISTRIBUTION);
-            test.assertTrue(PaintStyle.TEXTURE_2.amount(brush) == 100 && wand.paintExpected.equals(unshaded),
-                    "Texture 2 should remember its own Amount and active plan");
-            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
-            test.assertTrue(PaintService.automatic(player, brush), "An empty offhand should use automatic pigments here");
-            var automaticBefore = PaintService.plan(player, lock);
-
-            for (int x = 3; x <= 9; x++) {
-                level.setBlockAndUpdate(first.east(x).above(height).north(), Blocks.SPRUCE_PLANKS.defaultBlockState());
-            }
-            var automaticAfter = PaintService.plan(player, lock);
-            var quietPigment = Pigments.appearance(automaticBefore.get(shadedCell), Direction.NORTH);
-            var shadePigment = Pigments.appearance(automaticAfter.get(shadedCell), Direction.NORTH);
-            test.assertTrue(quietPigment != null && shadePigment != null && quietPigment.l() - shadePigment.l() >= 0.025 - 1e-6
-                            && automaticAfter.get(openCell) == automaticBefore.get(openCell),
-                    "An automatic stone-brick texture should darken beneath the new eave and leave the distant column alone");
-
-            player.setItemInHand(InteractionHand.OFF_HAND, palette);
-            var shaded = PaintService.plan(player, lock);
-            var shadeState = shaded.get(shadedCell);
-            test.assertTrue(shaded.size() == unshaded.size() && shadeState != null && shadeState.is(Blocks.POLISHED_BASALT)
-                            && shaded.get(openCell) == unshaded.get(openCell),
-                    "An added eave should select the darkest measured shade directly below it and preserve an open column");
-            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
-            test.assertTrue(wand.paintLock == lock && shaded.equals(wand.paintExpected) && level.getBlockState(shadedCell) == bricks,
-                    "A changed eave should refresh the locked plan before making any edits");
-            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
-            test.assertTrue(wand.paintLock == null && shaded.entrySet().stream()
-                            .allMatch(entry -> level.getBlockState(entry.getKey()) == entry.getValue()),
-                    "Confirming again should apply the refreshed Texture 2 plan exactly");
+            var lock = PlayerWand.get(player).paintLock;
+            test.assertTrue(lock != null && lock.cells().size() == 104 && texture.amount(brush, lock) == 15,
+                    "A real 104-cell lock should start at the visible size-based Amount 15");
+            press(player, WandsMod.WandKeys.PAINT_INTENSITY_DOWN);
+            test.assertTrue(texture.amount(brush, lock) == 10, "The first wheel adjustment should start from the lock's Amount 15");
+            press(player, WandsMod.WandKeys.PAINT_CANCEL);
+            test.assertTrue(texture.amount(brush.copy(), null) == 10,
+                    "An explicit Amount should survive clearing the lock and copying this brush");
             test.succeed();
         } finally {
-            for (int x = 0; x < width; x++) {
-                for (int y = 0; y < height; y++) level.setBlockAndUpdate(first.east(x).above(y), Blocks.AIR.defaultBlockState());
+            for (int x = 0; x < 13; x++) {
+                for (int y = 0; y < 8; y++) level.setBlockAndUpdate(first.east(x).above(y), Blocks.AIR.defaultBlockState());
             }
-            for (int x = 3; x <= 9; x++) {
-                level.setBlockAndUpdate(first.east(x).above(height).north(), Blocks.AIR.defaultBlockState());
-            }
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void manuallyChosenPolishedBasaltEndKeepsItsHorizontalAxis(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = painter(test);
+        var brush = player.getMainHandItem();
+        var cell = test.absolutePos(new BlockPos(1, 181, 4));
+        var horizontal = Blocks.POLISHED_BASALT.defaultBlockState().setValue(BlockStateProperties.AXIS, Direction.Axis.Z);
+        var basaltEnd = Pigments.appearance(horizontal, Direction.NORTH);
+        try {
+            test.assertTrue(basaltEnd != null && basaltEnd.texture().equals("minecraft:block/polished_basalt_top"),
+                    "The manual fixture must explicitly select the visible basalt end, with horizontal axis");
+            var palette = atlasPalette(test, basaltEnd);
+            player.setItemInHand(InteractionHand.OFF_HAND, palette);
+            level.setBlockAndUpdate(cell, Blocks.STONE_BRICKS.defaultBlockState());
+            aim(player, cell);
+            for (int amount = 20; amount < 100; amount += 5) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var selection = PlayerWand.get(player).paintLock;
+            test.assertTrue(selection != null && PaintService.plan(player, selection).equals(java.util.Map.of(cell, horizontal)),
+                    "The hand-picked basalt end should keep its exact horizontal state in the preview");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(level.getBlockState(cell) == horizontal
+                            && PigmentPalette.tones(palette).equals(List.of(basaltEnd)),
+                    "The automatic upright rule should leave the saved orientation and exact manually placed state intact");
+            test.succeed();
+        } finally {
+            level.setBlockAndUpdate(cell, Blocks.AIR.defaultBlockState());
             PlayerWand.remove_player(player);
         }
     }
