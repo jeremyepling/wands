@@ -193,7 +193,7 @@ public abstract class Wdgt {
     /**
      * Play the standard UI click sound.
      */
-    protected void playClickSound() {
+    public static void playClickSound() {
         Minecraft.getInstance().getSoundManager().play(
             SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.0F, 1.0F));
     }

@@ -22,9 +22,9 @@ import net.nicguzzo.wands.items.PaletteItem.PaletteMode;
 import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.networking.ClientNetworking;
-import net.nicguzzo.wands.networking.Networking;
 
 import net.nicguzzo.wands.WandsMod;
+import java.util.Arrays;
 
 public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
 
@@ -35,6 +35,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     private static final int CONTROL_SPACING = 6;
 
     private Btn btn_rotate;
+    private PigmentEditor pigments;
     private CycleToggle<PaletteMode> modeToggle;
     private static final int containerRows=6;
     Spinner gradient_h;
@@ -42,24 +43,33 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     public PaletteScreen(PaletteMenu handler, Inventory inventory, Component title) {
         super(handler, inventory, title
                 //?if >=26.1{
-                ,176,114 + containerRows * 18
+                ,handler.pigments == null ? 176 : PigmentEditor.WIDTH,
+                handler.pigments == null ? 114 + containerRows * 18 : PigmentEditor.HEIGHT
                 //?}
         );
-        //?if <26.1
-        //this.imageHeight = 114 + this.containerRows * 18;
+        //?if <26.1 {
+        /*this.imageWidth = handler.pigments == null ? 176 : PigmentEditor.WIDTH;
+        this.imageHeight = handler.pigments == null ? 114 + containerRows * 18 : PigmentEditor.HEIGHT;
+        *///?}
 		this.inventoryLabelY = this.imageHeight - 94;
     }
     @Override
     public void init(){
         super.init();
         ItemStack palette_itemStack=this.menu.palette;
+        if (menu.pigments != null) {
+            inventoryLabelY = titleLabelY = -999;
+            pigments = new PigmentEditor(menu.pigments, !PaletteItem.getId(menu.palette).isEmpty(),
+                    font, leftPos, topPos, this::sendSettings);
+            return;
+        }
 
         // Rotate button - 10x10 with small_button.png background and small_rotate.png icon (6px) centered
         btn_rotate = new Btn(SMALL_BUTTON_TEX, 10, ROTATE_TEX, 6, (mouseX, mouseY) -> {
             if(this.menu.palette!=null){
                 PaletteItem.toggleRotate(palette_itemStack);
 
-                ClientNetworking.SendPalette(false,true,-1);
+                sendSettings(PaletteMenu.ROTATE);
             }
         });
         btn_rotate.backgroundTextureSelected = SMALL_BUTTON_PRESSED_TEX;
@@ -68,39 +78,29 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
             Compat.translatable("tooltip.wands.palette.rotate"),
             Compat.translatable("tooltip.wands.palette.rotate_desc")
         );
-        btn_rotate.x = (width/2) - 38;
+        btn_rotate.x = (width/2) - 50;
         btn_rotate.y = (height/2) - 106;
 
         // Mode toggle - positioned to the right of rotate button, no label
-        Component[] modeLabels = {
-            PaletteItem.mode_val_random,
-            PaletteItem.mode_val_rr,
-            PaletteItem.mode_val_gradient
-        };
+        PaletteMode[] modes = PaletteMode.values();
+        Component[] modeLabels = Arrays.stream(modes).map(PaletteMode::label).toArray(Component[]::new);
         modeToggle = new CycleToggle<>(
             null,
-            PaletteMode.values(),
+            modes,
             modeLabels,
             () -> PaletteItem.getMode(palette_itemStack),
             mode -> {
                 PaletteItem.setMode(palette_itemStack, mode);
 
-                ClientNetworking.SendPalette(true, false, -1);
+                sendSettings(mode.ordinal());
             }
         );
-        modeToggle.width = 54;
+        modeToggle.width = 87;
         modeToggle.height = 12;
         modeToggle.showBackground = false;
         modeToggle.drawShadow = false;
         modeToggle.valueColor = Compat.DARK_GRAY;  // Dark grey text
-        modeToggle.setTooltipProvider(index -> {
-            return switch (index) {
-                case 0 -> Compat.translatable("tooltip.wands.palette.mode.random_desc");
-                case 1 -> Compat.translatable("tooltip.wands.palette.mode.round_robin_desc");
-                case 2 -> Compat.translatable("tooltip.wands.palette.mode.gradient_desc");
-                default -> null;
-            };
-        });
+        modeToggle.setTooltipProvider(index -> modes[index].help());
         modeToggle.x = btn_rotate.x + btn_rotate.width + CONTROL_SPACING;
         modeToggle.y = btn_rotate.y - 1;
 
@@ -110,11 +110,16 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
             .withOnChange(value -> {
                 PaletteItem.setGradientHeight(palette_itemStack, value);
 
-                ClientNetworking.SendPalette(false, true, value);
+                ClientNetworking.SendPalette(false, false, value);
             });
         gradient_h.showBackground = false;
         gradient_h.drawShadow = false;
         gradient_h.valueColor = Compat.DARK_GRAY;
+    }
+
+    private void sendSettings(int id) {
+        var gameMode = Minecraft.getInstance().gameMode;
+        if (gameMode != null) gameMode.handleInventoryButtonClick(menu.containerId, id);
     }
 
     @Override
@@ -125,6 +130,10 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     /*public void render(GuiGraphicsExtractor gui, int mouseX, int mouseY, float delta){
         super.render(gui, mouseX, mouseY, delta);
     *///?}
+        if (pigments != null) {
+            pigments.draw(gui, mouseX, mouseY);
+            return;
+        }
         if(this.menu.palette!=null){
             PaletteMode mode = PaletteItem.getMode(this.menu.palette);
 
@@ -133,6 +142,11 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
             //boolean rot = tag.getBoolean("rotate").orElse(false);
             boolean rot = Compat.getBoolean(tag,"rotate").orElse(false);
             btn_rotate.selected = rot;
+
+            if (Minecraft.getInstance().player.getMainHandItem().getItem() instanceof net.nicguzzo.wands.items.PaintbrushItem) {
+                Component order = Compat.translatable("paint.wands.tones");
+                gui.text(font, order, (width - font.width(order)) / 2, Math.max(1, topPos - 11), 0xFFFFFFFF, true);
+            }
 
             // Render controls
             btn_rotate.render(gui, this.font, mouseX, mouseY);
@@ -169,6 +183,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     /*@Override
     protected void renderBg(GuiGraphicsExtractor gui, float f, int i, int j) {
     *///?}
+        if (menu.pigments != null) return;
         int x = (width - imageWidth) / 2;
         int y = (height - imageHeight) / 2;
 
@@ -209,6 +224,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     /*public boolean mouseClicked(double mouseX, double mouseY, int button) {
         boolean hasShiftDown=hasShiftDown();
     *///?}
+        if (pigments != null) return button == 0 && pigments.click((int)mouseX, (int)mouseY);
         btn_rotate.click((int)mouseX, (int)mouseY);
         modeToggle.click((int)mouseX, (int)mouseY);
         if(PaletteItem.getMode(this.menu.palette) == PaletteMode.GRADIENT) {
@@ -252,6 +268,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     //?}else{
     /*public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY){
     *///?}
+        if (pigments != null) return true;
         Slot slot = this.find_slot(mouseX, mouseY);
         if(slot!=null){
             Minecraft client=Minecraft.getInstance();

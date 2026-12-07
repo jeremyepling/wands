@@ -1,0 +1,233 @@
+package net.nicguzzo.wands.client.screens;
+
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
+import net.nicguzzo.wands.client.gui.Wdgt;
+import net.nicguzzo.wands.compat.Compat;
+import net.nicguzzo.wands.compat.RcId;
+import net.nicguzzo.wands.paint.PigmentAtlas.Hue;
+import net.nicguzzo.wands.paint.PigmentPalette;
+import net.nicguzzo.wands.paint.Pigments;
+import net.nicguzzo.wands.paint.Pigments.Face;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.IntConsumer;
+import java.util.stream.Collectors;
+
+/** Face picker inside the Palette menu. Each edit is replayed by the server against its own draft. */
+final class PigmentEditor {
+    static final int WIDTH = 250, HEIGHT = 176;
+    private static final int ROW = 10, STEP = 23, MARGIN = 10;
+    private static final int TILE = 20, ATLAS_TOP = 61, ATLAS_ROW_STEP = 21;
+    private static final int HUES_PER_ROW = 5, HUE_WIDTH = 44, HUE_STEP = 46;
+    private static final int BUTTON_HEIGHT = 18;
+    private static final int PRIMARY = 0xFFF2EAD9, SECONDARY = 0xFFC3BDB2, SELECTED = 0xFFFFCA74;
+
+    private record Control(int id, int x, int y, int width, String key) {}
+    private static final Control BROWSE = new Control(PigmentPalette.ATLAS_OPEN, 160, 4, 80, "atlas.browse");
+    private static final List<Control> ATLAS_NAVIGATION = List.of(
+            new Control(PigmentPalette.ATLAS_BACK, 10, 151, 50, "atlas.back"),
+            new Control(PigmentPalette.ATLAS_PREV, 109, 151, 38, "atlas.prev"),
+            new Control(PigmentPalette.ATLAS_NEXT, 203, 151, 37, "atlas.next"));
+    private static final List<Control> HUE_CONTROLS = Arrays.stream(Hue.values())
+            .map(hue -> new Control(PigmentPalette.ATLAS_HUE + hue.ordinal(),
+                    MARGIN + hue.ordinal() % HUES_PER_ROW * HUE_STEP,
+                    21 + hue.ordinal() / HUES_PER_ROW * 19,
+                    HUE_WIDTH, "atlas.hue." + hue.name().toLowerCase(Locale.ROOT)))
+            .toList();
+    private static final List<Control> CONTROLS = List.of(
+            new Control(PigmentPalette.REPLACE, 10, 119, 50, "replace"),
+            new Control(PigmentPalette.ADD, 63, 119, 40, "add"),
+            new Control(PigmentPalette.REMOVE, 106, 119, 48, "remove"),
+            new Control(PigmentPalette.LEFT, 157, 119, 40, "left"),
+            new Control(PigmentPalette.RIGHT, 200, 119, 40, "right"),
+            new Control(PigmentPalette.SORT, 10, 146, 64, "sort"),
+            new Control(PigmentPalette.RESET, 77, 146, 55, "reset"),
+            new Control(PigmentPalette.SAVE, 135, 146, 105, "save_copy"));
+
+    private final PigmentPalette draft;
+    private final boolean personal;
+    private final Font font;
+    private final int x, y;
+    private final IntConsumer send;
+
+    PigmentEditor(PigmentPalette draft, boolean personal, Font font, int x, int y, IntConsumer send) {
+        this.draft = draft;
+        this.personal = personal;
+        this.font = font;
+        this.x = x;
+        this.y = y;
+        this.send = send;
+    }
+
+    private static Component label(String key) { return Compat.translatable("paint.wands.pigment." + key); }
+
+    void draw(GuiGraphicsExtractor gui, int mouseX, int mouseY) {
+        gui.fill(x, y, x + WIDTH, y + HEIGHT, 0xFF282722);
+        gui.fill(x, y, x + WIDTH, y + 2, SELECTED);
+        if (draft.atlasOpen()) {
+            drawAtlas(gui, mouseX, mouseY);
+            return;
+        }
+        gui.text(font, label(personal ? "personal" : "automatic"), x + MARGIN, y + 9, PRIMARY, false);
+        drawControl(gui, BROWSE, mouseX, mouseY);
+        Face source = draft.source();
+        var sourceLabel = Compat.literal(draft.name().getString() + "  ·  ").append(blockName(source));
+        gui.text(font, sourceLabel, x + MARGIN, y + 23, SECONDARY, false);
+
+        gui.text(font, label("order"), x + MARGIN, y + 42, SECONDARY, false);
+        int start = (draft.selected() / ROW) * ROW;
+        if (draft.swatches().size() > ROW) {
+            button(gui, 181, 36, 26, Compat.literal("<"), start > 0, mouseX, mouseY);
+            button(gui, 211, 36, 26, Compat.literal(">"), start + ROW < draft.swatches().size(), mouseX, mouseY);
+        }
+        int hoverTone = drawRow(gui, draft.swatches(), start, draft.selected(), 55, mouseX, mouseY);
+        Component closest = Compat.translatable("paint.wands.pigment.matches_for", blockName(draft.swatches().get(draft.selected())));
+        gui.text(font, font.plainSubstrByWidth(closest.getString(), WIDTH - 2 * MARGIN), x + MARGIN, y + 81, SECONDARY, false);
+        int hoverMatch = drawRow(gui, draft.alternatives(), 0, draft.candidate(), 94, mouseX, mouseY);
+
+        for (Control c : CONTROLS) {
+            Component title = label(c.id == PigmentPalette.SAVE && personal ? "save" : c.key);
+            button(gui, c.x, c.y, c.width, title, draft.enabled(c.id), mouseX, mouseY);
+        }
+        if (!draft.alternatives().isEmpty()) {
+            Component next = Compat.translatable("paint.wands.pigment.chosen", blockName(draft.alternatives().get(draft.candidate())));
+            gui.text(font, font.plainSubstrByWidth(next.getString(), WIDTH - 2 * MARGIN), x + MARGIN, y + 165, PRIMARY, false);
+        }
+        if (hoverTone >= 0) indexedTooltip(gui, draft.swatches().get(hoverTone), hoverTone, "slot", mouseX, mouseY);
+        if (hoverMatch >= 0) indexedTooltip(gui, draft.alternatives().get(hoverMatch), hoverMatch, "rank", mouseX, mouseY);
+    }
+
+    private void drawAtlas(GuiGraphicsExtractor gui, int mouseX, int mouseY) {
+        var side = label("atlas.face." + draft.source().face().getSerializedName());
+        var title = Compat.translatable("paint.wands.pigment.atlas.title", side);
+        gui.text(font, title, x + MARGIN, y + 8, PRIMARY, false);
+        Component order = label("atlas.order");
+        gui.text(font, order, x + WIDTH - MARGIN - font.width(order), y + 8, SECONDARY, false);
+        for (Control control : HUE_CONTROLS) {
+            drawControl(gui, control, mouseX, mouseY);
+            if (control.id == PigmentPalette.ATLAS_HUE + draft.atlasHue().ordinal()) {
+                int underline = y + control.y + BUTTON_HEIGHT - 2;
+                gui.fill(x + control.x, underline, x + control.x + control.width, underline + 2, SELECTED);
+            }
+        }
+
+        List<Face> faces = draft.atlasFaces();
+        int selected = faces.indexOf(draft.swatches().get(draft.selected()));
+        int hovered = -1;
+        for (int start = 0; start < faces.size(); start += ROW) {
+            int face = drawRow(gui, faces, start, selected, atlasRowTop(start), mouseX, mouseY);
+            if (face >= 0) hovered = face;
+        }
+        for (Control control : ATLAS_NAVIGATION) drawControl(gui, control, mouseX, mouseY);
+        Component page = Compat.translatable("paint.wands.pigment.atlas.page", draft.atlasPage() + 1, draft.atlasPages());
+        gui.text(font, page, x + 175 - font.width(page) / 2, y + 156, SECONDARY, false);
+        if (hovered >= 0) {
+            Face face = faces.get(hovered);
+            tooltip(gui, face, blockName(face), mouseX, mouseY);
+        }
+    }
+
+    private static int atlasRowTop(int index) {
+        return ATLAS_TOP + (index / ROW) * ATLAS_ROW_STEP;
+    }
+
+    private void drawControl(GuiGraphicsExtractor gui, Control control, int mx, int my) {
+        button(gui, control.x, control.y, control.width, label(control.key), draft.enabled(control.id), mx, my);
+    }
+
+    private void button(GuiGraphicsExtractor gui, int left, int top, int width, Component text, boolean active, int mx, int my) {
+        boolean hover = inside(mx, my, left, top, width, BUTTON_HEIGHT);
+        gui.fill(x + left, y + top, x + left + width, y + top + BUTTON_HEIGHT,
+                active ? hover ? 0xFF736549 : 0xFF524C40 : 0xFF37352F);
+        gui.text(font, text, x + left + (width - font.width(text)) / 2, y + top + 5,
+                active ? PRIMARY : 0xFF848079, false);
+    }
+
+    private int drawRow(GuiGraphicsExtractor gui, List<Face> faces, int start, int selected, int top, int mx, int my) {
+        int hovered = -1;
+        for (int i = start; i < Math.min(faces.size(), start + ROW); i++) {
+            int left = MARGIN + (i - start) * STEP;
+            boolean hover = inside(mx, my, left, top, TILE, TILE);
+            if (hover) hovered = i;
+            gui.fill(x + left, y + top, x + left + TILE, y + top + TILE, i == selected ? SELECTED
+                    : hover ? PRIMARY : 0xFF58544D);
+            RcId sprite = RcId.tryParse(faces.get(i).texture());
+            RcId image = RcId.fromNamespaceAndPath(sprite.getNamespace(), "textures/" + sprite.getPath() + ".png");
+            Compat.blit(gui, image, x + left + 2, y + top + 2, 0, 0, 16, 16, 16, 16);
+        }
+        return hovered;
+    }
+
+    private static Component blockName(Face face) {
+        return Compat.translatable(Pigments.state(face).getBlock().getDescriptionId());
+    }
+
+    private void indexedTooltip(GuiGraphicsExtractor gui, Face face, int index, String key, int mx, int my) {
+        tooltip(gui, face, Compat.translatable("paint.wands.pigment." + key, index + 1, blockName(face)), mx, my);
+    }
+
+    private void tooltip(GuiGraphicsExtractor gui, Face face, Component title, int mx, int my) {
+        String properties = face.properties().entrySet().stream().sorted(Map.Entry.comparingByKey())
+                .map(e -> e.getKey() + "=" + e.getValue()).collect(Collectors.joining(", "));
+        Component side = Compat.literal(face.face().getSerializedName() + (properties.isEmpty() ? "" : " · " + properties));
+        Compat.renderComponentTooltip(gui, font, List.of(title, side, Compat.literal(face.texture())), mx, my);
+    }
+
+    boolean click(int mx, int my) {
+        if (draft.atlasOpen()) return clickAtlas(mx, my);
+        if (inside(mx, my, BROWSE)) return action(BROWSE.id);
+        int start = draft.selected() / ROW * ROW;
+        if (draft.swatches().size() > ROW) {
+            if (inside(mx, my, 181, 36, 26, 18) && start > 0) return action(PigmentPalette.SELECT + start - ROW);
+            if (inside(mx, my, 211, 36, 26, 18) && start + ROW < draft.swatches().size())
+                return action(PigmentPalette.SELECT + start + ROW);
+        }
+        for (int col = 0; col < ROW; col++) {
+            int left = MARGIN + col * STEP;
+            if (inside(mx, my, left, 55, TILE, TILE) && start + col < draft.swatches().size())
+                return action(PigmentPalette.SELECT + start + col);
+            if (inside(mx, my, left, 94, TILE, TILE) && col < draft.alternatives().size())
+                return action(PigmentPalette.CHOOSE + col);
+        }
+        for (Control c : CONTROLS) {
+            if (inside(mx, my, c)) return action(c.id);
+        }
+        return true;
+    }
+
+    private boolean clickAtlas(int mx, int my) {
+        for (Control control : HUE_CONTROLS) {
+            if (inside(mx, my, control)) return action(control.id);
+        }
+        for (Control control : ATLAS_NAVIGATION) {
+            if (inside(mx, my, control)) return action(control.id);
+        }
+        int size = draft.atlasFaces().size();
+        for (int i = 0; i < size; i++) {
+            int left = MARGIN + (i % ROW) * STEP;
+            if (inside(mx, my, left, atlasRowTop(i), TILE, TILE)) return action(PigmentPalette.ATLAS_PICK + i);
+        }
+        return true;
+    }
+
+    private boolean action(int id) {
+        if (draft.enabled(id) && (id == PigmentPalette.SAVE || draft.edit(id))) {
+            Wdgt.playClickSound();
+            send.accept(id);
+        }
+        return true;
+    }
+
+    private boolean inside(int mx, int my, int left, int top, int w, int h) {
+        return mx >= x + left && mx < x + left + w && my >= y + top && my < y + top + h;
+    }
+
+    private boolean inside(int mx, int my, Control control) {
+        return inside(mx, my, control.x, control.y, control.width, BUTTON_HEIGHT);
+    }
+}

@@ -53,9 +53,16 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.nicguzzo.wands.compat.RcId;
+import net.nicguzzo.wands.chalk.ChalkTargeting;
+import net.nicguzzo.wands.chalk.ConstructionGuideTool;
+import net.nicguzzo.wands.client.ChalkClient;
+import net.nicguzzo.wands.client.ExtrudeClient;
+import net.nicguzzo.wands.extrude.ExtrudePreview;
+import net.nicguzzo.wands.extrude.ExtrudeSelection;
 import net.nicguzzo.wands.config.WandsConfig;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.utils.Colorf;
+import net.nicguzzo.wands.utils.WandUtils;
 import net.nicguzzo.wands.wand.Wand;
 import net.nicguzzo.wands.items.*;
 import net.nicguzzo.wands.wand.WandProps;
@@ -117,6 +124,19 @@ public class ClientRender {
     //?}
     static Minecraft client;
     private static final RcId GRID_TEXTURE = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/blocks/grid.png");
+    //?if >=26.1 {
+    private static final RcId PREVIEW_TEXTURE = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/misc/preview_white.png");
+    //?}
+
+    private static final RcId CHALK_TEXTURE = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/misc/chalk_line.png");
+    private static ChalkTargeting.BuildTarget shownGuide;
+    private static ItemStack shownGuideWand = ItemStack.EMPTY;
+    private static int shownGuideHeight;
+    private static ExtrudeSelection shownExtrusion;
+    private static int shownExtrusionHeight;
+    private static ItemStack shownExtrusionWand = ItemStack.EMPTY;
+    private static final Colorf EXTRUDE_SATISFIED = new Colorf(.27f, .83f, .64f, .40f);
+    private static final Colorf EXTRUDE_OBSTRUCTED = new Colorf(1f, .46f, .22f, .84f);
 
     static public RandomSource random = RandomSource.create();
 
@@ -158,6 +178,10 @@ public class ClientRender {
                 wand.block_buffer.reset();
                 wand.level = currentLevel;
             }
+            shownGuide = null;
+            shownGuideWand = ItemStack.EMPTY;
+            shownExtrusion = null;
+            shownExtrusionWand = ItemStack.EMPTY;
             last_pos = null;
             last_side = null;
         }
@@ -187,7 +211,15 @@ public class ClientRender {
         LocalPlayer player = client.player;
         if (player == null)
             return;
-        if((wand.destroy||wand.replace) && WandsMod.config.disable_destroy_replace){
+        ExtrudeClient.updateFrame(client);
+        if (ConstructionGuideTool.showsGuides(player)) {
+            //?if >=26.2 {
+            /*ChalkRender.render(client, matrixStack, client.gameRenderer.mainCamera());
+            *///?}else{
+            ChalkRender.render(client, matrixStack, client.gameRenderer.getMainCamera());
+            //?}
+        }
+        if (!net.nicguzzo.wands.client.PaintClient.equipped(client) && !ExtrudeClient.equipped(client) && (wand.destroy||wand.replace) && WandsMod.config.disable_destroy_replace){
             return;
         }
         if (client.options.getCameraType() != CameraType.FIRST_PERSON) {
@@ -228,6 +260,32 @@ public class ClientRender {
 
             mirroraxis=WandProps.getVal(player.getMainHandItem(), WandProps.Value.MIRRORAXIS);
 
+            if (net.nicguzzo.wands.client.PaintClient.equipped(client)) {
+                PaintRender.render(client, matrixStack);
+                wand.force_render = true;
+                return;
+            }
+            if (ExtrudeClient.equipped(client)) {
+                renderExtrusion(player, stack, matrixStack);
+                return;
+            }
+            if (shownExtrusion != null) {
+                shownExtrusion = null;
+                shownExtrusionWand = ItemStack.EMPTY;
+                wand.force_render = true;
+                wand.block_buffer.reset();
+            }
+            ChalkTargeting.BuildTarget guide = ChalkClient.build();
+            if (guide != null) {
+                renderGuidePreview(player, stack, matrixStack, guide);
+                return;
+            }
+            if (shownGuide != null) {
+                shownGuide = null;
+                shownGuideWand = ItemStack.EMPTY;
+                wand.force_render = true;
+                wand.block_buffer.reset();
+            }
             boolean pinActive = wand.pin.isActive();
 
             if (pinActive) {
@@ -240,6 +298,88 @@ public class ClientRender {
 
 
 
+
+    private static void renderExtrusion(LocalPlayer player, ItemStack stack, PoseStack pose) {
+        ExtrudeSelection selection = ExtrudeClient.selection();
+        if (selection == null || selection.resolve(ChalkClient.layout(client.level)) == null) {
+            shownExtrusion = null;
+            shownExtrusionWand = ItemStack.EMPTY;
+            wand.extrudePreview = ExtrudePreview.EMPTY;
+            wand.block_buffer.reset();
+            wand.valid = false;
+            return;
+        }
+        int height = ExtrudeClient.height(client);
+        boolean selectionChanged = !selection.equals(shownExtrusion)
+                || shownExtrusionWand != stack || shownExtrusionHeight != height;
+        // Keep the last known ghost blocks when walking beyond the client's loaded terrain.
+        if (selectionChanged || ((force || wand.force_render) && (!ExtrudeClient.isLocked()
+                || WandUtils.areChunksLoaded(client.level, selection.from().getX(), selection.from().getZ(),
+                        selection.to().getX(), selection.to().getZ())))) {
+            wand.doExtrude(player, client.level, stack, (WandItem) stack.getItem(), selection,
+                    height);
+            wand.force_render = false;
+            shownExtrusion = selection;
+            shownExtrusionHeight = height;
+            shownExtrusionWand = stack;
+        }
+        //?if >=26.2 {
+        /*Camera camera = client.gameRenderer.mainCamera();
+        *///?}else{
+        Camera camera = client.gameRenderer.getMainCamera();
+        //?}
+        if (!camera.isInitialized()) return;
+        Vec3 cam = Compat.getCameraPosition(camera);
+        BlockPos anchor = selection.from();
+        pose.pushPose();
+        pose.translate(anchor.getX() - cam.x, anchor.getY() - cam.y, anchor.getZ() - cam.z);
+        if (wand.valid) preview_block_buffer(pose, anchor.getX(), anchor.getY(), anchor.getZ());
+        ExtrudePreview preview = wand.extrudePreview;
+        if (!preview.satisfied().isEmpty() || !preview.obstructed().isEmpty()) {
+            submitGeometry(pose, 0, (stackPose, vertices) -> {
+                Matrix4f matrix = stackPose.last().pose();
+                for (BlockPos cell : preview.satisfied()) drawExtrudeCell(matrix, vertices, anchor, cell, EXTRUDE_SATISFIED, false);
+                for (BlockPos cell : preview.obstructed()) drawExtrudeCell(matrix, vertices, anchor, cell, EXTRUDE_OBSTRUCTED, true);
+            });
+        }
+        pose.popPose();
+    }
+
+    private static void drawExtrudeCell(Matrix4f matrix, VertexConsumer vertices, BlockPos anchor,
+                                        BlockPos block, Colorf tint, boolean crossed) {
+        int x = block.getX() - anchor.getX(), y = block.getY() - anchor.getY(), z = block.getZ() - anchor.getZ();
+        RenderUtils.preview_block(matrix, vertices, x, y, z, x + 1, y + 1, z + 1, tint, crossed);
+    }
+
+    private static void renderGuidePreview(LocalPlayer player, ItemStack stack, PoseStack pose,
+                                           ChalkTargeting.BuildTarget guide) {
+        BlockHitResult hit = guide.hit();
+        BlockPos anchor = hit.getBlockPos();
+        int height = ChalkClient.height();
+        if (force || wand.force_render || shownGuide == null || shownGuideWand != stack
+                || shownGuideHeight != height || shownGuide.drawing() != guide.drawing()
+                || shownGuide.edge() != guide.edge() || !shownGuide.hit().getBlockPos().equals(anchor)) {
+            wand.doGuide(player, client.level, client.level.getBlockState(anchor), anchor, Direction.UP,
+                    hit.getLocation(), stack, (WandItem) stack.getItem(), guide, height,
+                    ChalkTargeting.wandRange(player));
+            wand.force_render = false;
+            shownGuide = guide;
+            shownGuideWand = stack;
+            shownGuideHeight = height;
+        }
+        if (!wand.valid) return;
+        //?if >=26.2 {
+        /*Camera camera = client.gameRenderer.mainCamera();
+        *///?}else{
+        Camera camera = client.gameRenderer.getMainCamera();
+        //?}
+        if (!camera.isInitialized()) return;
+        Vec3 cam = Compat.getCameraPosition(camera);
+        pose.pushPose();
+        pose.translate(anchor.getX() - cam.x, anchor.getY() - cam.y, anchor.getZ() - cam.z);
+        preview_block_buffer(pose, anchor.getX(), anchor.getY(), anchor.getZ());
+        pose.popPose();
+    }
 
     static private void preview_interactive(LocalPlayer player, Level level, ItemStack stack, PoseStack matrixStack) {
         HitResult hitResult;
@@ -400,7 +540,6 @@ public class ClientRender {
         }
         if(drawlines &&block_outlines)
         {
-            // Always use debugQuads - RenderTypes.lines() has incompatible vertex format in 1.21
             if(wand.has_empty_bucket ){
                 preview_shape = Blocks.STONE.defaultBlockState().getShape(client.level, last_pos);
             };
@@ -651,7 +790,6 @@ public class ClientRender {
         float bb2_x=wand.bb2_x;
         float bb2_y=wand.bb2_y;
         float bb2_z=wand.bb2_z;
-        // Always use debugQuads - RenderTypes.lines() has incompatible vertex format in 1.21
         submitGeometry(matrixStack, 0, (poseStack, consumer) -> {
             org.joml.Matrix4f matrix = poseStack.last().pose();
             RenderUtils.preview_block(matrix,consumer,
@@ -768,7 +906,6 @@ public class ClientRender {
                     //}
                 }
             }
-            // Always use debugQuads - RenderTypes.lines() has incompatible vertex format in 1.21
             submitGeometry(matrixStack, 0, (poseStack, consumer) -> {
             org.joml.Matrix4f matrix = poseStack.last().pose();
                 RenderUtils.preview_block(matrix,consumer,
@@ -869,11 +1006,16 @@ public class ClientRender {
            }
        }
     }
-    //?if >= 1.21.11 < 26.2 {
+    //?if >= 1.21.11 {
     static private net.minecraft.client.renderer.rendertype.RenderType getRenderType(int type){
-        if (type == 0) return RenderTypes.debugQuads();
+        //?if >=26.1 {
+        if (type == 0) return RenderTypes.entityTranslucentEmissive(PREVIEW_TEXTURE.id());
+        //?}else{
+        /*if (type == 0) return RenderTypes.debugQuads();
+        *///?}
         if (type == 1) return RenderTypes.translucentMovingBlock();
         if (type == 2) return RenderTypes.entityTranslucent(GRID_TEXTURE.id());
+        if (type == 3) return RenderTypes.entityTranslucent(CHALK_TEXTURE.id());
         return null;
     }
     //?}
@@ -883,6 +1025,7 @@ public class ClientRender {
         if (type == 0) return net.minecraft.client.renderer.RenderType.debugQuads();
         if (type == 1) return net.minecraft.client.renderer.RenderType.translucentMovingBlock();
         if (type == 2) return net.minecraft.client.renderer.RenderType.entityTranslucent(GRID_TEXTURE.id());
+        if (type == 3) return net.minecraft.client.renderer.RenderType.entityTranslucent(CHALK_TEXTURE.id());
         return null;
     }
     *///?}
@@ -891,6 +1034,7 @@ public class ClientRender {
     /*static private net.minecraft.client.renderer.RenderType getRenderType(int type){
         if (type == 0) return net.minecraft.client.renderer.RenderType.debugQuads();
         if (type == 1) return net.minecraft.client.renderer.RenderType.translucentMovingBlock();
+        if (type == 3) return net.minecraft.client.renderer.RenderType.entityTranslucent(CHALK_TEXTURE.id());
         return null;
     }
     static private VertexConsumer getVertexConsumerDirMode(){
@@ -905,12 +1049,9 @@ public class ClientRender {
     // Flush the specific RenderType via endBatch(rt) instead of endLastBatch(), because mods like Veil
     // (bundled by Sable) register translucentMovingBlock() as a fixed buffer; endLastBatch() only flushes
     // shared buffers, leaving fixed buffers to be flushed on the next frame with a different ModelView matrix.
-    static private void submitGeometry(PoseStack matrixStack, int type, java.util.function.BiConsumer<PoseStack, VertexConsumer> drawer) {
+    static void submitGeometry(PoseStack matrixStack, int type, java.util.function.BiConsumer<PoseStack, VertexConsumer> drawer) {
         //?if >= 26.2 {
-            /*net.minecraft.client.renderer.rendertype.RenderType rt = null;
-            if (type == 0) rt = RenderTypes.debugQuads();
-            else if (type == 1) rt = RenderTypes.translucentMovingBlock();
-            else if (type == 2) rt = RenderTypes.entityTranslucent(GRID_TEXTURE.id());
+            /*net.minecraft.client.renderer.rendertype.RenderType rt = getRenderType(type);
             if (rt != null) {
                 submitNodeStorage.submitCustomGeometry(matrixStack, rt, (pose, consumer) -> {
                     com.mojang.blaze3d.vertex.PoseStack tempStack = new com.mojang.blaze3d.vertex.PoseStack();

@@ -1,5 +1,17 @@
 {
   "recipes": {
+    "wands:paintbrush": {
+      "output": "wands:paintbrush",
+      "count": 1,
+      "pattern": ["WCS"],
+      "key": {"W": "minecraft:white_wool", "C": "minecraft:copper_ingot", "S": "minecraft:stick"}
+    },
+    "wands:chalk": {
+      "output": "wands:chalk",
+      "count": 1,
+      "pattern": ["BC"],
+      "key": {"B": "minecraft:bone_meal", "C": "minecraft:clay_ball"}
+    },
     "wands:wooden_wand": {
       "output": "wands:wooden_wand",
       "count": 1,

@@ -1,0 +1,313 @@
+package net.nicguzzo.wands.wand;
+
+import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import net.nicguzzo.wands.WandsMod;
+import net.nicguzzo.wands.config.WandsConfig;
+import net.nicguzzo.wands.items.PaintbrushItem;
+import net.nicguzzo.wands.paint.PaintMaterials;
+import net.nicguzzo.wands.paint.PaintService;
+import net.nicguzzo.wands.paint.PaintStyle;
+
+import java.util.LinkedHashMap;
+
+public class PaintbrushGameTests implements FabricGameTest {
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void creativePaintIgnoresWandCapsForSurfaceAndRectangle(GameTestHelper test) {
+        var level = test.getLevel();
+        var base = test.absolutePos(new BlockPos(1, 34, 4));
+        int width = 12;
+        int height = 24;
+        int cap = 16;
+        int originalLimit = WandsConfig.max_limit;
+        var doorway = base.east(5);
+        var window = base.east(8).above(8);
+        var source = Blocks.OAK_PLANKS.defaultBlockState();
+        var painted = Blocks.SPRUCE_PLANKS.defaultBlockState();
+        var original = new LinkedHashMap<BlockPos, BlockState>();
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                var pos = base.offset(x, y, 0);
+                var state = pos.equals(doorway) || pos.equals(doorway.above()) ? Blocks.AIR.defaultBlockState()
+                        : pos.equals(window) ? Blocks.GLASS.defaultBlockState() : source;
+                original.put(pos, state);
+            }
+        }
+        WandsConfig.max_limit = cap;
+        ServerPlayer player = null;
+        try {
+            player = painter(test, 64);
+            original.forEach(level::setBlockAndUpdate);
+            var brush = player.getMainHandItem();
+            int wallBlocks = width * height - 3;
+            test.assertTrue(wallBlocks > ((PaintbrushItem) brush.getItem()).limit,
+                    "Fixture must exceed the brush tier limit as well as the configured limit");
+            fullIntensity(test, player);
+
+            aim(player, base);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var wand = PlayerWand.get(player);
+            var survival = wand.paintLock;
+            test.assertTrue(survival != null && survival.capped() && survival.cells().size() == cap,
+                    "Survival must still select up to the configured block cap");
+            press(player, WandsMod.WandKeys.PAINT_CANCEL);
+
+            player.setGameMode(GameType.CREATIVE);
+            for (boolean rectangle : new boolean[]{false, true}) {
+                if (rectangle) press(player, WandsMod.WandKeys.PAINT_MODE);
+                aim(player, base);
+                press(player, WandsMod.WandKeys.PAINT_SELECT);
+                if (rectangle) {
+                    test.assertTrue(wand.paintCorner != null && wand.paintLock == null,
+                            "The first Rectangle click must only set the corner");
+                    aim(player, base.offset(width - 1, height - 1, 0));
+                    press(player, WandsMod.WandKeys.PAINT_SELECT);
+                }
+                var lock = wand.paintLock;
+                test.assertTrue(lock != null && !lock.capped() && lock.cells().size() == wallBlocks,
+                        "Creative " + (rectangle ? "Rectangle" : "Surface") + " must select all 285 exposed planks");
+                test.assertTrue(PaintService.plan(player, lock).size() == wallBlocks,
+                        "The brush must preview a replacement for every selected plank");
+                press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+                for (var entry : original.entrySet()) {
+                    var expected = entry.getValue() == source ? painted : entry.getValue();
+                    test.assertTrue(level.getBlockState(entry.getKey()) == expected,
+                            "Creative painting must change every plank and preserve openings and glass at " + entry.getKey());
+                }
+                test.assertTrue(player.getOffhandItem().getCount() == 64 && brush.getDamageValue() == 0,
+                        "Creative painting must preserve replacement stock and brush durability");
+                press(player, WandsMod.WandKeys.UNDO);
+                for (var entry : original.entrySet()) {
+                    test.assertTrue(level.getBlockState(entry.getKey()) == entry.getValue(),
+                            "One undo must restore the entire facade at " + entry.getKey());
+                }
+            }
+            test.succeed();
+        } finally {
+            WandsConfig.max_limit = originalLimit;
+            original.keySet().forEach(pos -> level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState()));
+            if (player != null) PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void paintSurfaceSkipsDetachedPanelsAndRechecksLockedCells(GameTestHelper test) {
+        var player = painter(test, 10);
+        var level = test.getLevel();
+        BlockPos base = test.absolutePos(new BlockPos(1, 34, 4));
+        BlockPos stale = base.above();
+        BlockPos opened = base.east(2).above();
+        BlockPos back = base.east(3).south().above();
+        try {
+            panels(level, base);
+            level.setBlockAndUpdate(back, Blocks.OAK_PLANKS.defaultBlockState());
+            aim(player, base.east().above());
+            fullIntensity(test, player);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var lock = PlayerWand.get(player).paintLock;
+            test.assertTrue(lock != null && lock.cells().size() == 9 && !lock.cells().contains(back),
+                    "Surface should select the connected front panel and leave behind-hole depth alone");
+            test.assertTrue(countPainted(level, base) == 0 && player.getOffhandItem().getCount() == 10
+                            && player.getInventory().getItem(3).getDamageValue() == 0,
+                    "Locking the preview should spend no planks or tool durability");
+
+            level.setBlockAndUpdate(stale, Blocks.OBSIDIAN.defaultBlockState());
+            level.setBlockAndUpdate(opened, Blocks.AIR.defaultBlockState());
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(countPainted(level, base) == 7 && player.getOffhandItem().getCount() == 3,
+                    "Apply should change and charge only the seven still-eligible cells");
+            test.assertTrue(level.getBlockState(stale).is(Blocks.OBSIDIAN) && level.getBlockState(opened).isAir()
+                            && level.getBlockState(back).is(Blocks.OAK_PLANKS)
+                            && level.getBlockState(base.east(5).above()).is(Blocks.OAK_PLANKS),
+                    "Surface should preserve the subsequent edits, the rear panel, and the disconnected panel");
+            test.succeed();
+        } finally {
+            clear(level, base);
+            level.setBlockAndUpdate(back, Blocks.AIR.defaultBlockState());
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void paintRectangleCrossesOpeningButPreservesDetailsAndSpendableStock(GameTestHelper test) {
+        var player = painter(test, 5);
+        var level = test.getLevel();
+        BlockPos base = test.absolutePos(new BlockPos(1, 34, 4));
+        try {
+            panels(level, base);
+            fullIntensity(test, player);
+            press(player, WandsMod.WandKeys.PAINT_MODE);
+            test.assertTrue(PaintService.rectangle(player.getMainHandItem()), "Mode key should select Rectangle");
+            aim(player, base);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var wand = PlayerWand.get(player);
+            test.assertTrue(wand.paintCorner != null && wand.paintLock == null,
+                    "The first Rectangle click should set one corner without locking or painting");
+            aim(player, base.east(6).above(2));
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            test.assertTrue(wand.paintLock != null && wand.paintLock.cells().size() == 18,
+                    "Rectangle should lock both disconnected source panels and exclude empty or unlike cells");
+            press(player, WandsMod.WandKeys.PAINT_CANCEL);
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(countPainted(level, base) == 0 && player.getOffhandItem().getCount() == 5
+                            && player.getInventory().getItem(3).getDamageValue() == 0,
+                    "Confirm after cancel should spend and change nothing");
+
+            aim(player, base);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            aim(player, base.east(6).above(2));
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(countPainted(level, base) == 5 && player.getOffhandItem().isEmpty(),
+                    "A five-plank stock should produce five changes and spend exactly five planks");
+            test.assertTrue(level.getBlockState(base.east(3)).is(Blocks.GLASS)
+                            && level.getBlockState(base.east(3).above()).isAir()
+                            && level.getBlockState(base.east(3).above(2)).isAir(),
+                    "Rectangle should neither recolor glass nor fill the openings");
+            test.succeed();
+        } finally {
+            clear(level, base);
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void paintSettingsStayOnEachBrushAndClampIntensity(GameTestHelper test) {
+        var player = painter(test, 0);
+        try {
+            var brush = player.getMainHandItem();
+            test.assertTrue(!PaintService.rectangle(brush) && PaintService.intensity(brush) == 30,
+                    "A fresh brush should retain the advanced default intensity");
+            PaintMaterials.setDistribution(brush, PaintMaterials.Distribution.RANDOM);
+            fullIntensity(test, player);
+            for (int i = 0; i < 24; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_DOWN);
+            test.assertTrue(PaintService.intensity(brush) == 0, "Intensity should stop at zero");
+            press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+            press(player, WandsMod.WandKeys.PAINT_MODE);
+            press(player, WandsMod.WandKeys.PAINT_ADVANCED_NEXT);
+            test.assertTrue(PaintService.distribution(brush) == 1, "Cycle should select Organic Patches");
+            press(player, WandsMod.WandKeys.PAINT_ADVANCED_NEXT);
+            test.assertTrue(PaintService.distribution(brush) == 2, "Cycle should select Vertical Gradient");
+            press(player, WandsMod.WandKeys.PAINT_ADVANCED_PREVIOUS);
+            test.assertTrue(PaintService.distribution(brush) == 1, "Reverse scroll should restore Organic Patches");
+            var saved = brush.copy();
+            test.assertTrue(PaintService.rectangle(saved) && PaintService.intensity(saved) == 5
+                            && PaintService.distribution(saved) == 1,
+                    "A copied brush retains the selected area, distribution, and intensity");
+            var fresh = new ItemStack(brush.getItem());
+            test.assertTrue(!PaintService.rectangle(fresh) && PaintService.intensity(fresh) == 30
+                            && PaintService.distribution(fresh) == 0,
+                    "Changing one brush should not change a separate brush");
+            test.succeed();
+        } finally {
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void paintDistributionsAndIntensityUseStableSpatialPatterns(GameTestHelper test) {
+        int[] weights = {1, 2, 3};
+        var random = PaintMaterials.Distribution.RANDOM;
+        var patches = PaintMaterials.Distribution.ORGANIC_PATCHES;
+        var gradient = PaintMaterials.Distribution.VERTICAL_GRADIENT;
+        int randomNeighbors = 0, patchNeighbors = 0, thirtyPercent = 0;
+        for (int x = -16; x < 16; x++) {
+            for (int y = 56; y < 88; y++) {
+                var cell = new BlockPos(x, y, 3);
+                int randomSwatch = PaintMaterials.materialIndex(random, weights, cell, 56, 87);
+                int patchSwatch = PaintMaterials.materialIndex(patches, weights, cell, 56, 87);
+                if (randomSwatch == PaintMaterials.materialIndex(random, weights, cell.east(), 56, 87)) randomNeighbors++;
+                if (patchSwatch == PaintMaterials.materialIndex(patches, weights, cell.east(), 56, 87)) patchNeighbors++;
+                if (PaintMaterials.affects(cell, 30)) {
+                    thirtyPercent++;
+                    test.assertTrue(PaintMaterials.affects(cell, 65),
+                            "Increasing intensity should retain all cells from the lower-intensity preview");
+                }
+                test.assertTrue(!PaintMaterials.affects(cell, 0) && PaintMaterials.affects(cell, 100),
+                        "Zero and full intensity should affect no cells and all cells respectively");
+            }
+        }
+        test.assertTrue(thirtyPercent > 230 && thirtyPercent < 385, "Thirty percent should sample part of the wall");
+        test.assertTrue(patchNeighbors > randomNeighbors + 150,
+                "Organic patches should keep adjoining cells in one swatch more often than Random");
+        test.assertTrue(PaintMaterials.materialIndex(gradient, weights, new BlockPos(-20, 56, 3), 56, 87) == 0
+                        && PaintMaterials.materialIndex(gradient, weights, new BlockPos(20, 72, 3), 56, 87) == 1
+                        && PaintMaterials.materialIndex(gradient, weights, new BlockPos(-20, 87, 3), 56, 87) == 2,
+                "Vertical gradient should follow the palette from the lowest row to the highest across X");
+        test.succeed();
+    }
+
+    private static ServerPlayer painter(GameTestHelper test, int materials) {
+        var player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.SURVIVAL);
+        var brush = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "paintbrush"));
+        test.assertFalse(brush == Items.AIR, "Paintbrush should be registered");
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(brush));
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.SPRUCE_PLANKS, materials));
+        player.getInventory().setItem(3, new ItemStack(Items.IRON_AXE));
+        PlayerWand.get(player).player_data.putIntArray("Tools", new int[]{3});
+        player.giveExperiencePoints(100);
+        return player;
+    }
+
+    private static void panels(ServerLevel level, BlockPos base) {
+        for (int x = 0; x <= 6; x++) {
+            for (int y = 0; y <= 2; y++) {
+                var state = x != 3 ? Blocks.OAK_PLANKS.defaultBlockState()
+                        : (y == 0 ? Blocks.GLASS : Blocks.AIR).defaultBlockState();
+                level.setBlockAndUpdate(base.offset(x, y, 0), state);
+            }
+        }
+    }
+
+    private static void clear(ServerLevel level, BlockPos base) {
+        for (int x = 0; x <= 6; x++) {
+            for (int y = 0; y <= 2; y++) {
+                level.setBlockAndUpdate(base.offset(x, y, 0), Blocks.AIR.defaultBlockState());
+            }
+        }
+    }
+
+    private static int countPainted(ServerLevel level, BlockPos base) {
+        int count = 0;
+        for (int x = 0; x <= 6; x++) {
+            for (int y = 0; y <= 2; y++) {
+                if (level.getBlockState(base.offset(x, y, 0)).is(Blocks.SPRUCE_PLANKS)) count++;
+            }
+        }
+        return count;
+    }
+
+    private static void fullIntensity(GameTestHelper test, ServerPlayer player) {
+        for (int i = 0; i < 24; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+        var brush = player.getMainHandItem();
+        var style = PaintStyle.current(player, brush);
+        test.assertTrue((style.simple(brush) ? style.amount(brush) : PaintService.intensity(brush)) == 100,
+                "Intensity should stop at one hundred percent");
+    }
+
+    private static void aim(ServerPlayer player, BlockPos cell) {
+        player.setPos(cell.getX() + 0.5, cell.getY() - 1, cell.getZ() - 2.5);
+        Vec3 delta = Vec3.atCenterOf(cell).subtract(player.getEyePosition());
+        player.setYRot((float) Math.toDegrees(Math.atan2(-delta.x, delta.z)));
+        player.setXRot((float) Math.toDegrees(Math.atan2(-delta.y, Math.hypot(delta.x, delta.z))));
+    }
+
+    private static void press(ServerPlayer player, WandsMod.WandKeys key) {
+        WandsMod.process_keys(player, key.ordinal(), false, false);
+    }
+}

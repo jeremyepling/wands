@@ -1,0 +1,442 @@
+package net.nicguzzo.wands.wand;
+
+import java.util.HashSet;
+import java.util.List;
+import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+import net.nicguzzo.wands.WandsMod;
+import net.nicguzzo.wands.chalk.ChalkColor;
+import net.nicguzzo.wands.chalk.ChalkService;
+import net.nicguzzo.wands.chalk.ChalkTargeting;
+import net.nicguzzo.wands.extrude.ExtrudeGeometry;
+
+public class ExtrudeGameTests implements FabricGameTest {
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void extrudeDiagonalIsJoinedAndIncludesBothEndpoints(GameTestHelper test) {
+        BlockPos first = new BlockPos(-5, -24, 9);
+        BlockPos last = first.east(5).north(3);
+        var footprint = ExtrudeGeometry.footprint(first, last);
+        test.assertTrue(footprint.size() == 9 && new HashSet<>(footprint).size() == 9,
+                "A five by three diagonal needs nine unique columns for a face-connected wall");
+        test.assertTrue(footprint.containsAll(List.of(first, last)),
+                "The guide's two endpoints must both produce columns");
+        for (int i = 1; i < footprint.size(); i++) {
+            test.assertTrue(footprint.get(i - 1).distManhattan(footprint.get(i)) == 1,
+                    "The diagonal should never join two blocks by a corner only");
+        }
+        test.assertTrue(footprint.equals(ExtrudeGeometry.footprint(last, first)),
+                "Reversing an open guide should preserve diagonal placement and order");
+        var wall = ExtrudeGeometry.wall(first, last, 5);
+        test.assertTrue(new HashSet<>(wall).size() == 45 && wall.contains(first.above(4)) && wall.contains(last.above(4))
+                        && !wall.contains(first.below()) && !wall.contains(last.above(5)),
+                "Five layers should start at the stored guide elevation and include both ends");
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void extrudeLocksOneEdgeSpendsOnlyPlacedBlocksAndSupportsCreativeUndo(GameTestHelper test) {
+        var level = test.getLevel();
+        ServerPlayer player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.SURVIVAL);
+        ItemStack wand = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "diamond_wand")));
+        WandProps.setMode(wand, WandProps.Mode.EXTRUDE);
+        WandProps.setAction(wand, WandProps.Action.PLACE);
+        WandProps.setVal(wand, WandProps.Value.REACH_DISTANCE, 12);
+        player.setItemInHand(InteractionHand.MAIN_HAND, wand);
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_PLANKS, 3));
+        BlockPos first = test.absolutePos(new BlockPos(1, 33, 2));
+        BlockPos end = first.east(4);
+        BlockPos adjoining = end.south(3);
+        BlockPos midway = first.east(2);
+        BlockPos obstruction = first.east();
+        try {
+            for (int x = 0; x <= 4; x++) {
+                for (int z = 0; z <= 3; z++) {
+                    level.setBlockAndUpdate(first.offset(x, -1, z), Blocks.STONE.defaultBlockState());
+                }
+            }
+            level.setBlockAndUpdate(obstruction, Blocks.BEDROCK.defaultBlockState());
+            player.setPos(midway.getX() + 0.5, first.getY(), first.getZ() - 1.5);
+            var layout = ChalkService.layout(player);
+            layout.applyPoint(first, ChalkColor.RED);
+            layout.applyPoint(end, ChalkColor.YELLOW);
+            layout.applyPoint(adjoining, ChalkColor.LIGHT_BLUE);
+            layout.finish();
+
+            test.assertTrue(height(wand) == 4, "An older wand with no Extrude height should default to four");
+            aim(player, midway);
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            press(player, WandsMod.WandKeys.EXTRUDE_HEIGHT_UP);
+            test.assertTrue(height(wand) == 5 && height(wand.copy()) == 5,
+                    "Wheel-up should persist height five in this wand's data");
+            press(player, WandsMod.WandKeys.EXTRUDE_HEIGHT_DOWN);
+            test.assertTrue(height(wand) == 4, "Wheel-down should lower height by one");
+            press(player, WandsMod.WandKeys.EXTRUDE_HEIGHT_UP);
+            press(player, WandsMod.WandKeys.EXTRUDE_CANCEL);
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            test.assertTrue(countWall(player, first, end) == 0 && player.getOffhandItem().getCount() == 3,
+                    "Cancellation should keep the entire wall and stock unchanged");
+
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(countWall(player, first, end) == 0, "Locking should only preview the segment");
+            aim(player, midway.south(2));
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            test.assertTrue(countWall(player, first, end) == 3 && player.getOffhandItem().isEmpty() && wand.getDamageValue() == 3,
+                    "Confirm should use the locked segment and account for exactly three successful placements");
+            test.assertTrue(level.getBlockState(obstruction).is(Blocks.BEDROCK)
+                            && level.getBlockState(adjoining).isAir(),
+                    "Confirm should preserve an obstruction and avoid adjacent guide edges");
+
+            player.setGameMode(GameType.CREATIVE);
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_PLANKS, 5));
+            aim(player, midway);
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            test.assertTrue(countWall(player, first, end) == 24 && player.getOffhandItem().getCount() == 5,
+                    "Creative should fill the remainder of the wall without charging the existing cells or supplies");
+            test.assertTrue(level.getBlockState(first.above(4)).is(Blocks.OAK_PLANKS)
+                            && level.getBlockState(end.above(4)).is(Blocks.OAK_PLANKS),
+                    "The two endpoints should reach the remembered fifth layer");
+            press(player, WandsMod.WandKeys.UNDO);
+            test.assertTrue(countWall(player, first, end) == 3 && level.getBlockState(obstruction).is(Blocks.BEDROCK),
+                    "Creative undo should remove only its own placements");
+            test.assertTrue(layout.drawings().getFirst().points().equals(List.of(first, end, adjoining)),
+                    "Extrude and undo should keep the source guide intact");
+            test.succeed();
+        } finally {
+            for (int x = 0; x <= 4; x++) {
+                for (int z = 0; z <= 3; z++) {
+                    for (int y = -1; y <= 4; y++) {
+                        level.setBlockAndUpdate(first.offset(x, y, z), Blocks.AIR.defaultBlockState());
+                    }
+                }
+            }
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void contextualExtrudeLocksMarkedBlocksWithoutChangingTheWandMode(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.CREATIVE);
+        var wand = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "diamond_wand")));
+        WandProps.setMode(wand, WandProps.Mode.LINE);
+        WandProps.setAction(wand, WandProps.Action.REPLACE);
+        WandProps.setVal(wand, WandProps.Value.REACH_DISTANCE, 12);
+        player.setItemInHand(InteractionHand.MAIN_HAND, wand);
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_PLANKS));
+        BlockPos first = test.absolutePos(new BlockPos(1, 39, 2));
+        BlockPos end = first.east(3);
+        BlockPos adjoining = end.south(3);
+        BlockPos midpoint = first.east();
+        Vec3 offCenter = Vec3.atBottomCenterOf(midpoint).add(0.31, -0.002, 0.43);
+        var playerWand = PlayerWand.get(player);
+        try {
+            for (int x = 0; x <= 3; x++) {
+                for (int z = 0; z <= 3; z++) {
+                    level.setBlockAndUpdate(first.offset(x, -1, z), Blocks.STONE.defaultBlockState());
+                }
+            }
+            var layout = ChalkService.layout(player);
+            layout.applyPoint(first);
+            layout.applyPoint(end, ChalkColor.RED);
+            layout.applyPoint(adjoining, ChalkColor.YELLOW);
+            layout.finish();
+            player.setPos(midpoint.getX() + 0.5, first.getY(), midpoint.getZ() - 2.5);
+
+            aim(player, midpoint);
+            var marked = ChalkTargeting.clip(level, player, 12);
+            test.assertTrue(marked != null && marked.getBlockPos().equals(midpoint.below()),
+                    "The fixture should first aim directly at the marked floor block");
+            aim(player, midpoint.south(2));
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(playerWand.extrusion == null,
+                    "A lock request after aiming away from the marked block must not reuse the old guide");
+
+            var brush = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "paintbrush")));
+            player.setItemInHand(InteractionHand.MAIN_HAND, brush);
+            aim(player, offCenter);
+            var offCenterHit = ChalkTargeting.clip(level, player, 12);
+            test.assertTrue(offCenterHit != null && offCenterHit.getBlockPos().equals(midpoint.below())
+                            && offCenterHit.getLocation().z > midpoint.getZ() + 0.9,
+                    "The off-center test ray should stay on the marked block near its far edge");
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(playerWand.extrusion == null, "A Paintbrush cannot lock Extrude on a marked block");
+
+            player.setItemInHand(InteractionHand.MAIN_HAND, wand);
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            var lock = playerWand.extrusion;
+            test.assertTrue(lock != null && lock.selection().from().equals(first) && lock.selection().to().equals(end)
+                            && countWall(player, first, end) == 0,
+                    "A Line wand aimed near the edge of a chalk-marked block should lock just that wall");
+            test.assertTrue(WandProps.getMode(wand) == WandProps.Mode.LINE && WandProps.getAction(wand) == WandProps.Action.REPLACE,
+                    "Contextual lock should keep the saved mode and action");
+
+            WandProps.setMode(wand, WandProps.Mode.DIRECTION);
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            test.assertTrue(playerWand.extrusion == null && countWall(player, first, end) == 0,
+                    "Changing the saved mode should cancel the locked wall before confirmation");
+
+            WandProps.setMode(wand, WandProps.Mode.LINE);
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(playerWand.extrusion != null, "The same marked block should still offer contextual Extrude");
+            aim(player, midpoint.south(2));
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            var intended = ExtrudeGeometry.wall(first, end, 4);
+            test.assertTrue(playerWand.extrusion == null && intended.stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.OAK_PLANKS))
+                            && level.getBlockState(end.south()).isAir() && level.getBlockState(adjoining).isAir(),
+                    "Confirmation from away should finish only the locked wall and release it");
+            test.assertTrue(WandProps.getMode(wand) == WandProps.Mode.LINE && WandProps.getAction(wand) == WandProps.Action.REPLACE,
+                    "Building the contextual wall should keep the saved mode and action");
+            test.succeed();
+        } finally {
+            for (int x = 0; x <= 3; x++) {
+                for (int z = 0; z <= 3; z++) {
+                    for (int y = -1; y <= 3; y++) {
+                        level.setBlockAndUpdate(first.offset(x, y, z), Blocks.AIR.defaultBlockState());
+                    }
+                }
+            }
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void extrudeRejectsBeyondGuideRangeAndStaleLocks(GameTestHelper test) {
+        var level = test.getLevel();
+        ServerPlayer player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.CREATIVE);
+        ItemStack wand = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "wooden_wand")));
+        WandProps.setMode(wand, WandProps.Mode.EXTRUDE);
+        WandProps.setAction(wand, WandProps.Action.PLACE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, wand);
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_PLANKS));
+        BlockPos first = test.absolutePos(new BlockPos(1, 32, 2));
+        BlockPos end = first.east(8);
+        BlockPos midpoint = first.east(4);
+        var layout = ChalkService.layout(player);
+        layout.applyPoint(first);
+        layout.applyPoint(end, ChalkColor.RED);
+        layout.finish();
+
+        try {
+            for (int x = 0; x <= 8; x++) {
+                level.setBlockAndUpdate(first.offset(x, -1, 0), Blocks.STONE.defaultBlockState());
+            }
+            int outsideGuideRange = ChalkService.range() + 8;
+            for (int z = 0; z <= outsideGuideRange + 8; z += 8) {
+                level.getChunkAt(midpoint.north(z));
+            }
+            player.setPos(midpoint.getX() + 0.5, first.getY(), first.getZ() - outsideGuideRange - 0.5);
+            aim(player, midpoint);
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(PlayerWand.get(player).extrusion == null,
+                    "The loaded guide cannot be locked beyond Chalk range");
+            player.setPos(midpoint.getX() + 0.5, first.getY(), first.getZ() - 1.5);
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            test.assertTrue(countWall(player, first, end) == 0,
+                    "A lock beyond the Chalk guide range cannot be confirmed after walking closer");
+
+            player.setPos(midpoint.getX() + 0.5, first.getY(), first.getZ() - 1.5);
+            aim(player, midpoint);
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            player.setItemInHand(InteractionHand.MAIN_HAND, wand.copy());
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            test.assertTrue(countWall(player, first, end) == 0,
+                    "A distinct wand in the same slot cannot confirm the previous wand's lock");
+
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(layout.erase(0, 0), "Erase the source edge after locking");
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            test.assertTrue(countWall(player, first, end) == 0, "An erased edge cannot be extruded");
+
+            test.assertTrue(layout.undo(), "Restore the guide");
+            WandProps.setVal(player.getMainHandItem(), WandProps.Value.REACH_DISTANCE, 3);
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(PlayerWand.get(player).extrusion != null, "The nearby player can lock the restored guide");
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            int placed = countWall(player, first, end);
+            test.assertTrue(placed == 32, "The first use should stop at the wooden wand limit of 32, placed " + placed);
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(PlayerWand.get(player).extrusion != null, "The partially built guide should be selectable");
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            placed = countWall(player, first, end);
+            test.assertTrue(placed == 36, "Confirm again to place the four remaining blocks, total " + placed);
+            test.succeed();
+        } finally {
+            for (int x = 0; x <= 8; x++) {
+                for (int y = -1; y <= 4; y++) {
+                    level.setBlockAndUpdate(first.offset(x, y, 0), Blocks.AIR.defaultBlockState());
+                }
+            }
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void extrudeConfirmsBeyondReachFromLockedGuide(GameTestHelper test) {
+        var level = test.getLevel();
+        ServerPlayer player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.SURVIVAL);
+        var wand = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "diamond_wand")));
+        WandProps.setMode(wand, WandProps.Mode.EXTRUDE);
+        WandProps.setAction(wand, WandProps.Action.PLACE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, wand);
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_PLANKS, 12));
+        BlockPos first = test.absolutePos(new BlockPos(1, 34, 2));
+        BlockPos end = first.east(2);
+        BlockPos midpoint = first.east();
+        var layout = ChalkService.layout(player);
+        layout.applyPoint(first);
+        layout.applyPoint(end, ChalkColor.LIGHT_BLUE);
+        layout.finish();
+
+        try {
+            for (int x = 0; x <= 2; x++) {
+                level.setBlockAndUpdate(first.east(x).below(), Blocks.STONE.defaultBlockState());
+            }
+            int retreat = ChalkService.range() + 6;
+            for (int z = 0; z <= retreat + 8; z += 8) {
+                level.getChunkAt(midpoint.north(z));
+            }
+            player.setPos(midpoint.getX() + 0.5, first.getY(), midpoint.getZ() - 12.5);
+            aim(player, midpoint);
+            double selectionDistance = player.getEyePosition().distanceTo(Vec3.atBottomCenterOf(midpoint));
+            test.assertTrue(selectionDistance > ChalkTargeting.wandRange(player) && selectionDistance < ChalkService.range(),
+                    "The guide starts within Chalk range and beyond the ordinary wand's reach");
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(PlayerWand.get(player).extrusion != null && countWall(player, first, end) == 0,
+                    "Locking a distant guide should only select it");
+
+            player.setPos(midpoint.getX() + 0.5, first.getY(), midpoint.getZ() - retreat - 0.5);
+            player.setYRot(180);
+            player.setXRot(0);
+            test.assertTrue(player.getEyePosition().distanceTo(Vec3.atBottomCenterOf(midpoint)) > ChalkService.range(),
+                    "Confirmation occurs facing away and beyond both targeting ranges");
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            test.assertTrue(countWall(player, first, end) == 12 && player.getOffhandItem().isEmpty()
+                            && wand.getDamageValue() == 12,
+                    "Confirm should place all twelve cells and debit exactly twelve planks and wand durability");
+            test.assertTrue(PlayerWand.get(player).extrusion == null, "Placement should consume the lock");
+            test.succeed();
+        } finally {
+            for (int x = 0; x <= 2; x++) {
+                for (int y = -1; y <= 3; y++) {
+                    level.setBlockAndUpdate(first.offset(x, y, 0), Blocks.AIR.defaultBlockState());
+                }
+            }
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void extrudeIntersectionKeepsOneEdgeAndDoesNotChargeSharedCells(GameTestHelper test) {
+        var level = test.getLevel();
+        ServerPlayer player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.SURVIVAL);
+        ItemStack wand = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "diamond_wand")));
+        WandProps.switchMode(wand, WandProps.Mode.EXTRUDE);
+        WandProps.setVal(wand, WandProps.Value.REACH_DISTANCE, 10);
+        player.setItemInHand(InteractionHand.MAIN_HAND, wand);
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_PLANKS, 15));
+        int spareSlot = 20;
+        player.getInventory().setItem(spareSlot, new ItemStack(Items.OAK_PLANKS, 16));
+        BlockPos junction = test.absolutePos(new BlockPos(3, 35, 3));
+        try {
+            for (int x = -4; x <= 4; x++) {
+                for (int z = -4; z <= 4; z++) {
+                    level.setBlockAndUpdate(junction.offset(x, -1, z), Blocks.STONE.defaultBlockState());
+                }
+            }
+            var layout = ChalkService.layout(player);
+            layout.applyPoint(junction.west(2));
+            layout.applyPoint(junction.east(2), ChalkColor.RED);
+            layout.finish();
+            layout.applyPoint(junction.north(2));
+            layout.applyPoint(junction.south(2), ChalkColor.PURPLE);
+            layout.finish();
+
+            player.setPos(junction.getX() + 0.5, junction.getY(), junction.getZ() - 3.5);
+            aim(player, junction);
+            var hit = ChalkTargeting.extrudeTarget(level, player, layout, 14.5);
+            test.assertTrue(hit != null && hit.drawing() == layout.drawings().getFirst() && hit.edge() == 0,
+                    "At an exact tie the targeting order should choose one consistent edge");
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            for (int step = 0; step < 20; step++) press(player, WandsMod.WandKeys.EXTRUDE_HEIGHT_UP);
+            test.assertTrue(height(wand) == 16, "Wheel-up must clamp at 16");
+            for (int step = 0; step < 20; step++) press(player, WandsMod.WandKeys.EXTRUDE_HEIGHT_DOWN);
+            test.assertTrue(height(wand) == 1, "Wheel-down must clamp at one");
+            press(player, WandsMod.WandKeys.EXTRUDE_HEIGHT_UP);
+            press(player, WandsMod.WandKeys.EXTRUDE_HEIGHT_UP);
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            test.assertTrue(countWall(player, junction.west(2), junction.east(2)) == 15
+                            && level.getBlockState(junction.south()).isAir() && player.getOffhandItem().isEmpty(),
+                    "The first confirm should build only one wall from the selected oak planks");
+
+            player.setPos(junction.getX() + 3.5, junction.getY(), junction.getZ() + 1.5);
+            aim(player, junction.south());
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            test.assertTrue(player.getInventory().getItem(spareSlot).getCount() == 4 && wand.getDamageValue() == 27,
+                    "The perpendicular wall should remember oak and pay for twelve new cells, excluding the shared three");
+            for (BlockPos cell : ExtrudeGeometry.wall(junction.north(2), junction.south(2), 3)) {
+                test.assertTrue(level.getBlockState(cell).is(Blocks.OAK_PLANKS), "Missing perpendicular wall cell " + cell);
+            }
+            test.succeed();
+        } finally {
+            for (int x = -4; x <= 4; x++) {
+                for (int z = -4; z <= 4; z++) {
+                    for (int y = -1; y <= 2; y++) {
+                        level.setBlockAndUpdate(junction.offset(x, y, z), Blocks.AIR.defaultBlockState());
+                    }
+                }
+            }
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    private static int countWall(ServerPlayer player, BlockPos first, BlockPos end) {
+        int count = 0;
+        for (int x = first.getX(); x <= end.getX(); x++) {
+            for (int y = 0; y < 5; y++) {
+                if (player.level().getBlockState(new BlockPos(x, first.getY() + y, first.getZ())).is(Blocks.OAK_PLANKS)) count++;
+            }
+        }
+        return count;
+    }
+
+    private static int height(ItemStack wand) {
+        return WandProps.getVal(wand, WandProps.Value.EXTRUDE_HEIGHT);
+    }
+
+    private static void press(ServerPlayer player, WandsMod.WandKeys key) {
+        WandsMod.process_keys(player, key.ordinal(), false, false);
+    }
+
+    private static void aim(ServerPlayer player, BlockPos position) {
+        aim(player, Vec3.atBottomCenterOf(position).add(0, -0.002, 0));
+    }
+
+    private static void aim(ServerPlayer player, Vec3 target) {
+        Vec3 direction = target.subtract(player.getEyePosition());
+        player.setYRot((float) Math.toDegrees(Math.atan2(-direction.x, direction.z)));
+        player.setXRot((float) Math.toDegrees(Math.atan2(-direction.y, Math.hypot(direction.x, direction.z))));
+    }
+}

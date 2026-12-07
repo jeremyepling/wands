@@ -100,6 +100,19 @@ public class ClientNetworking {
         }
     }
     static public void ReceivePlayerData(CompoundTag player_data) {
+        if (player_data != null && (player_data.contains(net.nicguzzo.wands.paint.PaintService.SYNC_KEY)
+                || player_data.contains(net.nicguzzo.wands.paint.PaintService.MEMORY_SYNC_KEY))) {
+            net.nicguzzo.wands.client.PaintClient.receive(player_data);
+            return;
+        }
+        if (player_data != null && player_data.contains(net.nicguzzo.wands.extrude.ExtrudeService.SYNC_KEY)) {
+            net.nicguzzo.wands.client.ExtrudeClient.receive(player_data);
+            return;
+        }
+        if (player_data != null && player_data.contains(net.nicguzzo.wands.chalk.ChalkService.SYNC_KEY)) {
+            net.nicguzzo.wands.client.ChalkClient.receive(player_data);
+            return;
+        }
         if (ClientRender.wand != null) {
             ClientRender.wand.player_data = player_data;
         }

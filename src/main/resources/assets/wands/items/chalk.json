@@ -1,0 +1,84 @@
+{
+  "model": {
+    "type": "minecraft:range_dispatch",
+    "property": "minecraft:custom_model_data",
+    "entries": [
+      {
+        "threshold": 1,
+        "model": {
+          "type": "minecraft:model",
+          "model": "wands:item/chalk",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": 16769115
+            }
+          ]
+        }
+      },
+      {
+        "threshold": 2,
+        "model": {
+          "type": "minecraft:model",
+          "model": "wands:item/chalk",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": 7717375
+            }
+          ]
+        }
+      },
+      {
+        "threshold": 3,
+        "model": {
+          "type": "minecraft:model",
+          "model": "wands:item/chalk",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": 16742001
+            }
+          ]
+        }
+      },
+      {
+        "threshold": 4,
+        "model": {
+          "type": "minecraft:model",
+          "model": "wands:item/chalk",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": 9690749
+            }
+          ]
+        }
+      },
+      {
+        "threshold": 5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "wands:item/chalk",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": 13340923
+            }
+          ]
+        }
+      },
+      {
+        "threshold": 6,
+        "model": {
+          "type": "minecraft:model",
+          "model": "wands:item/chalk"
+        }
+      }
+    ],
+    "fallback": {
+      "type": "minecraft:model",
+      "model": "wands:item/chalk"
+    }
+  }
+}

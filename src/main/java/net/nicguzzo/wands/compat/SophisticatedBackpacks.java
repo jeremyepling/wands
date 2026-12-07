@@ -36,7 +36,7 @@ import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 *///? }
 
@@ -48,9 +48,24 @@ public final class SophisticatedBackpacks {
         int deposit(ItemStack material, int limit);
     }
 
+    private static boolean isLoaded() {
+        //?if has_sophisticated_backpacks {
+        /*return ModList.get().isLoaded("sophisticatedbackpacks");
+        *///?}else{
+        return false;
+        //?}
+    }
+
+    static boolean hasCarriedStorage(Player player) {
+        //?if has_sophisticated_backpacks {
+        /*if (isLoaded()) return BackpackSources.hasCarriedStorage(player);
+        *///?}
+        return false;
+    }
+
     public static List<Source> open(Player player) {
         //? if has_sophisticated_backpacks {
-        /*if (player instanceof ServerPlayer serverPlayer && ModList.get().isLoaded("sophisticatedbackpacks")) {
+        /*if (player instanceof ServerPlayer serverPlayer && isLoaded()) {
             return BackpackSources.open(serverPlayer);
         }
         *///? }
@@ -63,30 +78,43 @@ public final class SophisticatedBackpacks {
                 ResourceLocation.fromNamespaceAndPath("sophisticatedcore", "linked_storage_endpoint");
 
         static List<Source> open(ServerPlayer player) {
-            var registry = BuiltInRegistries.DATA_COMPONENT_TYPE;
-            var linkedType = registry.get(LINKED_STORAGE_ENDPOINT);
+            var linkedType = BuiltInRegistries.DATA_COMPONENT_TYPE.get(LINKED_STORAGE_ENDPOINT);
             var sources = new ArrayList<Source>();
             Set<ItemStack> seenStacks = Collections.newSetFromMap(new IdentityHashMap<>());
             var seenContents = new HashSet<UUID>();
-            Consumer<Supplier<ItemStack>> discover = slot -> {
+            discoverSlots(player, slot -> {
                 var backpack = slot.get();
-                if (!(backpack.getItem() instanceof BackpackItem) || !seenStacks.add(backpack)
-                        || isLinked(backpack, linkedType)) return;
+                if (!eligible(backpack, linkedType) || !seenStacks.add(backpack)) return false;
                 var contents = backpack.get(ModCoreDataComponents.STORAGE_UUID);
                 if (contents == null || seenContents.add(contents)) {
                     sources.add(new BackpackSource(slot, backpack, contents, linkedType));
                 }
-            };
+                return false;
+            });
+            return sources;
+        }
 
-            discover.accept(player::getOffhandItem);
+        static boolean hasCarriedStorage(Player player) {
+            var linkedType = BuiltInRegistries.DATA_COMPONENT_TYPE.get(LINKED_STORAGE_ENDPOINT);
+            return discoverSlots(player, slot -> {
+                ItemStack stack = slot.get();
+                return eligible(stack, linkedType) && stack.has(ModCoreDataComponents.STORAGE_UUID.get());
+            });
+        }
+
+        private static boolean discoverSlots(Player player, Predicate<Supplier<ItemStack>> found) {
+            if (found.test(player::getOffhandItem)) return true;
             var inventory = player.getInventory();
             for (int index = 0; index < inventory.items.size(); index++) {
                 int slot = index;
-                discover.accept(() -> inventory.getItem(slot));
+                if (found.test(() -> inventory.getItem(slot))) return true;
             }
-            discover.accept(() -> player.getItemBySlot(EquipmentSlot.CHEST));
-            if (ModList.get().isLoaded("curios")) CuriosBackpacks.discover(player, discover);
-            return sources;
+            return found.test(() -> player.getItemBySlot(EquipmentSlot.CHEST))
+                    || (ModList.get().isLoaded("curios") && CuriosBackpacks.find(player, found));
+        }
+
+        private static boolean eligible(ItemStack stack, DataComponentType<?> linkedType) {
+            return stack.getItem() instanceof BackpackItem && !isLinked(stack, linkedType);
         }
 
         private static boolean isLinked(ItemStack stack, DataComponentType<?> linkedType) {
@@ -223,20 +251,21 @@ public final class SophisticatedBackpacks {
     }
 
     private static final class CuriosBackpacks {
-        static void discover(ServerPlayer player, Consumer<Supplier<ItemStack>> discover) {
-            CuriosApi.getCuriosInventory(player).ifPresent(inventory -> {
+        static boolean find(Player player, Predicate<Supplier<ItemStack>> found) {
+            return CuriosApi.getCuriosInventory(player).map(inventory -> {
                 for (var identifier : inventory.getCurios().keySet().stream().sorted().toList()) {
                     var stacks = inventory.getCurios().get(identifier).getStacks();
                     for (int index = 0; index < stacks.getSlots(); index++) {
                         int slot = index;
-                        discover.accept(() -> inventory.getStacksHandler(identifier)
+                        if (found.test(() -> inventory.getStacksHandler(identifier)
                                 .map(handler -> handler.getStacks())
                                 .filter(current -> slot < current.getSlots() && inventory.isSlotActive(identifier, slot))
                                 .map(current -> current.getStackInSlot(slot))
-                                .orElse(ItemStack.EMPTY));
+                                .orElse(ItemStack.EMPTY))) return true;
                     }
                 }
-            });
+                return false;
+            }).orElse(false);
         }
     }
     *///? }

@@ -33,6 +33,7 @@ import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.compat.RcId;
 import net.nicguzzo.wands.items.BlueprintItem;
 import net.nicguzzo.wands.items.WandItem;
+import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.menues.BlueprintMenu;
 import net.nicguzzo.wands.utils.WandUtils;
 import net.nicguzzo.wands.wand.InventoryManager;
@@ -380,6 +381,10 @@ public class Networking {
     }
 
     static public void SendPlayerData(ServerPlayer player,CompoundTag player_data) {
+        if (player_data != null && player_data.contains(PaintService.MEMORY_DATA_KEY)) {
+            player_data = player_data.copy();
+            player_data.remove(PaintService.MEMORY_DATA_KEY);
+        }
         //? if >= 1.20.5 {
             //?if fabric {
             ServerPlayNetworking.send(player,new Networking.PlayerDataPacket(player_data));
@@ -453,13 +458,14 @@ public class Networking {
             return;
         }
         ItemStack wand_stack = player.getMainHandItem();
-        if (!WandUtils.is_wand(wand_stack) || !WandUtils.is_wand(clientStack)) {
+        if (PaintService.isBrush(wand_stack) || !WandUtils.is_wand(wand_stack) || !WandUtils.is_wand(clientStack)) {
             return;
         }
         if (wand_stack.getItem() != clientStack.getItem()) {
             return;
         }
         WandProps.copyProps(clientStack, wand_stack);
+        if (player instanceof ServerPlayer serverPlayer) net.nicguzzo.wands.extrude.ExtrudeService.cancelIfChanged(serverPlayer);
     }
 
     public static void ReceivePosPacket(ServerPlayer player, Direction side,boolean has_p1,boolean has_p2,BlockPos p1, BlockPos p2, Vec3 hit, long seed) {
@@ -480,6 +486,7 @@ public class Networking {
             return;
         }
 
+        if (PaintService.isBrush(stack) || WandProps.getMode(stack) == WandProps.Mode.EXTRUDE) return;
         if (!has_p1 || p1 == null || side == null || hit == null) {
             //WandsMod.LOGGER.info("needs at least 1 position");
             return;
@@ -537,6 +544,7 @@ public class Networking {
             return;
         }
         ItemStack stack = player.getMainHandItem();
+        if (PaintService.isBrush(stack)) return;
         if (!WandUtils.is_wand(stack)) {
             WandsMod.LOGGER.error("player doesn't have a wand in main hand");
             return;

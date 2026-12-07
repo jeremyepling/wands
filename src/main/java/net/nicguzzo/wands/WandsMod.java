@@ -6,6 +6,11 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.Item;
 //?}
 import net.nicguzzo.wands.compat.RcId;
+import net.nicguzzo.wands.chalk.ChalkService;
+import net.nicguzzo.wands.extrude.ExtrudeService;
+import net.nicguzzo.wands.paint.PaintMaterials;
+import net.nicguzzo.wands.paint.PaintService;
+import net.nicguzzo.wands.items.ChalkItem;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import net.minecraft.server.level.ServerPlayer;
@@ -48,6 +53,8 @@ public class WandsMod {
     static public String diamond_wand_str = "diamond_wand";
     static public String netherite_wand_str = "netherite_wand";
     static public String creative_wand_str = "creative_wand";
+    static public final String chalk_str = "chalk";
+    static public final String paintbrush_str = "paintbrush";
     static public String palette_str = "palette";
     static public String blueprint_str = "blueprint";
     static public String magic_bag_1_str = "magic_bag_1";
@@ -63,6 +70,8 @@ public class WandsMod {
     static public RcId diamond_wand_id = RcId.fromNamespaceAndPath(MOD_ID,diamond_wand_str);
     static public RcId netherite_wand_id = RcId.fromNamespaceAndPath(MOD_ID,netherite_wand_str);
     static public RcId creative_wand_id = RcId.fromNamespaceAndPath(MOD_ID,creative_wand_str);
+    static public final RcId chalk_id = RcId.fromNamespaceAndPath(MOD_ID, chalk_str);
+    static public final RcId paintbrush_id = RcId.fromNamespaceAndPath(MOD_ID, paintbrush_str);
     static public RcId palette_id = RcId.fromNamespaceAndPath(MOD_ID,palette_str);
     static public RcId blueprint_id = RcId.fromNamespaceAndPath(MOD_ID,blueprint_str);
     static public RcId magic_bag_1_id = RcId.fromNamespaceAndPath(MOD_ID,magic_bag_1_str);
@@ -78,6 +87,8 @@ public class WandsMod {
     static public ResourceKey<Item> diamond_wand_key = ResourceKey.create(Registries.ITEM, diamond_wand_id.id());
     static public ResourceKey<Item> netherite_wand_key = ResourceKey.create(Registries.ITEM, netherite_wand_id.id());
     static public ResourceKey<Item> creative_wand_key = ResourceKey.create(Registries.ITEM, creative_wand_id.id());
+    static public final ResourceKey<Item> chalk_key = ResourceKey.create(Registries.ITEM, chalk_id.id());
+    static public final ResourceKey<Item> paintbrush_key = ResourceKey.create(Registries.ITEM, paintbrush_id.id());
     static public ResourceKey<Item> palette_key = ResourceKey.create(Registries.ITEM, palette_id.id());
     static public ResourceKey<Item> blueprint_key = ResourceKey.create(Registries.ITEM, blueprint_id.id());
     static public ResourceKey<Item> magic_bag_1_key = ResourceKey.create(Registries.ITEM, magic_bag_1_id.id());
@@ -86,7 +97,13 @@ public class WandsMod {
     //?}
 
     public enum WandKeys {
-        MENU, MODE, ACTION, ORIENTATION, UNDO, INVERT, FILL, ROTATE, CONF, M_INC, M_DEC, N_INC, N_DEC, TOGGLE_STAIRSLAB, DIAGONAL_SPREAD, INC_SEL_BLK, PALETTE_MODE, PALETTE_MENU, CLEAR, PIN, CYCLE_PALETTE, BLUEPRINT, HANDBOOK
+        MENU, MODE, ACTION, ORIENTATION, UNDO, INVERT, FILL, ROTATE, CONF, M_INC, M_DEC, N_INC, N_DEC, TOGGLE_STAIRSLAB, DIAGONAL_SPREAD, INC_SEL_BLK, PALETTE_MODE, PALETTE_MENU, CLEAR, PIN, CYCLE_PALETTE, BLUEPRINT, HANDBOOK,
+        CHALK_DRAW, CHALK_ERASE, CHALK_BUILD, CHALK_HEIGHT_UP, CHALK_HEIGHT_DOWN,
+        CHALK_COLOR_NEXT, CHALK_COLOR_PREVIOUS, CHALK_COLOR_SAMPLE,
+        EXTRUDE_LOCK, EXTRUDE_HEIGHT_UP, EXTRUDE_HEIGHT_DOWN, EXTRUDE_CONFIRM, EXTRUDE_CANCEL,
+        PAINT_SELECT, PAINT_CONFIRM, PAINT_CANCEL, PAINT_INTENSITY_UP, PAINT_INTENSITY_DOWN,
+        PAINT_MODE, PAINT_DISTRIBUTION, PAINT_DISTRIBUTION_PREVIOUS, PAINT_MATCH, PAINT_STRENGTH_UP, PAINT_STRENGTH_DOWN,
+        PAINT_ADVANCED_NEXT, PAINT_ADVANCED_PREVIOUS, PAINT_RECALL, PAINT_REQUEST_MEMORY
     }
 
     /** Client-populated supplier for the wand menu keybind label (safe on dedicated servers). */
@@ -124,6 +141,7 @@ public class WandsMod {
                 Networking.SendConfPacket(player,WandsMod.config.blocks_per_xp, WandsMod.config.destroy_in_survival_drop, WandsMod.config.survival_unenchanted_drops, WandsMod.config.mend_tools);
             }
             Networking.SendPlayerData(player,wand.player_data);
+            ChalkService.sync(player, wand);
         }
     }
     static public void onPlayerQuit(ServerPlayer player) {
@@ -149,7 +167,10 @@ public class WandsMod {
 
         ItemStack item_stack = player.getMainHandItem();
         ItemStack palette = null;
-        if (!item_stack.isEmpty() && item_stack.getItem() instanceof PaletteItem) {
+        if (player.containerMenu instanceof net.nicguzzo.wands.menues.PaletteMenu menu) {
+            if (menu.pigments != null) return;
+            if (menu.stillValid(player) && menu.palette.getItem() instanceof PaletteItem) palette = menu.palette;
+        } else if (!item_stack.isEmpty() && item_stack.getItem() instanceof PaletteItem) {
             palette = item_stack;
         } else {
             ItemStack offhand_stack = player.getOffhandItem();
@@ -167,10 +188,58 @@ public class WandsMod {
             if(grad_h>0){
                 PaletteItem.setGradientHeight(palette,grad_h);
             }
+            if (player instanceof ServerPlayer serverPlayer) {
+                net.nicguzzo.wands.paint.PaintMaterials.savePaletteEdits(player, palette);
+                serverPlayer.inventoryMenu.broadcastChanges();
+            }
         }
     }
 
     public static void process_keys(Player player, int key, boolean shift, boolean alt) {
+        if (player instanceof ServerPlayer && PaintService.isBrush(player.getMainHandItem())
+                && (key < 0 || key >= WandKeys.values().length)) return;
+        if (player instanceof ServerPlayer serverPlayer && key >= 0 && key < WandKeys.values().length) {
+            WandKeys action = WandKeys.values()[key];
+            if (action.ordinal() >= WandKeys.PAINT_SELECT.ordinal()) {
+                PaintService.handle(serverPlayer, action);
+                return;
+            }
+            ItemStack brush = player.getMainHandItem();
+            if (PaintService.isBrush(brush)) {
+                if (player.isSpectator() || !player.isAlive()) return;
+                switch (action) {
+                    case MENU -> Compat.open_menu(serverPlayer, brush, 0);
+                    case CLEAR -> PaintService.handle(serverPlayer, WandKeys.PAINT_CANCEL);
+                    case CYCLE_PALETTE -> PaintMaterials.cyclePalette(serverPlayer, brush);
+                    case PALETTE_MENU -> net.nicguzzo.wands.menues.PaletteMenu.openForBrush(serverPlayer, shift);
+                    case PALETTE_MODE -> {
+                        ItemStack palette = PaintMaterials.palette(player, brush);
+                        if (!palette.isEmpty()) {
+                            PaletteItem.nextMode(palette);
+                            PaintMaterials.savePaletteEdits(player, palette);
+                            player.inventoryMenu.broadcastChanges();
+                        }
+                    }
+                    case UNDO -> { /* Uses the normal Creative undo history below. */ }
+                    default -> { return; }
+                }
+                if (action == WandKeys.CYCLE_PALETTE || action == WandKeys.PALETTE_MODE) {
+                    Wand wand = PlayerWand.get(player);
+                    if (wand != null) PaintService.rememberPreview(serverPlayer, wand);
+                }
+                if (action != WandKeys.UNDO) return;
+            }
+            if (action.ordinal() >= WandKeys.EXTRUDE_LOCK.ordinal()) {
+                ExtrudeService.handle(serverPlayer, action);
+                return;
+            }
+            if (action.ordinal() >= WandKeys.CHALK_DRAW.ordinal()
+                    || (player.getMainHandItem().getItem() instanceof ChalkItem
+                        && (action == WandKeys.CLEAR || action == WandKeys.UNDO))) {
+                ChalkService.handle(serverPlayer, action, shift, alt);
+                return;
+            }
+        }
         // Handle CYCLE_PALETTE regardless of mainhand item
         if (key >= 0 && key < WandKeys.values().length && WandKeys.values()[key] == WandKeys.CYCLE_PALETTE) {
             Wand wand = PlayerWand.get(player);
@@ -328,6 +397,7 @@ public class WandsMod {
                         } else {
                             WandProps.nextMode(main_stack, wand_item.can_blast);
                         }
+                        if (player instanceof ServerPlayer serverPlayer) ExtrudeService.cancelIfChanged(serverPlayer);
                         if (!WandsMod.config.disable_info_messages) {
                             WandProps.Mode newMode = WandProps.getMode(main_stack);
                             if (WandProps.hasMultipleActions(newMode)) {

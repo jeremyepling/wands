@@ -3,6 +3,7 @@ package net.nicguzzo.wands.wand;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
@@ -14,9 +15,14 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.compat.claims.ClaimDispatch;
 import net.nicguzzo.wands.config.WandsConfig;
+import net.nicguzzo.wands.paint.PaintService;
 
 public class UndoManager {
-    record Edit(BlockPos pos, BlockSnapshot before, BlockSnapshot after) {
+    record Edit(BlockPos pos, BlockSnapshot before, BlockSnapshot after, Direction requiredAttachment) {
+        Edit(BlockPos pos, BlockSnapshot before, BlockSnapshot after) {
+            this(pos, before, after, null);
+        }
+
         Edit {
             pos = pos.immutable();
         }
@@ -33,7 +39,8 @@ public class UndoManager {
             BlockState targetState = target(forward).state();
             ClaimDispatch.Action action = targetState.isAir() ? ClaimDispatch.Action.BREAK
                     : existing.isAir() ? ClaimDispatch.Action.PLACE : ClaimDispatch.Action.REPLACE;
-            return ClaimDispatch.canChange(level, pos, player, existing, action, targetState.isAir() ? null : targetState);
+            return ClaimDispatch.canChange(level, pos, player, existing, action, targetState.isAir() ? null : targetState)
+                    && (!forward || requiredAttachment == null || PaintService.supportsGrowth(level, pos, targetState, requiredAttachment));
         }
 
         boolean replay(ServerLevel level, boolean forward, int flags) {
@@ -84,8 +91,8 @@ public class UndoManager {
         }
     }
 
-    void finishAction(Level level) {
-        history.add(level.dimension(), pending);
+    void finishAction(Level level, boolean keepOversized) {
+        history.add(level.dimension(), pending, keepOversized);
         pending.clear();
     }
 

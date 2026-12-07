@@ -52,7 +52,7 @@ public class ModeSelectorScreen extends Screen {
         WandProps.Mode.DIRECTION, WandProps.Mode.ROW_COL, WandProps.Mode.FILL,   WandProps.Mode.AREA,
         WandProps.Mode.GRID,      WandProps.Mode.LINE,    WandProps.Mode.CIRCLE,  WandProps.Mode.BOX,
         WandProps.Mode.SPHERE,    WandProps.Mode.ROCK,    WandProps.Mode.VEIN,    WandProps.Mode.BLAST,
-        WandProps.Mode.COPY,      WandProps.Mode.PASTE,   null,                   null
+        WandProps.Mode.COPY,      WandProps.Mode.PASTE,   WandProps.Mode.EXTRUDE, null
     };
 
     private static final Map<WandProps.Mode, RcId> ICON_TEXTURES = new HashMap<>();
@@ -72,6 +72,7 @@ public class ModeSelectorScreen extends Screen {
         ICON_TEXTURES.put(WandProps.Mode.BLAST,     RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/gui/blast.png"));
         ICON_TEXTURES.put(WandProps.Mode.COPY,      RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/gui/copy.png"));
         ICON_TEXTURES.put(WandProps.Mode.PASTE,     RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/gui/paste.png"));
+        ICON_TEXTURES.put(WandProps.Mode.EXTRUDE,   RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/gui/extrude.png"));
     }
 
     // --- Static state (persists across screen instances) ---
@@ -143,7 +144,7 @@ public class ModeSelectorScreen extends Screen {
         }
 
         ItemStack mainHand = client.player.getMainHandItem();
-        boolean holdingWand = mainHand != null && !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem;
+        boolean holdingWand = mainHand != null && !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem && !(mainHand.getItem() instanceof net.nicguzzo.wands.items.PaintbrushItem);
         if (!holdingWand) {
             resetHold();
             return;
@@ -213,7 +214,7 @@ public class ModeSelectorScreen extends Screen {
         }
 
         ItemStack mainHand = client.player.getMainHandItem();
-        boolean holdingWand = mainHand != null && !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem;
+        boolean holdingWand = mainHand != null && !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem && !(mainHand.getItem() instanceof net.nicguzzo.wands.items.PaintbrushItem);
         if (!holdingWand) {
             onClose();
             return;
@@ -452,6 +453,7 @@ public class ModeSelectorScreen extends Screen {
                 case BLAST:     return "Blast";
                 case COPY:      return "Copy";
                 case PASTE:     return "Paste";
+                case EXTRUDE:   return "Extrude";
                 default:        return mode.name();
             }
         }

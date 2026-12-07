@@ -112,6 +112,8 @@ public class FabricEntrypoint implements ModInitializer {
         Item MAGIC_BAG_TIER1_ITEM = Registry.register(BuiltInRegistries.ITEM, WandsMod.magic_bag_1_id.id(), MagicBagItem.create_tier_1());
         Item MAGIC_BAG_TIER2_ITEM = Registry.register(BuiltInRegistries.ITEM, WandsMod.magic_bag_2_id.id(), MagicBagItem.create_tier_2());
         Item MAGIC_BAG_TIER3_ITEM = Registry.register(BuiltInRegistries.ITEM, WandsMod.magic_bag_3_id.id(), MagicBagItem.create_tier_3());
+        Item CHALK_ITEM = Registry.register(BuiltInRegistries.ITEM, WandsMod.chalk_id.id(), net.nicguzzo.wands.items.ChalkItem.create());
+        Item PAINTBRUSH_ITEM = Registry.register(BuiltInRegistries.ITEM, WandsMod.paintbrush_id.id(), net.nicguzzo.wands.items.PaintbrushItem.create());
         Item PALETTE_ITEM = Registry.register(BuiltInRegistries.ITEM, WandsMod.palette_id.id(), PaletteItem.create());
         Item BLUEPRINT_ITEM = Registry.register(BuiltInRegistries.ITEM, WandsMod.blueprint_id.id(), BlueprintItem.create());
 
@@ -132,6 +134,8 @@ public class FabricEntrypoint implements ModInitializer {
             output.accept(MAGIC_BAG_TIER2_ITEM);
             output.accept(MAGIC_BAG_TIER3_ITEM);
             output.accept(PALETTE_ITEM);
+            output.accept(CHALK_ITEM);
+            output.accept(PAINTBRUSH_ITEM);
             output.accept(BLUEPRINT_ITEM);
         })
 		.build();
@@ -155,6 +159,8 @@ public class FabricEntrypoint implements ModInitializer {
             itemGroup.accept(MAGIC_BAG_TIER2_ITEM);
             itemGroup.accept(MAGIC_BAG_TIER3_ITEM);
             itemGroup.accept(PALETTE_ITEM);
+            itemGroup.accept(CHALK_ITEM);
+            itemGroup.accept(PAINTBRUSH_ITEM);
             itemGroup.accept(BLUEPRINT_ITEM);
         });
         *///?}

@@ -7,6 +7,11 @@ import net.minecraft.world.item.ItemStack;
 public final class LinkedMaterialStorage {
     private LinkedMaterialStorage() {}
 
+    /** Sources that can contribute to placement but cannot expose their stock to the client preview. */
+    public static boolean maySupplyAdditionalMaterials(Player player, ItemStack wand) {
+        return Ae2Storage.isBound(wand) || RefinedStorage.isBound(wand) || SophisticatedBackpacks.hasCarriedStorage(player);
+    }
+
     public static MaterialSource open(Player player, ItemStack wand) {
         if (!(player instanceof ServerPlayer serverPlayer)) return MaterialSource.UNAVAILABLE;
         //?if has_refined_storage {

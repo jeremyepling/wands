@@ -162,8 +162,9 @@ public class WandsModClient {
     }
 
     static public void render_hud(GuiGraphicsExtractor gui){
+        if (PaintClient.hud(gui) || ExtrudeClient.hud(gui)) return;
         WandsModClient.render_wand_info(gui);
-        ModeInstructionOverlay.render(gui);
+        if (!ChalkClient.hud(gui)) ModeInstructionOverlay.render(gui);
     }
 
     //?if >= 26.3 {
@@ -196,6 +197,9 @@ public class WandsModClient {
             sanitizeLegacyUnboundKeys(client);
         }
         *///?}
+        PaintClient.tick(client);
+        ChalkClient.tick(client);
+        ExtrudeClient.tick(client);
         if (client.player == null || client.level == null) {
             ClientRender.resetOnLevelChange(null);
             WandsConfig.clearServerOverrides();
@@ -225,7 +229,8 @@ public class WandsModClient {
         boolean holdingWand =  !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem;
         boolean holdingPalette = !mainHand.isEmpty() && mainHand.getItem() instanceof net.nicguzzo.wands.items.PaletteItem;
 
-        if(!holdingWand && !holdingPalette)
+        boolean holdingChalk = mainHand.getItem() instanceof net.nicguzzo.wands.items.ChalkItem;
+        if(!holdingWand && !holdingPalette && !holdingChalk)
             return;
         // Tick the mode selector grid and blueprint carousel (handles hold/tap/release)
         ModeSelectorScreen.clientTick();
@@ -260,7 +265,7 @@ public class WandsModClient {
         if (!offHand.isEmpty() && offHand.getItem() instanceof net.nicguzzo.wands.items.PaletteItem) {
             holdingOffhandPalette = true;
         }
-        boolean useRawInput = holdingWand || holdingPalette || holdingOffhandPalette;
+        boolean useRawInput = holdingWand || holdingPalette || holdingOffhandPalette || holdingChalk;
 
         boolean any = false;
 
@@ -282,12 +287,18 @@ public class WandsModClient {
                 boolean pressed = Compat.isKeyDown(window, keyCode);
                 boolean wasPressed = prevKeyState.contains(keyCode);
 
-                if (pressed && !wasPressed) {
+                // A tap can start and finish between ticks. Keep the queued Palette shortcut
+                // alongside raw polling, which also works when another binding uses the same key.
+                boolean paletteTap = !pressed && key == WandsMod.WandKeys.PALETTE_MENU && PaintClient.equipped(client)
+                        && km.consumeClick();
+                if ((pressed && !wasPressed) || paletteTap) {
+                    if (PaintClient.key(client, key)) continue;
                     // Skip keys consumed by ModeSelector, BlueprintCarousel, or client-only Handbook
                     if (key == WandsMod.WandKeys.HANDBOOK || ModeSelectorScreen.consumesKey(key) || BlueprintCarouselScreen.consumesKey(key)) continue;
 
                     // New press detected
                     if (!any) any = true;
+                    if (ExtrudeClient.key(client, key) || ChalkClient.key(client, key) || holdingChalk) continue;
 
                     // MENU without shift: open wand settings client-side
                     if (key == WandsMod.WandKeys.MENU && !Compat.hasShiftDown() && holdingWand) {
@@ -346,6 +357,7 @@ public class WandsModClient {
                 KeyMapping km = me.getKey();
                 WandsMod.WandKeys key = me.getValue();
                 if (km.consumeClick()) {
+                    if (PaintClient.key(client, key)) continue;
                     // Skip keys consumed by ModeSelector, BlueprintCarousel, or client-only Handbook
                     if (key == WandsMod.WandKeys.HANDBOOK || ModeSelectorScreen.consumesKey(key) || BlueprintCarouselScreen.consumesKey(key)) continue;
                     if (!any) any = true;
@@ -378,12 +390,12 @@ public class WandsModClient {
             }
         }
 
-        if (!any) {
+        if (!any && !holdingChalk) {
             boolean newAlt = Compat.hasAltDown();
             boolean newShift = Compat.hasShiftDown();
             if (alt != newAlt || shift != newShift) {
                 // Handle alt freeze/release via pin system
-                if (alt != newAlt && holdingWand && ClientRender.wand != null) {
+                if (alt != newAlt && holdingWand && !PaintClient.equipped(client) && ClientRender.wand != null) {
                     if (newAlt) {
                         // Alt pressed â€” freeze at crosshair if no toggle pin active
                         WandProps.Mode mode = WandProps.getMode(mainHand);
