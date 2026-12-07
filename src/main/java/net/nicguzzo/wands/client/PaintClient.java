@@ -128,7 +128,9 @@ public final class PaintClient {
         }
         refresh = mc.level.getGameTime() + 4;
         ItemStack offhand = mc.player.getOffhandItem();
-        ItemStack currentPalette = PaintMaterials.palette(mc.player, brush);
+        PaintSelection selected = selection();
+        var surface = selected == null ? null : selected.anchorState();
+        ItemStack currentPalette = PaintMaterials.palette(mc.player, brush, surface);
         PaintStyle nextStyle = PaintStyle.current(mc.player, brush);
         boolean observesGeometry = locked() && nextStyle.usesGeometry(lock.face());
         boolean geometryCurrent = !observesGeometry
@@ -146,10 +148,9 @@ public final class PaintClient {
         }
         style = nextStyle;
         boolean simple = style.simple(brush);
-        material = PaintMaterials.resolve(mc.player, brush);
-        automatic = PaintService.automatic(mc.player, brush);
+        material = PaintMaterials.resolve(mc.player, brush, surface);
+        automatic = PaintService.automatic(mc.player, brush, selected);
         palette = !simple && !currentPalette.isEmpty();
-        PaintSelection selected = selection();
         automaticName = !simple && selected != null && automatic
                 ? net.nicguzzo.wands.paint.Pigments.paletteName(selected.anchorState(), selected.face(), style) : "";
         if (!observesGeometry) geometry = null;

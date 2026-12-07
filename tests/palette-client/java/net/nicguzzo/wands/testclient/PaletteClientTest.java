@@ -22,6 +22,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.phys.Vec3;
@@ -48,7 +49,7 @@ import java.util.function.Predicate;
 /** A client-side fixture for the real keyboard, renderer, inventory menu and integrated server. */
 public final class PaletteClientTest implements ClientModInitializer {
     private static final Logger LOG = LoggerFactory.getLogger("WandsPaletteClientTest");
-    private static final BlockPos STONE = new BlockPos(7, 102, 0);
+    private static final BlockPos SAMPLE = new BlockPos(7, 102, 0);
     private static final Vec3 CAMERA = new Vec3(7.5, 101, -3.5);
     private static final int PANEL_WIDTH = 250;
     private static final int GOLD = 0xffca74, HOVER = 0xf2ead9;
@@ -74,7 +75,7 @@ public final class PaletteClientTest implements ClientModInitializer {
 
     private record Step(String name, Consumer<Minecraft> action) {}
     private record Capture(String name, Consumer<NativeImage> check, int deadline) {}
-    private record SavedPalette(String id, List<Pigments.Face> tones) {}
+    private record SavedPalette(String id, List<Pigments.Face> tones, Block source) {}
     private record Panel(int x, int y, int width, int frameWidth, int frameHeight) {
         double scale() { return width / (double) PANEL_WIDTH; }
     }
@@ -86,6 +87,20 @@ public final class PaletteClientTest implements ClientModInitializer {
         waitFor("the disposable flat world", client -> client.player != null && client.getSingleplayerServer() != null && ClientInput.screen(client) == null);
         exerciseScale(2);
         exerciseScale(3);
+        step("inspect the edited oak wall again", client -> {
+            shift = true;
+            ClientInput.keyJ(client, InputConstants.PRESS, LEFT_SHIFT);
+            ClientInput.keyJ(client, InputConstants.RELEASE, LEFT_SHIFT);
+        });
+        waitFor("Shift+J to reopen the oak palette", client -> ClientInput.screen(client) instanceof PaletteScreen);
+        step("inspect the same saved tones used to paint oak", client -> {
+            var oak = saved.get(1);
+            require(PaletteItem.getId(menu(client).palette).equals(oak.id())
+                            && menu(client).pigments.swatches().equals(oak.tones()),
+                    "Shift+J opened a different palette from the one saved for oak");
+            shift = false;
+            client.player.closeContainer();
+        });
         step("close and save the disposable world", client -> client.disconnectWithSavingScreen());
         waitFor("the world to close", client -> client.player == null && client.getSingleplayerServer() == null);
         step("reopen the saved world", client -> client.createWorldOpenFlows().openWorld(world, () -> ClientInput.setScreen(client, new TitleScreen())));
@@ -101,6 +116,8 @@ public final class PaletteClientTest implements ClientModInitializer {
                     }
                 }
                 require(found, "Saved palette was lost or changed after rejoining: " + palette.id());
+                require(PaletteItem.getId(PaintMaterials.palette(player, player.getMainHandItem(), palette.source().defaultBlockState()))
+                        .equals(palette.id()), "Rejoining lost the palette associated with " + palette.source());
             }
             unchangedInventory(player.getOffhandItem(), player.inventoryMenu.getCarried());
         });
@@ -109,13 +126,14 @@ public final class PaletteClientTest implements ClientModInitializer {
     }
 
     private void exerciseScale(int scale) {
-        server("stage the stone sample and a fresh brush for GUI scale " + scale, player -> {
+        var source = scale == 2 ? Blocks.STONE : Blocks.OAK_PLANKS;
+        server("stage the sample and a fresh brush for GUI scale " + scale, player -> {
             for (int x = 5; x <= 9; x++) {
                 for (int z = -5; z <= 1; z++) {
                     player.level().setBlockAndUpdate(new BlockPos(x, 100, z), Blocks.SMOOTH_STONE.defaultBlockState());
                 }
             }
-            player.level().setBlockAndUpdate(STONE, Blocks.STONE.defaultBlockState());
+            player.level().setBlockAndUpdate(SAMPLE, source.defaultBlockState());
             player.teleportTo(CAMERA.x, CAMERA.y, CAMERA.z);
             var brush = BuiltInRegistries.ITEM.getValue(Identifier.fromNamespaceAndPath("wands", "paintbrush"));
             player.getInventory().setItem(0, new ItemStack(brush));
@@ -125,14 +143,14 @@ public final class PaletteClientTest implements ClientModInitializer {
             player.inventoryMenu.broadcastChanges();
         });
         waitFor("the grounded client and the sample block", client -> client.player.onGround()
-                && client.player.position().distanceToSqr(CAMERA) < .04 && client.level.getBlockState(STONE).is(Blocks.STONE)
+                && client.player.position().distanceToSqr(CAMERA) < .04 && client.level.getBlockState(SAMPLE).is(source)
                 && client.player.getOffhandItem().is(Items.STICK));
         step("set GUI scale " + scale + " and aim at the stone", client -> {
             client.options.guiScale().set(scale);
             client.resizeGui();
             ClientInput.clearToasts(client);
             require(client.getWindow().getGuiScale() == scale, "The selected GUI scale was clamped");
-            Vec3 aim = Vec3.atCenterOf(STONE).add(0, 0, -.498).subtract(client.player.getEyePosition());
+            Vec3 aim = Vec3.atCenterOf(SAMPLE).add(0, 0, -.498).subtract(client.player.getEyePosition());
             client.player.setYRot((float) Math.toDegrees(Math.atan2(-aim.x, aim.z)));
             client.player.setXRot((float) -Math.toDegrees(Math.atan2(aim.y, aim.horizontalDistance())));
             client.player.yRotO = client.player.getYRot();
@@ -148,8 +166,8 @@ public final class PaletteClientTest implements ClientModInitializer {
             // Cover clicking both while the shortcut's modifier is held and after releasing it.
             shift = scale == 2;
             var menu = menu(client);
-            require(menu.pigments.source().face() == Direction.NORTH && Pigments.state(menu.pigments.source()).is(Blocks.STONE)
-                    && PaletteItem.getId(menu.palette).isEmpty(), "Shift+J did not inspect the north stone face");
+            require(menu.pigments.source().face() == Direction.NORTH && Pigments.state(menu.pigments.source()).is(source)
+                    && PaletteItem.getId(menu.palette).isEmpty(), "Shift+J did not inspect the new surface");
             require(menu.pigments.swatches().size() >= 2, "Expected at least two visible swatches");
             unchangedInventory(client.player.getOffhandItem(), menu.getCarried());
         });
@@ -234,13 +252,13 @@ public final class PaletteClientTest implements ClientModInitializer {
         });
         pressAndRelease("Save personal copy");
         waitFor("the closed editor and synchronized personal palette", client -> ClientInput.screen(client) == null
-                && PigmentPalette.isPersonal(PaintMaterials.palette(client.player, client.player.getMainHandItem())));
+                && PigmentPalette.isPersonal(PaintMaterials.palette(client.player, client.player.getMainHandItem(), source.defaultBlockState())));
         server("verify the exact atlas face was saved by the real editor", player -> {
-            var palette = PaintMaterials.palette(player, player.getMainHandItem());
+            var palette = PaintMaterials.palette(player, player.getMainHandItem(), source.defaultBlockState());
             require(PigmentPalette.isPersonal(palette) && PigmentPalette.tones(palette).equals(expected),
                     "The server saved different swatches from the mouse-edited palette");
             unchangedInventory(player.getOffhandItem(), player.inventoryMenu.getCarried());
-            saved.add(new SavedPalette(PaletteItem.getId(palette), expected));
+            saved.add(new SavedPalette(PaletteItem.getId(palette), expected, source));
         });
     }
 

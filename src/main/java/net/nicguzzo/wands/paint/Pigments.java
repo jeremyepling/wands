@@ -9,6 +9,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.GameMasterBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
@@ -146,7 +147,8 @@ public final class Pigments {
     }
 
     private static final class Catalog {
-        final Set<Block> fullCubeModels = new HashSet<>();
+        final Set<Block> fullCubeModels = blocksFrom("full_cube_models");
+        final Set<Block> survivalExclusions = blocksFrom("survival_exclusions");
         final Map<Block, List<Face>> byBlock = new HashMap<>();
         final Map<Direction, List<Face>> measured = new EnumMap<>(Direction.class);
         final Map<Direction, List<Face>> pool = new EnumMap<>(Direction.class);
@@ -160,10 +162,6 @@ public final class Pigments {
 
         Catalog() {
             for (PaintStyle style : PaintStyle.values()) styleCache.put(style, new ConcurrentHashMap<>());
-            for (JsonElement id : json("full_cube_models").getAsJsonArray()) {
-                Block block = Compat.getBlockById(id.getAsString());
-                if (block != Blocks.AIR) fullCubeModels.add(block);
-            }
             for (Direction normal : Direction.values()) {
                 measured.put(normal, new ArrayList<>());
                 library.put(normal, new ArrayList<>());
@@ -225,6 +223,7 @@ public final class Pigments {
 
         private boolean suggested(BlockState state) {
             Block block = state.getBlock();
+            if (block instanceof GameMasterBlock || survivalExclusions.contains(block)) return false;
             if (block instanceof StairBlock || block instanceof SlabBlock || block instanceof TrapDoorBlock
                     || fullCubeModels.contains(block)) return true;
             // Renderer-backed cubes can lack model elements. Plants can have a cube-sized picking outline alone.
@@ -330,6 +329,10 @@ public final class Pigments {
                     if (closest != null) { result.add(closest); used.add(closest); }
                 }
             }
+            // A sampled technical block can fall outside the tonal range of all obtainable materials.
+            if (result.isEmpty()) picker.get(anchor.face).stream()
+                    .min(Comparator.comparingDouble(f -> f.distance(anchor.l, anchor.a, anchor.b)))
+                    .ifPresent(result::add);
             result.sort(TONES);
             // Keep both extremes and the targeted face. Remove the least distinct interior neighbors first.
             while (result.size() > 7) {
@@ -370,6 +373,15 @@ public final class Pigments {
             tones.sort(TONES);
             return new Ramp(chosen.name, List.copyOf(tones));
         }
+    }
+
+    private static Set<Block> blocksFrom(String name) {
+        Set<Block> blocks = new HashSet<>();
+        for (JsonElement id : json(name).getAsJsonArray()) {
+            Block block = Compat.getBlockById(id.getAsString());
+            if (block != Blocks.AIR) blocks.add(block);
+        }
+        return blocks;
     }
 
     private static JsonElement json(String name) {

@@ -7,6 +7,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.PaletteItem;
@@ -48,6 +49,14 @@ public final class PigmentPalette {
 
     public static boolean isPersonal(ItemStack item) {
         return item.getItem() instanceof PaletteItem && Compat.getTags(item).contains(SOURCE);
+    }
+
+    static boolean matchesSource(ItemStack item, Block source) {
+        return item.getItem() instanceof PaletteItem
+                && Compat.getCompound(Compat.getTags(item), SOURCE)
+                    .flatMap(tag -> Compat.getCompound(tag, "State"))
+                    .filter(state -> Compat.readBlockState(state).is(source))
+                    .isPresent();
     }
 
     public static List<Face> tones(ItemStack item) {

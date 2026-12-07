@@ -267,8 +267,8 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         test.assertTrue(reopened.swatches().equals(editor.swatches()) && reopened.source().equals(seed)
                         && !seed.properties().isEmpty() && saved.getHoverName().getString().equals("Facade study")
                         && player.getOffhandItem() == weighted && PaletteItem.getInventory(weighted, test.getLevel()).getItem(3).getCount() == 7
-                        && PaletteItem.getId(PaintMaterials.palette(player, brush)).equals(PaletteItem.getId(saved)),
-                "Saving should select the named nested copy and preserve each directed face, slot and original weight");
+                        && PaintMaterials.palette(player, brush, barrel) == weighted,
+                "Saving should preserve the named nested copy and the explicitly held weighted palette");
         reopened.edit(PigmentPalette.SELECT + initial);
         reopened.edit(PigmentPalette.RIGHT);
         reopened.edit(PigmentPalette.REMOVE);
@@ -295,9 +295,30 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         var generated = PigmentPalette.automatic(Blocks.CLAY.defaultBlockState(), Direction.UP);
         var draft = PigmentPalette.open(generated);
         test.assertTrue(PaintMaterials.savePigments(player, generated, draft), "Creative must be able to save a first palette");
-        var saved = PaintMaterials.palette(player, brush);
+        var saved = PaintMaterials.palette(player, brush, Blocks.CLAY.defaultBlockState());
         test.assertTrue(!PaletteItem.getId(saved).isEmpty() && PigmentPalette.tones(saved).equals(draft.swatches()),
                 "The physical Creative palette must retain its ID and all selected faces");
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void savingIntoHeldBlankPaletteOnlySelectsItsSourceMaterial(GameTestHelper test) {
+        var player = test.makeMockServerPlayerInLevel();
+        var brush = item("paintbrush");
+        player.setItemInHand(InteractionHand.MAIN_HAND, brush);
+        player.setItemInHand(InteractionHand.OFF_HAND, item("palette"));
+        var stone = Blocks.STONE.defaultBlockState();
+        var oak = Blocks.OAK_PLANKS.defaultBlockState();
+        var generated = PigmentPalette.automatic(stone, Direction.NORTH);
+        test.assertTrue(PaintMaterials.savePigments(player, generated, PigmentPalette.open(generated)),
+                "The blank already held should accept the personal stone palette");
+        PaintMaterials.rememberOffhand(player, brush);
+        test.assertTrue(PaintMaterials.palette(player, brush, stone) == player.getOffhandItem()
+                        && PaintMaterials.palette(player, brush, oak).isEmpty(),
+                "Saving into an offhand blank must not force the stone palette onto oak");
+        test.assertTrue(PaintMaterials.cyclePalette(player, brush)
+                        && PaintMaterials.palette(player, brush, oak) == player.getOffhandItem(),
+                "An explicit palette selection should still override the target material");
         test.succeed();
     }
 

@@ -78,7 +78,12 @@ public final class PaintService {
     }
 
     public static boolean automatic(Player player, ItemStack brush) {
-        return Compat.is_creative(player) && PaintMaterials.chosenSource(player, brush).isEmpty();
+        return automatic(player, brush, null);
+    }
+
+    public static boolean automatic(Player player, ItemStack brush, PaintSelection selection) {
+        return Compat.is_creative(player) && PaintMaterials.chosenSource(player, brush,
+                selection == null ? null : selection.anchorState()).isEmpty();
     }
 
     /** Ray hits on an attached overlay can recall its original backing face. */
@@ -109,9 +114,8 @@ public final class PaintService {
         return MultifaceBlock.canAttachTo(level, attachment, backing, level.getBlockState(backing));
     }
 
-    private static PaintRamp ramp(Player player, ItemStack brush, BlockState source, Direction face) {
-        if (automatic(player, brush)) return new PaintRamp(Pigments.ramp(source, face, PaintStyle.current(player, brush)), face);
-        ItemStack palette = PaintMaterials.palette(player, brush);
+    private static PaintRamp ramp(BlockState source, Direction face, PaintStyle style, ItemStack palette, boolean automatic) {
+        if (automatic) return new PaintRamp(Pigments.ramp(source, face, style), face);
         if (!PigmentPalette.isPersonal(palette)) return null;
         return new PaintRamp(PigmentPalette.tones(palette), face);
     }
@@ -138,11 +142,13 @@ public final class PaintService {
         }
         Set<Block> sources = new HashSet<>();
         if (matchPalette(brush)) {
-            var ramp = ramp(player, brush, level.getBlockState(hit.getBlockPos()), hit.getDirection());
+            BlockState anchor = level.getBlockState(hit.getBlockPos());
+            ItemStack source = PaintMaterials.chosenSource(player, brush, anchor);
+            var ramp = ramp(anchor, hit.getDirection(), PaintStyle.current(player, brush), source, creative && source.isEmpty());
             if (ramp != null) {
                 for (BlockState state : ramp.states()) sources.add(state.getBlock());
             } else {
-                for (ItemStack entry : PaintMaterials.resolve(player, brush).entries()) {
+                for (ItemStack entry : PaintMaterials.resolveSource(player, brush, source).entries()) {
                     if (entry.getItem() instanceof BlockItem itemBlock) sources.add(itemBlock.getBlock());
                 }
             }
@@ -198,13 +204,15 @@ public final class PaintService {
                 || selection.creative() && !Compat.is_creative(player)) return Map.of();
         PaintStyle style = PaintStyle.current(player, brush);
         Level level = Compat.player_level(player);
-        PaintRamp ramp = ramp(player, brush, selection.anchorState(), selection.face());
-        if ((style == PaintStyle.SHADOW || style == PaintStyle.GRADIENT) && ramp != null && automatic(player, brush)) {
+        ItemStack source = PaintMaterials.chosenSource(player, brush, selection.anchorState());
+        boolean automatic = Compat.is_creative(player) && source.isEmpty();
+        PaintRamp ramp = ramp(selection.anchorState(), selection.face(), style, source, automatic);
+        if ((style == PaintStyle.SHADOW || style == PaintStyle.GRADIENT) && automatic) {
             ramp = ramp.forSurface(Pigments.appearance(selection.anchorState(), selection.face()), selection.cells().size());
         }
-        if (style == PaintStyle.TEXTURE) return texture(player, brush, selection, level, ramp);
+        if (style == PaintStyle.TEXTURE) return texture(player, brush, selection, level, ramp, automatic);
         if (style == PaintStyle.GROUND && style.simple(brush))
-            return groundWeathering(player, brush, level, selection, ramp, analysis);
+            return groundWeathering(player, brush, level, selection, ramp, analysis, source.isEmpty());
         if (style == PaintStyle.ORGANIC_BLEND) {
             var tones = ramp != null ? ramp.states() : PaintMaterials.resolve(player, brush).entries().stream()
                     .map(stack -> Block.byItem(stack.getItem()).defaultBlockState()).toList();
@@ -241,7 +249,7 @@ public final class PaintService {
             }
             return changes;
         }
-        PaintMaterials.Selection materials = PaintMaterials.resolve(player, brush);
+        PaintMaterials.Selection materials = PaintMaterials.resolveSource(player, brush, source);
         int intensity = intensity(brush);
         if (intensity == 0 || ramp == null && materials.isEmpty()) return Map.of();
         if (selection.cells().isEmpty()) return Map.of();
@@ -268,10 +276,10 @@ public final class PaintService {
     }
 
     private static Map<BlockPos, BlockState> texture(Player player, ItemStack brush, PaintSelection selection,
-                                                      Level level, PaintRamp ramp) {
+                                                      Level level, PaintRamp ramp, boolean automatic) {
         int amount = PaintStyle.TEXTURE.amount(brush, selection);
         if (amount == 0) return Map.of();
-        var tones = ramp == null ? List.<BlockState>of() : automatic(player, brush)
+        var tones = ramp == null ? List.<BlockState>of() : automatic
                 ? ramp.textureTones(Pigments.appearance(selection.anchorState(), selection.face())) : ramp.states();
         var materials = ramp == null ? PaintMaterials.resolve(player, brush) : null;
         if (tones.isEmpty() && (materials == null || materials.isEmpty())) return Map.of();
@@ -294,7 +302,7 @@ public final class PaintService {
 
     private static Map<BlockPos, BlockState> groundWeathering(Player player, ItemStack brush, Level level,
                                                               PaintSelection selection, PaintRamp ramp,
-                                                              ArchitecturalEffects.Analysis analysis) {
+                                                              ArchitecturalEffects.Analysis analysis, boolean automatic) {
         int amount = PaintStyle.GROUND.amount(brush);
         Direction face = selection.face();
         if (amount == 0 || face.getAxis() == Direction.Axis.Y) return Map.of();
@@ -309,7 +317,6 @@ public final class PaintService {
         int pigmentBudget = (int) Math.round(eligible.size() * .58 * amount / 100);
         if (pigmentBudget == 0) return Map.of();
         Direction attachment = face.getOpposite();
-        boolean automatic = PaintMaterials.chosenSource(player, brush).isEmpty();
         List<BlockState> green = List.of(), neutral = List.of();
         if (automatic) {
             if (ramp == null) ramp = new PaintRamp(Pigments.ramp(selection.anchorState(), face, PaintStyle.GROUND), face);
