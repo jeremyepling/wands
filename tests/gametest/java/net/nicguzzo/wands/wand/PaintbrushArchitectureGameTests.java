@@ -142,9 +142,12 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
         var brush = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "paintbrush")));
         player.setItemInHand(InteractionHand.MAIN_HAND, brush);
         player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.POLISHED_DEEPSLATE, 64));
-        var namedLichen = new ItemStack(Items.GLOW_LICHEN, 2);
+        var namedLichen = new ItemStack(Items.GLOW_LICHEN);
         namedLichen.set(DataComponents.CUSTOM_NAME, Component.literal("Workshop growth stock"));
-        player.getInventory().setItem(6, namedLichen);
+        int protectedSlot = 6;
+        int supplySlot = 7;
+        player.getInventory().setItem(protectedSlot, namedLichen);
+        player.getInventory().setItem(supplySlot, new ItemStack(Items.GLOW_LICHEN, 2));
         BlockPos first = test.absolutePos(new BlockPos(1, 168, 5));
         BlockPos anchor = first.east(6).above();
         BlockPos occupied = first.north();
@@ -164,10 +167,7 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
             }
             set(level, occupied, Blocks.GLASS);
             level.setBlockAndUpdate(alreadyGrowing, existingLichen);
-            player.setPos(anchor.getX() + .5, anchor.getY() - 1, anchor.getZ() - 2.5);
-            Vec3 delta = Vec3.atCenterOf(anchor).subtract(player.getEyePosition());
-            player.setYRot((float) Math.toDegrees(Math.atan2(-delta.x, delta.z)));
-            player.setXRot((float) Math.toDegrees(Math.atan2(-delta.y, Math.hypot(delta.x, delta.z))));
+            aimNorthFace(player, anchor);
             for (int i = 0; i < 3; i++) press(player, WandKeys.PAINT_DISTRIBUTION);
             test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.GROUND
                             && PaintStyle.groundGrowth(brush) == PaintStyle.GroundGrowth.PIGMENT,
@@ -183,26 +183,36 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
             press(player, WandKeys.PAINT_STRENGTH_UP);
             var lichen = PaintService.plan(player, lock);
             test.assertTrue(PaintStyle.groundGrowth(brush) == PaintStyle.GroundGrowth.GLOW_LICHEN
-                            && lichen.size() > namedLichen.getCount() && lichen.entrySet().stream().allMatch(entry ->
+                            && lichen.size() > 2 && lichen.entrySet().stream().allMatch(entry ->
                             lock.cells().contains(entry.getKey().south()) && level.getBlockState(entry.getKey()).isAir()
                                     && entry.getValue().is(Blocks.GLOW_LICHEN) && entry.getValue().getValue(attached)),
                     "Lichen must preview outside the wall, attached south from each empty destination to the brick");
-            test.assertTrue(player.getInventory().getItem(6).getCount() == 2
-                            && player.getInventory().getItem(6).getHoverName().getString().equals("Workshop growth stock"),
-                    "Opting into growth and previewing must preserve the original named supply stack");
+            test.assertTrue(player.getInventory().getItem(supplySlot).getCount() == 2
+                            && protectedLichenIntact(player.getInventory().getItem(protectedSlot)),
+                    "Opting into growth and previewing must preserve both plain supplies and protected named lichen");
             var lateGlass = lichen.keySet().stream().filter(pos -> !pos.south().equals(anchor)).findFirst().orElseThrow();
             set(level, lateGlass, Blocks.GLASS);
             var refreshedLichen = PaintService.plan(player, lock);
             press(player, WandKeys.PAINT_CONFIRM);
             test.assertTrue(wand.paintLock == lock && refreshedLichen.size() >= 2 && !refreshedLichen.containsKey(lateGlass)
-                            && refreshedLichen.equals(wand.paintExpected) && player.getInventory().getItem(6).getCount() == 2
-                            && player.getInventory().getItem(6).getHoverName().getString().equals("Workshop growth stock"),
-                    "An obstructed destination should refresh the plan without charging or altering the named supply");
+                            && refreshedLichen.equals(wand.paintExpected) && player.getInventory().getItem(supplySlot).getCount() == 2
+                            && protectedLichenIntact(player.getInventory().getItem(protectedSlot)),
+                    "An obstructed destination should refresh the plan without charging either stock");
             press(player, WandKeys.PAINT_CONFIRM);
             long placed = lichen.entrySet().stream().filter(entry -> level.getBlockState(entry.getKey()) == entry.getValue()).count();
-            test.assertTrue(wand.paintLock == null && placed == 2 && player.getInventory().getItem(6).isEmpty()
-                            && player.getOffhandItem().getCount() == 64,
-                    "Survival should place only two lichen and debit only its two stocked lichen");
+            long lichenBlocks = refreshedLichen.keySet().stream().filter(pos -> level.getBlockState(pos).is(Blocks.GLOW_LICHEN)).count();
+            var stockRemaining = player.getInventory().getItem(supplySlot);
+            var protectedRemaining = player.getInventory().getItem(protectedSlot);
+            var pigmentRemaining = player.getOffhandItem();
+            test.assertTrue(wand.paintLock == null && placed == 2 && stockRemaining.isEmpty()
+                            && protectedLichenIntact(protectedRemaining) && pigmentRemaining.getCount() == 64,
+                    "Survival should place only two lichen and debit only its plain stock"
+                            + " (exact states=" + placed + ", lichen blocks=" + lichenBlocks
+                            + ", refreshed plan=" + refreshedLichen.size() + ", lock still present=" + (wand.paintLock != null)
+                            + ", plain supply=" + stockRemaining + ", protected supply=" + protectedRemaining
+                            + " named " + protectedRemaining.getHoverName().getString()
+                            + ", offhand=" + pigmentRemaining + ", brush wear=" + brush.getDamageValue()
+                            + ", XP level=" + player.experienceLevel + ", XP total=" + player.totalExperience + ")");
             press(player, WandKeys.PAINT_CONFIRM);
             test.assertTrue(lichen.entrySet().stream().filter(entry -> level.getBlockState(entry.getKey()) == entry.getValue()).count() == placed
                             && level.getBlockState(occupied).is(Blocks.GLASS) && level.getBlockState(lateGlass).is(Blocks.GLASS)
@@ -210,6 +220,7 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
                     "Repeated confirmation must preserve material, glass and pre-existing growth");
 
             player.setGameMode(GameType.CREATIVE);
+            aimNorthFace(player, first.east(6).above(3));
             press(player, WandKeys.PAINT_SELECT);
             var creativeLock = wand.paintLock;
             test.assertTrue(creativeLock != null, "The brick wall should remain selectable after decorating it");
@@ -367,6 +378,18 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
 
     private static void press(ServerPlayer player, WandKeys key) {
         WandsMod.process_keys(player, key.ordinal(), false, false);
+    }
+
+    private static boolean protectedLichenIntact(ItemStack stack) {
+        return stack.is(Items.GLOW_LICHEN) && stack.getCount() == 1
+                && stack.getHoverName().getString().equals("Workshop growth stock");
+    }
+
+    private static void aimNorthFace(ServerPlayer player, BlockPos anchor) {
+        player.setPos(anchor.getX() + .5, anchor.getY() - 1, anchor.getZ() - 2.5);
+        Vec3 delta = Vec3.atCenterOf(anchor).subtract(player.getEyePosition());
+        player.setYRot((float) Math.toDegrees(Math.atan2(-delta.x, delta.z)));
+        player.setXRot((float) Math.toDegrees(Math.atan2(-delta.y, Math.hypot(delta.x, delta.z))));
     }
 
     private static void wall(ServerLevel level, BlockPos first, int width, int height) {
