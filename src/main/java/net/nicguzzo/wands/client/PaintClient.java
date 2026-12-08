@@ -1,5 +1,6 @@
 package net.nicguzzo.wands.client;
 
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.BlockPos;
@@ -9,7 +10,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
+import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.WandsMod.WandKeys;
+import net.nicguzzo.wands.config.WandsConfig.HudMode;
+import net.nicguzzo.wands.compat.RcId;
+import net.nicguzzo.wands.mixin.KeyMappingAccessor;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.PaintbrushItem;
 import net.nicguzzo.wands.menues.PaletteMenu;
@@ -20,6 +25,8 @@ import net.nicguzzo.wands.paint.PaintSelection;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.PaintStyle;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -236,6 +243,12 @@ public final class PaintClient {
         return true;
     }
 
+    public static boolean openPalette(Minecraft mc) {
+        if (!equipped(mc)) return false;
+        ChalkClient.sendAim(mc.player, WandKeys.PALETTE_MENU, true, false);
+        return true;
+    }
+
     public static boolean key(Minecraft mc, WandKeys key) {
         if (!equipped(mc)) return false;
         switch (key) {
@@ -259,14 +272,14 @@ public final class PaintClient {
     public static boolean hud(GuiGraphicsExtractor gui) {
         Minecraft mc = Minecraft.getInstance();
         if (!equipped(mc)) return false;
+        if (WandsMod.config.hud_mode == HudMode.OFF) return true;
         ItemStack brush = mc.player.getMainHandItem();
         if (material == null) update(mc, true);
         if (material == null) return true;
         boolean rectangle = PaintService.rectangle(brush);
         int y = mc.getWindow().getGuiScaledHeight() - 71;
         if (locked() && !wallDraft.isEmpty()) {
-            draw(gui, mc, Compat.translatable("paint.wands.wall_draft", WandsModClient.getKeyName(WandKeys.PALETTE_MENU),
-                    WandsModClient.getKeyName(WandKeys.CLEAR)), y, TEXT);
+            controls(gui, mc, null);
             return true;
         }
         if (style.simple(brush)) {
@@ -278,7 +291,7 @@ public final class PaintClient {
             if (style == PaintStyle.ORGANIC_BLEND) hint = "apply_blend";
             else hint = style.architectural() ? "apply_effect" : "apply";
         } else hint = onRemembered ? "reuse" : corner != null ? "opposite" : rectangle ? "corner" : "select";
-        draw(gui, mc, Compat.translatable("paint.wands." + hint), y, TEXT);
+        controls(gui, mc, hint);
         if (shortage != null) { y -= 11; draw(gui, mc, shortage, y, WARNING); }
         if (material.isEmpty() && automaticName.isEmpty()) {
             y -= 11;
@@ -352,9 +365,64 @@ public final class PaintClient {
             if (locked()) hint = ground ? "apply_ground" : "apply_amount";
             else hint = corner != null ? "opposite" : rectangle ? "corner" : "select";
         }
-        if (hint != null) draw(gui, mc, Compat.translatable("paint.wands." + hint), y, TEXT);
+        if ("choose".equals(hint) || "aim".equals(hint) || "effect_wall".equals(hint)) {
+            draw(gui, mc, Compat.translatable("paint.wands." + hint), y, TEXT);
+            controls(gui, mc, null);
+        } else {
+            controls(gui, mc, hint);
+        }
         if (warning != null) draw(gui, mc, Compat.translatable("paint.wands." + warning), hint == null ? y : y - 22, WARNING);
         if (shortage != null) draw(gui, mc, shortage, warning == null ? y - 22 : y - 33, WARNING);
+    }
+
+    private static void controls(GuiGraphicsExtractor gui, Minecraft mc, String action) {
+        List<WandsModClient.HudHint> rows = new ArrayList<>();
+        if (action != null) {
+            switch (action) {
+                case "apply_amount", "apply_ground", "apply_blend", "apply_effect", "apply" -> {
+                    boolean blend = action.equals("apply_blend");
+                    boolean effect = action.equals("apply_effect");
+                    String adjustment = blend ? "size" : effect ? "reach" : action.equals("apply") ? "intensity" : "amount";
+                    String scroll = Compat.translatable("paint.wands.controls.scroll").getString();
+                    rows.add(control(adjustment, scroll));
+                    if (blend || effect) rows.add(control(blend ? "blend" : "strength", "Shift+" + scroll));
+                    rows.add(mouseControl(action.equals("apply_ground") ? "weather" : "paint", mc.options.keyUse, "", ""));
+                }
+                case "reuse" -> {
+                    rows.add(mouseControl("reuse", mc.options.keyUse, "", ""));
+                    rows.add(mouseControl("find", mc.options.keyUse, "Shift+", ""));
+                }
+                default -> rows.add(mouseControl(action, mc.options.keyUse, "", ""));
+            }
+        }
+        String paletteShortcut = ", Shift+" + WandsModClient.getKeyName(WandKeys.PALETTE_MENU);
+        rows.add(mouseControl("palette", mc.options.keyPickItem, "", paletteShortcut));
+        if (locked() || corner != null) rows.add(new WandsModClient.HudHint(Compat.translatable("wands.hud.clear").getString(),
+                WandsModClient.getKeyName(WandKeys.CLEAR), null, ""));
+        int width = 0;
+        for (var row : rows) width = Math.max(width, row.width(mc.font));
+        var layout = WandsModClient.hudLayout(mc.font, mc.getWindow().getGuiScaledWidth(),
+                mc.getWindow().getGuiScaledHeight(), width, rows.size(), 0);
+        int y = layout.y();
+        for (var row : rows) {
+            row.draw(gui, mc.font, layout.x(), y);
+            y += layout.lineSpacing();
+        }
+    }
+
+    private static WandsModClient.HudHint control(String action, String key) {
+        return new WandsModClient.HudHint(Compat.translatable("paint.wands.controls." + action).getString(), key, null, "");
+    }
+
+    private static WandsModClient.HudHint mouseControl(String action, KeyMapping binding, String prefix, String suffix) {
+        var key = ((KeyMappingAccessor) binding).wands_getKey();
+        RcId icon = switch (key.getName()) {
+            case "key.mouse.right" -> ModeInstructionOverlay.RIGHT_CLICK_TEX;
+            case "key.mouse.middle" -> ModeInstructionOverlay.MIDDLE_CLICK_TEX;
+            default -> null;
+        };
+        if (icon == null) prefix += binding.getTranslatedKeyMessage().getString();
+        return new WandsModClient.HudHint(Compat.translatable("paint.wands.controls." + action).getString(), prefix, icon, suffix);
     }
 
     private static void draw(GuiGraphicsExtractor gui, Minecraft mc, Component line, int y, int color) {

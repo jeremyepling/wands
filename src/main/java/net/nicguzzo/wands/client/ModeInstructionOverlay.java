@@ -25,9 +25,10 @@ public class ModeInstructionOverlay {
     public static final int TEXT_COLOR = 0x99FFFFFF;
     public static final int TEXT_COLOR_DIM = 0x99AAAAAA;
 
-    private static final RcId RIGHT_CLICK_TEX = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/gui/right-click.png");
+    static final RcId RIGHT_CLICK_TEX = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/gui/right-click.png");
+    static final RcId MIDDLE_CLICK_TEX = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/gui/middle-click.png");
     private static final int ICON_TEX_SIZE = 16;
-    private static final int ICON_DRAW_SIZE = 8;
+    static final int ICON_DRAW_SIZE = 8;
 
     /**
      * Main render method called from HUD event.
@@ -82,26 +83,29 @@ public class ModeInstructionOverlay {
 
         // Draw the right-click icon after the text at half size
         if (instruction.showIcon) {
-            int iconX = x + textWidth + 1;
-            int iconY = y + (font.lineHeight - ICON_DRAW_SIZE) / 2;
-            //?if >= 1.21.11 {
-            gui.pose().pushMatrix();
-            gui.pose().translate(iconX, iconY);
-            gui.pose().scale(0.5f, 0.5f);
-            //?}else{
-            /*gui.pose().pushPose();
-            gui.pose().translate(iconX, iconY, 0);
-            gui.pose().scale(0.5f, 0.5f, 1.0f);
-            *///?}
-            Compat.set_color(1.0f, 1.0f, 1.0f, 0.6f);
-            Compat.blit(gui, RIGHT_CLICK_TEX, 0, 0, 0, 0, ICON_TEX_SIZE, ICON_TEX_SIZE, ICON_TEX_SIZE, ICON_TEX_SIZE);
-            Compat.set_color(1.0f, 1.0f, 1.0f, 1.0f);
-            //?if >= 1.21.11{
-            gui.pose().popMatrix();
-            //?}else{
-            /*gui.pose().popPose();
-            *///?}
+            drawMouseIcon(gui, RIGHT_CLICK_TEX, x + textWidth + 1, y, font);
         }
+    }
+
+    static void drawMouseIcon(GuiGraphicsExtractor gui, RcId texture, int iconX, int y, Font font) {
+        int iconY = y + (font.lineHeight - ICON_DRAW_SIZE) / 2;
+        //?if >= 1.21.11 {
+        gui.pose().pushMatrix();
+        gui.pose().translate(iconX, iconY);
+        gui.pose().scale(0.5f, 0.5f);
+        //?}else{
+        /*gui.pose().pushPose();
+        gui.pose().translate(iconX, iconY, 0);
+        gui.pose().scale(0.5f, 0.5f, 1.0f);
+        *///?}
+        Compat.set_color(1.0f, 1.0f, 1.0f, 0.6f);
+        Compat.blit(gui, texture, 0, 0, 0, 0, ICON_TEX_SIZE, ICON_TEX_SIZE, ICON_TEX_SIZE, ICON_TEX_SIZE);
+        Compat.set_color(1.0f, 1.0f, 1.0f, 1.0f);
+        //?if >= 1.21.11{
+        gui.pose().popMatrix();
+        //?}else{
+        /*gui.pose().popPose();
+        *///?}
     }
 
     private static class Instruction {
