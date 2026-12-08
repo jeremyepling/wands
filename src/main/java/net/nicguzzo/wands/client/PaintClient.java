@@ -12,6 +12,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.nicguzzo.wands.WandsMod.WandKeys;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.PaintbrushItem;
+import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.networking.ClientNetworking;
 import net.nicguzzo.wands.paint.ArchitecturalEffects;
 import net.nicguzzo.wands.paint.PaintMaterials;
@@ -32,6 +33,7 @@ public final class PaintClient {
     private static Set<BlockPos> rememberedCells = Set.of();
     private static boolean memoryReady, onRemembered, usingRemembered;
     private static ItemStack previewBrush = ItemStack.EMPTY, previewOffhand = ItemStack.EMPTY, previewPalette = ItemStack.EMPTY;
+    private static ItemStack lastDraft = ItemStack.EMPTY;
     private static Map<BlockPos, BlockState> changes = Map.of();
     private static Component shortage;
     private static PaintMaterials.Selection material;
@@ -87,7 +89,7 @@ public final class PaintClient {
         memoryReady = onRemembered = usingRemembered = false;
         remembered = null;
         rememberedCells = Set.of();
-        previewBrush = previewOffhand = previewPalette = ItemStack.EMPTY;
+        previewBrush = previewOffhand = previewPalette = lastDraft = ItemStack.EMPTY;
         level = null;
         material = null;
         geometry = null;
@@ -103,6 +105,7 @@ public final class PaintClient {
     private static void update(Minecraft mc, boolean force) {
         ItemStack brush = mc.player.getMainHandItem();
         if (pending) return;
+        ItemStack draft = mc.player.containerMenu instanceof PaletteMenu menu ? menu.previewDraft() : ItemStack.EMPTY;
         if (lock == null) {
             BlockHitResult hit = PaintService.targetHit(mc.player, ChalkClient.targetingRange());
             BlockPos point = hit == null ? null : hit.getBlockPos();
@@ -123,14 +126,17 @@ public final class PaintClient {
             usingRemembered = reuse;
             lastHit = point;
             lastFace = face;
-        } else if (!force && mc.level.getGameTime() < refresh) {
+        } else if (!force && draft == lastDraft && mc.level.getGameTime() < refresh
+                && Compat.is_same_with_components(previewBrush, brush)
+                && Compat.is_same_with_components(previewOffhand, mc.player.getOffhandItem())) {
             return;
         }
+        lastDraft = draft;
         refresh = mc.level.getGameTime() + 4;
         ItemStack offhand = mc.player.getOffhandItem();
         PaintSelection selected = selection();
         var surface = selected == null ? null : selected.anchorState();
-        ItemStack currentPalette = PaintMaterials.palette(mc.player, brush, surface);
+        ItemStack currentPalette = draft.isEmpty() ? PaintMaterials.palette(mc.player, brush, surface) : draft;
         PaintStyle nextStyle = PaintStyle.current(mc.player, brush);
         boolean observesGeometry = locked() && nextStyle.usesGeometry(lock.face());
         boolean geometryCurrent = !observesGeometry
@@ -149,7 +155,7 @@ public final class PaintClient {
         style = nextStyle;
         boolean simple = style.simple(brush);
         material = PaintMaterials.resolve(mc.player, brush, surface);
-        automatic = PaintService.automatic(mc.player, brush, selected);
+        automatic = draft.isEmpty() && PaintService.automatic(mc.player, brush, selected);
         palette = !simple && !currentPalette.isEmpty();
         automaticName = !simple && selected != null && automatic
                 ? net.nicguzzo.wands.paint.Pigments.paletteName(selected.anchorState(), selected.face(), style) : "";
@@ -157,7 +163,7 @@ public final class PaintClient {
         else if (!geometryCurrent) {
             geometry = ArchitecturalEffects.analyze(mc.level, selected, style, style.reach(brush));
         }
-        changes = locked() ? PaintService.plan(mc.player, lock, geometry) : Map.of();
+        changes = locked() ? PaintService.plan(mc.player, lock, geometry, draft) : Map.of();
         shortage = changes.isEmpty() ? null : PaintService.shortage(mc.player, changes);
     }
 
