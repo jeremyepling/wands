@@ -30,6 +30,7 @@ final class PigmentEditor {
     private static final int PRIMARY = 0xFFF2EAD9, SECONDARY = 0xFFC3BDB2, SELECTED = 0xFFFFCA74;
 
     private record Control(int id, int x, int y, int width, String key) {}
+    private static final Control PREVIEW = new Control(PaletteMenu.PREVIEW_WALL, 140, 158, 100, "preview_wall");
     private static final Control BROWSE = new Control(PigmentPalette.ATLAS_OPEN, 160, 4, 80, "atlas.browse");
     private static final List<Control> ATLAS_NAVIGATION = List.of(
             new Control(PigmentPalette.ATLAS_BACK, 10, 151, 50, "atlas.back"),
@@ -47,9 +48,9 @@ final class PigmentEditor {
             new Control(PigmentPalette.REMOVE, 106, 119, 48, "remove"),
             new Control(PigmentPalette.LEFT, 157, 119, 40, "left"),
             new Control(PigmentPalette.RIGHT, 200, 119, 40, "right"),
-            new Control(PigmentPalette.SORT, 10, 146, 64, "sort"),
-            new Control(PigmentPalette.RESET, 77, 146, 55, "reset"),
-            new Control(PigmentPalette.SAVE, 135, 146, 105, "save_copy"));
+            new Control(PigmentPalette.SORT, 10, 139, 64, "sort"),
+            new Control(PigmentPalette.RESET, 77, 139, 55, "reset"),
+            new Control(PigmentPalette.SAVE, 135, 139, 105, "save_copy"));
 
     private final PaletteMenu menu;
     private final PigmentPalette draft;
@@ -118,9 +119,10 @@ final class PigmentEditor {
             Component title = label(c.id == PigmentPalette.SAVE && personal ? "save" : c.key);
             button(gui, c.x, c.y, c.width, title, draft.enabled(c.id), mouseX, mouseY);
         }
+        if (menu.wallEditor()) button(gui, PREVIEW.x, PREVIEW.y, PREVIEW.width, label(PREVIEW.key), true, mouseX, mouseY);
         if (!draft.alternatives().isEmpty()) {
             Component next = Compat.translatable("paint.wands.pigment.chosen", blockName(draft.alternatives().get(draft.candidate())));
-            gui.text(font, font.plainSubstrByWidth(next.getString(), WIDTH - 2 * MARGIN), x + MARGIN, y + 165, PRIMARY, false);
+            gui.text(font, font.plainSubstrByWidth(next.getString(), menu.wallEditor() ? PREVIEW.x - 2 * MARGIN : WIDTH - 2 * MARGIN), x + MARGIN, y + 165, PRIMARY, false);
         }
         if (hoverTone >= 0) indexedTooltip(gui, draft.swatches().get(hoverTone), hoverTone, "slot", mouseX, mouseY);
         if (hoverMatch >= 0) indexedTooltip(gui, draft.alternatives().get(hoverMatch), hoverMatch, "rank", mouseX, mouseY);
@@ -245,6 +247,7 @@ final class PigmentEditor {
             if (inside(mx, my, 133, 36, 20, BUTTON_HEIGHT)) return action(PaletteMenu.WINDOW_LESS);
             if (inside(mx, my, 157, 36, 22, BUTTON_HEIGHT)) return action(PaletteMenu.WINDOW_MORE);
         }
+        if (menu.wallEditor() && inside(mx, my, PREVIEW)) return action(PREVIEW.id);
         if (inside(mx, my, BROWSE)) return action(BROWSE.id);
         int start = draft.selected() / ROW * ROW;
         if (draft.swatches().size() > ROW) {

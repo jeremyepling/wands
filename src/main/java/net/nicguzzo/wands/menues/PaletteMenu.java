@@ -52,13 +52,16 @@ import net.minecraft.network.codec.StreamCodec;
 public class PaletteMenu extends AbstractContainerMenu {
     public static final int ROTATE = 32;
     public static final int PICKER_OPEN = 104, PICKER_BACK = 105, PICKER_PREV = 106, PICKER_NEXT = 107,
-            WINDOW_LESS = 108, WINDOW_MORE = 109, PICKER_ROW = 110, PAGE_SIZE = 6;
+            WINDOW_LESS = 108, WINDOW_MORE = 109, PICKER_ROW = 110, PAGE_SIZE = 6, PREVIEW_WALL = 116;
     private static final String CHOICES = "BrushMenuChoices", WINDOW = "BrushMenuTextureWindow", INSPECT = "BrushMenuInspectOnly";
+    private static final String WALL_EDITOR = "BrushMenuWallEditor";
     public record Choice(String id, String name, List<String> textures) {}
     private final List<Choice> choices = new ArrayList<>();
     private final ItemStack openedBrush;
     private final boolean brushEditor;
-    private final boolean inspecting;
+    private final boolean inspecting, wallEditor;
+    private final PaintSelection openedLock;
+    private final ItemStack openedSource;
     private boolean picking, dirty;
     private int page, textureWindow, textureCapacity;
     private List<Pigments.Face> textureSwatches = List.of();
@@ -110,10 +113,20 @@ public class PaletteMenu extends AbstractContainerMenu {
     *///?}
 //?}
         this.playerInventory = playerInventory;
-        this.pigments = PigmentPalette.open(palette);
         this.inventory = PaletteItem.getInventory(palette,playerInventory.player.level());
         var tags = Compat.getTags(palette);
         brushEditor = tags.contains(CHOICES);
+        wallEditor = brushEditor && Compat.getBoolean(tags, WALL_EDITOR).orElse(false);
+        var wand = wallEditor && playerInventory.player instanceof ServerPlayer server ? PlayerWand.get(server) : null;
+        openedLock = wand == null ? null : wand.paintLock;
+        openedSource = openedLock == null ? ItemStack.EMPTY : PaintMaterials.chosenSource(playerInventory.player,
+                playerInventory.player.getMainHandItem(), openedLock.anchorState()).copy();
+        var original = PigmentPalette.open(palette);
+        if (original != null) originalTones = List.copyOf(original.swatches());
+        preview = wallEditor ? Compat.getCompound(tags, PaintService.DRAFT_KEY)
+                .flatMap(tag -> Compat.ItemStack_read(tag, playerInventory.player.level())).orElse(ItemStack.EMPTY) : ItemStack.EMPTY;
+        dirty = !preview.isEmpty();
+        pigments = dirty ? PigmentPalette.open(preview) : original;
         inspecting = brushEditor && Compat.getBoolean(tags, INSPECT).orElse(false);
         openedBrush = brushEditor ? playerInventory.player.getMainHandItem() : ItemStack.EMPTY;
         if (brushEditor) {
@@ -134,7 +147,6 @@ public class PaletteMenu extends AbstractContainerMenu {
                 updateTextureSwatches();
             }
         }
-        if (pigments != null) originalTones = List.copyOf(pigments.swatches());
         if (isPigmentEditor()) return;
         if (palette.getItem() instanceof PaletteItem) {
             int k = 18;
@@ -192,6 +204,11 @@ public class PaletteMenu extends AbstractContainerMenu {
             choices.add(choice);
         }
         data.put(CHOICES, choices);
+        if (wand != null && wand.paintLock != null) {
+            data.putBoolean(WALL_EDITOR, true);
+            if (wand.paintDraft != null)
+                data.put(PaintService.DRAFT_KEY, Compat.ItemStack_save(wand.paintDraft.palette(), player.level()));
+        }
         if (!personal) {
             if (!PaintService.automatic(player, brush, selected)) data.putBoolean(INSPECT, true);
             else if (style == PaintStyle.TEXTURE) data.putInt(WINDOW, PaintMaterials.textureWindow(brush));
@@ -202,6 +219,7 @@ public class PaletteMenu extends AbstractContainerMenu {
 
     public boolean isPigmentEditor() { return pigments != null || brushEditor; }
     public boolean picking() { return picking; }
+    public boolean wallEditor() { return wallEditor; }
     public boolean inspecting() { return inspecting; }
     public boolean brushEditor() { return brushEditor; }
     public int page() { return page; }
@@ -224,6 +242,7 @@ public class PaletteMenu extends AbstractContainerMenu {
             case PICKER_BACK -> pigments != null;
             default -> id >= PICKER_ROW && id < PICKER_ROW + visibleChoices().size();
         };
+        if (id == PREVIEW_WALL) return wallEditor && pigments != null && !pigments.atlasOpen();
         if (id == PICKER_OPEN) return brushEditor && !pigments.atlasOpen();
         if (id == WINDOW_LESS || id == WINDOW_MORE) return textureControls() && !pigments.atlasOpen()
                 && (id == WINDOW_LESS ? textureWindow > 1 : textureSwatches.size() < textureCapacity);
@@ -241,7 +260,19 @@ public class PaletteMenu extends AbstractContainerMenu {
         if (player.isSpectator() || !player.isAlive() || !editorEnabled(id)) return false;
         if (player instanceof ServerPlayer server && (server.containerMenu != this
                 || brushEditor && (server.getMainHandItem() != openedBrush || !(openedBrush.getItem() instanceof PaintbrushItem)))) return false;
+        if (player instanceof ServerPlayer server && wallEditor && (id == PREVIEW_WALL || id == PigmentPalette.SAVE)) {
+            PaintService.cancelIfChanged(server);
+            var wand = PlayerWand.get(server);
+            if (openedLock == null || wand == null || wand.paintLock != openedLock || !Compat.is_same_with_components(
+                    openedSource, PaintMaterials.chosenSource(server, openedBrush, openedLock.anchorState()))) return false;
+        }
         switch (id) {
+            case PREVIEW_WALL -> {
+                if (player instanceof ServerPlayer server) {
+                    PaintService.setWallDraft(server, dirty ? new PaintService.WallDraft(preview, openedSource) : null);
+                    server.closeContainer();
+                }
+            }
             case PICKER_OPEN -> { picking = true; page = 0; }
             case PICKER_BACK -> picking = false;
             case PICKER_NEXT -> page++;
@@ -258,6 +289,7 @@ public class PaletteMenu extends AbstractContainerMenu {
             case PigmentPalette.SAVE -> {
                 if (player instanceof ServerPlayer server) {
                     if (!PaintMaterials.savePigments(server, palette, pigments)) return false;
+                    PaintService.setWallDraft(server, null);
                     server.closeContainer();
                 }
             }
@@ -273,12 +305,17 @@ public class PaletteMenu extends AbstractContainerMenu {
                     if (!pigments.edit(id)) return false;
                     if (!before.equals(pigments.swatches())) {
                         dirty = !pigments.swatches().equals(originalTones);
-                        if (player.level().isClientSide()) {
-                            preview = ItemStack.EMPTY;
-                            if (dirty) {
-                                preview = palette.copy();
-                                pigments.store(preview, player.level());
-                            }
+                        preview = ItemStack.EMPTY;
+                        if (dirty) {
+                            preview = palette.copy();
+                            var data = Compat.getTags(preview);
+                            data.remove(CHOICES);
+                            data.remove(WINDOW);
+                            data.remove(INSPECT);
+                            data.remove(WALL_EDITOR);
+                            data.remove(PaintService.DRAFT_KEY);
+                            Compat.saveCustomData(preview, data);
+                            pigments.store(preview, player.level());
                         }
                     }
                 }
