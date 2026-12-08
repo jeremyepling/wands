@@ -645,15 +645,23 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             var edited = atlasPalette(test, stone, Pigments.appearance(bricks, Direction.NORTH));
             test.assertTrue(PaintMaterials.savePigments(player, edited, PigmentPalette.open(edited)), "Save the edited stone palette");
-            test.assertTrue(PaintService.plan(player, PlayerWand.get(player).paintLock).equals(java.util.Map.of(first, bricks)),
+            var brush = player.getMainHandItem();
+            var savedStone = PaintMaterials.palette(player, brush, stone);
+            var lock = PlayerWand.get(player).paintLock;
+            test.assertTrue(PaintMaterials.selectPalette(player, brush, "")
+                            && PaintService.automatic(player, brush, lock) && PaintMaterials.palette(player, brush, stone).isEmpty(),
+                    "Explicit Automatic must choose built-in tones even when the inventory holds a matching personal palette");
+            test.assertTrue(PaintMaterials.selectPalette(player, brush, PaletteItem.getId(savedStone)),
+                    "The picker must select the saved stone palette again by its stable ID");
+            test.assertTrue(PaintService.plan(player, lock).equals(java.util.Map.of(first, bricks)),
                     "Saving should update the preview on the locked stone wall");
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
             test.assertTrue(level.getBlockState(first) == bricks, "The original stone wall should match the edited preview");
 
             // Recreate an existing brush whose personal save used the old global palette field.
-            var brush = player.getMainHandItem();
-            var savedStone = PaintMaterials.palette(player, brush, stone);
             var legacy = Compat.getTags(brush);
+            legacy.remove("PaintExplicitPalette");
+            legacy.remove("PaintSourceChoice");
             legacy.putString("PaintPalette", PaletteItem.getId(savedStone));
             Compat.saveCustomData(brush, legacy);
             aim(player, oakWall);

@@ -51,6 +51,14 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         player.setItemInHand(InteractionHand.MAIN_HAND, restoredBrush);
         test.assertTrue(chosen(player, restoredBrush).is(Items.STONE),
                 "The brush item must remember its palette through a copied stack and tool swap");
+        var temporary = palette(test, new ItemStack(Items.BRICKS), ItemStack.EMPTY);
+        player.setItemInHand(InteractionHand.OFF_HAND, temporary);
+        PaintMaterials.rememberOffhand(player, restoredBrush);
+        test.assertTrue(chosen(player, restoredBrush).is(Items.BRICKS), "Equipping a new offhand palette must override the saved choice");
+        player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+        player.getInventory().setItem(13, temporary);
+        PaintMaterials.rememberOffhand(player, restoredBrush);
+        test.assertTrue(chosen(player, restoredBrush).is(Items.STONE), "Removing the temporary palette must restore the saved choice");
         var material = new ItemStack(Items.DIRT, 8);
         material.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal("Material sample"));
         player.setItemInHand(InteractionHand.OFF_HAND, material);
@@ -233,6 +241,7 @@ public class PaintMaterialsGameTests implements FabricGameTest {
                 net.minecraft.world.level.block.BarrelBlock.FACING, Direction.NORTH);
         var generated = PigmentPalette.automatic(barrel, Direction.NORTH);
         var menu = new PaletteMenu(8, player.getInventory(), new PaletteMenuData(generated));
+        player.containerMenu = menu;
         var editor = menu.pigments;
         var original = java.util.List.copyOf(editor.swatches());
         var seed = editor.source();

@@ -196,6 +196,7 @@ public class PigmentsGameTests implements FabricGameTest {
         var stairs = Blocks.STONE_STAIRS.defaultBlockState();
         var seed = PigmentPalette.automatic(stairs, Direction.WEST);
         var menu = new PaletteMenu(8, player.getInventory(), new PaletteMenuData(seed));
+        player.containerMenu = menu;
         var draft = menu.pigments;
         int selected = draft.selected() == 0 ? 1 : 0;
         test.assertTrue(Pigments.state(draft.source()) == stairs && draft.swatches().contains(draft.source()),
