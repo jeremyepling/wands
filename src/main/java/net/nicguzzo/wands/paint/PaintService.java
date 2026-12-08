@@ -199,12 +199,18 @@ public final class PaintService {
 
     /** A client can reuse geometry after validating its observed states with Analysis.matches. */
     public static Map<BlockPos, BlockState> plan(Player player, PaintSelection selection, ArchitecturalEffects.Analysis analysis) {
+        return plan(player, selection, analysis, ItemStack.EMPTY);
+    }
+
+    /** The editor may preview a draft locally. Construction always resolves the player's current physical source. */
+    public static Map<BlockPos, BlockState> plan(Player player, PaintSelection selection, ArchitecturalEffects.Analysis analysis,
+                                                  ItemStack draft) {
         ItemStack brush = player.getMainHandItem();
         if (selection == null || !isBrush(brush) || WandsMod.config.disable_destroy_replace
                 || selection.creative() && !Compat.is_creative(player)) return Map.of();
         PaintStyle style = PaintStyle.current(player, brush);
         Level level = Compat.player_level(player);
-        ItemStack source = PaintMaterials.chosenSource(player, brush, selection.anchorState());
+        ItemStack source = draft.isEmpty() ? PaintMaterials.chosenSource(player, brush, selection.anchorState()) : draft;
         boolean automatic = Compat.is_creative(player) && source.isEmpty();
         PaintRamp ramp = ramp(selection.anchorState(), selection.face(), style, source, automatic);
         if ((style == PaintStyle.SHADOW || style == PaintStyle.GRADIENT) && automatic) {
@@ -280,7 +286,7 @@ public final class PaintService {
         int amount = PaintStyle.TEXTURE.amount(brush, selection);
         if (amount == 0) return Map.of();
         var tones = ramp == null ? List.<BlockState>of() : automatic
-                ? ramp.textureTones(Pigments.appearance(selection.anchorState(), selection.face())) : ramp.states();
+                ? ramp.textureTones(Pigments.appearance(selection.anchorState(), selection.face()), PaintMaterials.textureWindow(brush)) : ramp.states();
         var materials = ramp == null ? PaintMaterials.resolve(player, brush) : null;
         if (tones.isEmpty() && (materials == null || materials.isEmpty())) return Map.of();
 
@@ -296,6 +302,10 @@ public final class PaintService {
             }
         }
         return changes;
+    }
+
+    public static List<Pigments.Face> textureSwatches(List<Pigments.Face> entries, Pigments.Face source, int window) {
+        return PaintRamp.textureSwatches(entries, source, window);
     }
 
     private record GroundCell(BlockPos pos, double influence, double priority) {}

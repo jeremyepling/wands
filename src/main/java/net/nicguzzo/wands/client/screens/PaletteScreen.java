@@ -44,13 +44,13 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     public PaletteScreen(PaletteMenu handler, Inventory inventory, Component title) {
         super(handler, inventory, title
                 //?if >=26.1{
-                ,handler.pigments == null ? 176 : PigmentEditor.WIDTH,
-                handler.pigments == null ? 114 + containerRows * 18 : PigmentEditor.HEIGHT
+                ,!handler.isPigmentEditor() ? 176 : PigmentEditor.WIDTH,
+                !handler.isPigmentEditor() ? 114 + containerRows * 18 : PigmentEditor.HEIGHT
                 //?}
         );
         //?if <26.1 {
-        /*this.imageWidth = handler.pigments == null ? 176 : PigmentEditor.WIDTH;
-        this.imageHeight = handler.pigments == null ? 114 + containerRows * 18 : PigmentEditor.HEIGHT;
+        /*this.imageWidth = !handler.isPigmentEditor() ? 176 : PigmentEditor.WIDTH;
+        this.imageHeight = !handler.isPigmentEditor() ? 114 + containerRows * 18 : PigmentEditor.HEIGHT;
         *///?}
 		this.inventoryLabelY = this.imageHeight - 94;
     }
@@ -58,9 +58,9 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     public void init(){
         super.init();
         ItemStack palette_itemStack=this.menu.palette;
-        if (menu.pigments != null) {
+        if (menu.isPigmentEditor()) {
             inventoryLabelY = titleLabelY = -999;
-            pigments = new PigmentEditor(menu.pigments, !PaletteItem.getId(menu.palette).isEmpty(),
+            pigments = new PigmentEditor(menu,
                     font, leftPos, topPos, this::sendSettings);
             return;
         }
@@ -184,7 +184,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     /*@Override
     protected void renderBg(GuiGraphicsExtractor gui, float f, int i, int j) {
     *///?}
-        if (menu.pigments != null) return;
+        if (menu.isPigmentEditor()) return;
         int x = (width - imageWidth) / 2;
         int y = (height - imageHeight) / 2;
 

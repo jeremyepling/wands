@@ -20,6 +20,10 @@ public final class PaintMaterials {
     private static final String DISTRIBUTION = "PaintDistribution";
     private static final String PALETTE = "PaintPalette";
     private static final String EXPLICIT_PALETTE = "PaintExplicitPalette";
+    private static final String SOURCE_CHOICE = "PaintSourceChoice";
+    private static final String BUILT_IN = "automatic", PERSONAL = "palette";
+    private static final String TEXTURE_WINDOW = "PaintTextureWindow";
+    private static final String SURFACE_PALETTES = "PaintSurfacePalettes";
     private static final String MATERIAL = "PaintMaterial";
     private static final String OFFHAND_PALETTE = "PaintOffhandPalette";
     private static final String OFFHAND_MATERIAL = "PaintOffhandMaterial";
@@ -90,6 +94,20 @@ public final class PaintMaterials {
 
     private PaintMaterials() {}
 
+    public static int textureWindow(ItemStack brush) {
+        return Math.max(1, Math.min(PigmentPalette.MAX_TONES, Compat.getInt(Compat.getTags(brush), TEXTURE_WINDOW).orElse(3)));
+    }
+
+    public static void setTextureWindow(ItemStack brush, int size) {
+        CompoundTag data = Compat.getTags(brush);
+        data.putInt(TEXTURE_WINDOW, Math.max(1, Math.min(PigmentPalette.MAX_TONES, size)));
+        Compat.saveCustomData(brush, data);
+    }
+
+    public static boolean builtInOnly(ItemStack brush) {
+        return BUILT_IN.equals(Compat.getString(Compat.getTags(brush), SOURCE_CHOICE).orElse(""));
+    }
+
     public static Distribution distribution(ItemStack brush) {
         return distribution(brush, ItemStack.EMPTY);
     }
@@ -133,21 +151,34 @@ public final class PaintMaterials {
         if (PaletteItem.scopedOffhand(offhand)) offhand = ItemStack.EMPTY;
         CompoundTag data = Compat.getTags(brush);
         if (matchesObservedOffhand(player, offhand, data)) return;
+        // Old versions wrote an observed offhand palette into both fields on lock/confirm.
+        // Only a deliberate picker or cycle action should persist a palette after unequipping it.
+        String oldOffhand = Compat.getString(data, OFFHAND_PALETTE).orElse("");
+        if (!data.contains(SOURCE_CHOICE) && !oldOffhand.isEmpty()
+                && oldOffhand.equals(Compat.getString(data, PALETTE).orElse(""))) {
+            data.remove(PALETTE);
+            data.remove(EXPLICIT_PALETTE);
+        }
         data.remove(OFFHAND_PALETTE);
         data.remove(OFFHAND_MATERIAL);
-        if (offhand.getItem() instanceof PaletteItem) {
-            String id = PaletteItem.getOrCreateId(offhand);
-            data.putString(PALETTE, id);
-            data.putBoolean(EXPLICIT_PALETTE, true);
-            data.putString(OFFHAND_PALETTE, id);
-        } else if (isBrushMaterial(offhand, brush)) {
+        if (isBrushMaterial(offhand, brush)) {
             CompoundTag material = Compat.ItemStack_save(offhand.copyWithCount(1), player.level());
             data.put(MATERIAL, material);
             data.put(OFFHAND_MATERIAL, material.copy());
             data.remove(PALETTE);
             data.remove(EXPLICIT_PALETTE);
+            data.remove(SOURCE_CHOICE);
         }
         Compat.saveCustomData(brush, data);
+    }
+
+    /** Once a picker-suppressed offhand has moved, equipping it again is a new temporary choice. */
+    public static void observeOffhandChange(ServerPlayer player, ItemStack brush) {
+        CompoundTag data = Compat.getTags(brush);
+        if ((data.contains(OFFHAND_PALETTE) || data.contains(OFFHAND_MATERIAL))
+                && !matchesObservedOffhand(player, player.getOffhandItem(), data)) {
+            rememberOffhand(player, brush);
+        }
     }
 
     public static Selection resolve(Player player, ItemStack brush) {
@@ -195,14 +226,20 @@ public final class PaintMaterials {
 
     static ItemStack chosenSource(Player player, ItemStack brush, BlockState surface) {
         ItemStack chosen = chosenSource(player, brush);
-        return chosen.isEmpty() && surface != null ? scopedPalette(player, surface) : chosen;
+        return chosen.isEmpty() && surface != null && !builtInOnly(brush) ? scopedPalette(player, surface) : chosen;
     }
 
     public static ItemStack scopedPalette(Player player, BlockState surface) {
+        ItemStack brush = player.getMainHandItem();
+        String preferred = Compat.getCompound(Compat.getTags(brush), SURFACE_PALETTES)
+                .flatMap(tag -> Compat.getString(tag, Compat.getBlockId(surface.getBlock()))).orElse("");
+        ItemStack first = ItemStack.EMPTY;
         for (PaletteLocation location : palettes(player)) {
-            if (PigmentPalette.matchesSource(location.stack(), surface.getBlock())) return location.stack();
+            if (!PigmentPalette.matchesSource(location.stack(), surface.getBlock())) continue;
+            if (preferred.isEmpty() || preferred.equals(PaletteItem.getId(location.stack()))) return location.stack();
+            if (first.isEmpty()) first = location.stack();
         }
-        return ItemStack.EMPTY;
+        return first;
     }
 
     static ItemStack chosenSource(Player player, ItemStack brush) {
@@ -211,14 +248,18 @@ public final class PaintMaterials {
         boolean scopedOffhand = PaletteItem.scopedOffhand(offhand);
         boolean usable = !scopedOffhand && (offhand.getItem() instanceof PaletteItem || isBrushMaterial(offhand, brush));
         if (usable && !matchesObservedOffhand(player, offhand, data)) return offhand;
+        if (builtInOnly(brush)) return ItemStack.EMPTY;
         String id = Compat.getString(data, PALETTE).orElse("");
-        PaletteLocation location = findPalette(player, id);
+        boolean legacyOffhand = !data.contains(SOURCE_CHOICE) && !id.isEmpty()
+                && id.equals(Compat.getString(data, OFFHAND_PALETTE).orElse(""));
+        PaletteLocation location = legacyOffhand ? null : findPalette(player, id);
         // Old brushes also used PaintPalette for saves from the automatic editor.
         if (location != null && !(scopedOffhand && location.stack() == offhand)
                 && (!PigmentPalette.isPersonal(location.stack())
                 || Compat.getBoolean(data, EXPLICIT_PALETTE).orElse(false))) return location.stack();
         ItemStack remembered = readMaterial(player, data, MATERIAL);
-        return isBrushMaterial(remembered, brush) ? remembered : usable ? offhand : ItemStack.EMPTY;
+        if (legacyOffhand && usable) return offhand;
+        return isBrushMaterial(remembered, brush) ? remembered : ItemStack.EMPTY;
     }
 
     private static boolean matchesObservedOffhand(Player player, ItemStack offhand, CompoundTag data) {
@@ -240,7 +281,6 @@ public final class PaintMaterials {
     public static boolean cyclePalette(ServerPlayer player, ItemStack brush) {
         List<PaletteLocation> palettes = palettes(player);
         if (palettes.isEmpty()) return false;
-        rememberOffhand(player, brush);
         ItemStack current = palette(player, brush);
         String id = PaletteItem.getId(current);
         int currentIndex = -1;
@@ -252,14 +292,45 @@ public final class PaintMaterials {
             }
         }
         PaletteLocation next = palettes.get((currentIndex + 1) % palettes.size());
-        PaletteItem.setScopedOffhand(next.stack(), false);
-        CompoundTag data = Compat.getTags(brush);
-        data.putString(PALETTE, PaletteItem.getOrCreateId(next.stack()));
-        data.putBoolean(EXPLICIT_PALETTE, true);
+        String nextId = PaletteItem.getOrCreateId(next.stack());
         next.save(player);
+        return selectPalette(player, brush, nextId);
+    }
+
+    /** Select an owned item by identity so a later edit or inventory move is picked up on both sides. */
+    public static boolean selectPalette(ServerPlayer player, ItemStack brush, String id) {
+        if (!PaintService.isBrush(brush) || player.getMainHandItem() != brush) return false;
+        PaletteLocation choice = id.isEmpty() ? null : findPalette(player, id);
+        if (!id.isEmpty() && choice == null) return false;
+        if (choice != null) {
+            PaletteItem.setScopedOffhand(choice.stack(), false);
+            choice.save(player);
+        }
+        CompoundTag data = Compat.getTags(brush);
+        data.putString(SOURCE_CHOICE, id.isEmpty() ? BUILT_IN : PERSONAL);
+        data.remove(MATERIAL);
+        data.remove(OFFHAND_PALETTE);
+        data.remove(OFFHAND_MATERIAL);
+        if (id.isEmpty()) {
+            data.remove(PALETTE);
+            data.remove(EXPLICIT_PALETTE);
+        } else {
+            data.putString(PALETTE, id);
+            data.putBoolean(EXPLICIT_PALETTE, true);
+        }
+        ItemStack offhand = player.getOffhandItem();
+        if (offhand.getItem() instanceof PaletteItem) {
+            data.putString(OFFHAND_PALETTE, PaletteItem.getOrCreateId(offhand));
+        } else if (isBrushMaterial(offhand, brush)) {
+            data.put(OFFHAND_MATERIAL, Compat.ItemStack_save(offhand.copyWithCount(1), player.level()));
+        }
         Compat.saveCustomData(brush, data);
         player.inventoryMenu.broadcastChanges();
         return true;
+    }
+
+    public static List<ItemStack> personalPalettes(Player player) {
+        return palettes(player).stream().map(PaletteLocation::stack).filter(PigmentPalette::isPersonal).toList();
     }
 
     public static void savePaletteEdits(Player player, ItemStack palette) {
@@ -301,8 +372,17 @@ public final class PaintMaterials {
             // Filling a blank already held here does not choose it as a global paint source.
             PaletteItem.setScopedOffhand(palette, true);
         }
-        PaletteItem.getOrCreateId(palette);
+        String savedId = PaletteItem.getOrCreateId(palette);
         target.save(player);
+        ItemStack brush = player.getMainHandItem();
+        if (originalId.isEmpty() && PaintService.isBrush(brush)) {
+            CompoundTag settings = Compat.getTags(brush);
+            var preferred = Compat.getCompound(settings, SURFACE_PALETTES).orElseGet(CompoundTag::new);
+            preferred.putString(Compat.getBlockId(Pigments.state(draft.source()).getBlock()), savedId);
+            settings.put(SURFACE_PALETTES, preferred);
+            if (builtInOnly(brush)) settings.remove(SOURCE_CHOICE);
+            Compat.saveCustomData(brush, settings);
+        }
         player.inventoryMenu.broadcastChanges();
         return true;
     }

@@ -6,6 +6,8 @@ import net.minecraft.network.chat.Component;
 import net.nicguzzo.wands.client.gui.Wdgt;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.compat.RcId;
+import net.nicguzzo.wands.items.PaletteItem;
+import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.paint.PigmentAtlas.Hue;
 import net.nicguzzo.wands.paint.PigmentPalette;
 import net.nicguzzo.wands.paint.Pigments;
@@ -49,15 +51,17 @@ final class PigmentEditor {
             new Control(PigmentPalette.RESET, 77, 146, 55, "reset"),
             new Control(PigmentPalette.SAVE, 135, 146, 105, "save_copy"));
 
+    private final PaletteMenu menu;
     private final PigmentPalette draft;
     private final boolean personal;
     private final Font font;
     private final int x, y;
     private final IntConsumer send;
 
-    PigmentEditor(PigmentPalette draft, boolean personal, Font font, int x, int y, IntConsumer send) {
-        this.draft = draft;
-        this.personal = personal;
+    PigmentEditor(PaletteMenu menu, Font font, int x, int y, IntConsumer send) {
+        this.menu = menu;
+        this.draft = menu.pigments;
+        this.personal = !PaletteItem.getId(menu.palette).isEmpty();
         this.font = font;
         this.x = x;
         this.y = y;
@@ -69,23 +73,43 @@ final class PigmentEditor {
     void draw(GuiGraphicsExtractor gui, int mouseX, int mouseY) {
         gui.fill(x, y, x + WIDTH, y + HEIGHT, 0xFF282722);
         gui.fill(x, y, x + WIDTH, y + 2, SELECTED);
+        if (menu.picking()) {
+            drawPicker(gui, mouseX, mouseY);
+            return;
+        }
         if (draft.atlasOpen()) {
             drawAtlas(gui, mouseX, mouseY);
             return;
         }
-        gui.text(font, label(personal ? "personal" : "automatic"), x + MARGIN, y + 9, PRIMARY, false);
+        Component activePalette = label(!personal && !menu.previewDraft().isEmpty() ? "unsaved"
+                : menu.inspecting() ? "inspecting" : personal ? "personal" : "automatic");
+        if (menu.brushEditor()) button(gui, 10, 4, 144, activePalette.copy().append("  ▾"), true, mouseX, mouseY);
+        else gui.text(font, activePalette, x + MARGIN, y + 9, PRIMARY, false);
         drawControl(gui, BROWSE, mouseX, mouseY);
         Face source = draft.source();
         var sourceLabel = Compat.literal(draft.name().getString() + "  ·  ").append(blockName(source));
         gui.text(font, sourceLabel, x + MARGIN, y + 23, SECONDARY, false);
 
-        gui.text(font, label("order"), x + MARGIN, y + 42, SECONDARY, false);
+        if (menu.textureControls()) {
+            gui.text(font, Compat.translatable("paint.wands.pigment.texture_count", menu.textureSwatches().size()),
+                    x + MARGIN + 10, y + 42, SECONDARY, false);
+            gui.fill(x + MARGIN, y + 46, x + MARGIN + 7, y + 48, SELECTED);
+            button(gui, 133, 36, 20, Compat.literal("−"), menu.editorEnabled(PaletteMenu.WINDOW_LESS), mouseX, mouseY);
+            button(gui, 157, 36, 22, Compat.literal("+"), menu.editorEnabled(PaletteMenu.WINDOW_MORE), mouseX, mouseY);
+        } else gui.text(font, label("order"), x + MARGIN, y + 42, SECONDARY, false);
         int start = (draft.selected() / ROW) * ROW;
         if (draft.swatches().size() > ROW) {
             button(gui, 181, 36, 26, Compat.literal("<"), start > 0, mouseX, mouseY);
             button(gui, 211, 36, 26, Compat.literal(">"), start + ROW < draft.swatches().size(), mouseX, mouseY);
         }
         int hoverTone = drawRow(gui, draft.swatches(), start, draft.selected(), 55, mouseX, mouseY);
+        if (menu.textureControls()) {
+            for (int i = start; i < Math.min(start + ROW, draft.swatches().size()); i++) {
+                if (!menu.textureSwatches().contains(draft.swatches().get(i))) continue;
+                int left = x + MARGIN + (i - start) * STEP;
+                gui.fill(left, y + 76, left + TILE, y + 78, SELECTED);
+            }
+        }
         Component closest = Compat.translatable("paint.wands.pigment.matches_for", blockName(draft.swatches().get(draft.selected())));
         gui.text(font, font.plainSubstrByWidth(closest.getString(), WIDTH - 2 * MARGIN), x + MARGIN, y + 81, SECONDARY, false);
         int hoverMatch = drawRow(gui, draft.alternatives(), 0, draft.candidate(), 94, mouseX, mouseY);
@@ -100,6 +124,33 @@ final class PigmentEditor {
         }
         if (hoverTone >= 0) indexedTooltip(gui, draft.swatches().get(hoverTone), hoverTone, "slot", mouseX, mouseY);
         if (hoverMatch >= 0) indexedTooltip(gui, draft.alternatives().get(hoverMatch), hoverMatch, "rank", mouseX, mouseY);
+    }
+
+    private void drawPicker(GuiGraphicsExtractor gui, int mx, int my) {
+        gui.text(font, label("choose_palette"), x + MARGIN, y + 9, PRIMARY, false);
+        if (draft == null) gui.text(font, label("aim_to_edit"), x + MARGIN, y + 17, SECONDARY, false);
+        var rows = menu.visibleChoices();
+        for (int i = 0; i < rows.size(); i++) {
+            var choice = rows.get(i);
+            int top = 26 + i * 20;
+            String title = choice.id().isEmpty() ? label("automatic").getString() : choice.name();
+            boolean hover = inside(mx, my, MARGIN, top, 230, BUTTON_HEIGHT);
+            gui.fill(x + MARGIN, y + top, x + 240, y + top + BUTTON_HEIGHT, hover ? 0xFF736549 : 0xFF524C40);
+            gui.text(font, font.plainSubstrByWidth(title, 172), x + 15, y + top + 5, PRIMARY, false);
+            for (int j = 0; j < choice.textures().size(); j++) {
+                RcId sprite = RcId.tryParse(choice.textures().get(j));
+                if (sprite == null) continue;
+                RcId image = RcId.fromNamespaceAndPath(sprite.getNamespace(), "textures/" + sprite.getPath() + ".png");
+                Compat.blit(gui, image, x + 188 + 17 * j, y + top + 1, 0, 0, 16, 16, 16, 16);
+            }
+            if (draft != null && !menu.inspecting() && choice.id().equals(PaletteItem.getId(menu.palette)))
+                gui.fill(x + MARGIN, y + top, x + MARGIN + 2, y + top + BUTTON_HEIGHT, SELECTED);
+        }
+        button(gui, 10, 151, 50, label("atlas.back"), menu.editorEnabled(PaletteMenu.PICKER_BACK), mx, my);
+        button(gui, 109, 151, 38, label("atlas.prev"), menu.editorEnabled(PaletteMenu.PICKER_PREV), mx, my);
+        button(gui, 203, 151, 37, label("atlas.next"), menu.editorEnabled(PaletteMenu.PICKER_NEXT), mx, my);
+        Component page = Compat.translatable("paint.wands.pigment.atlas.page", menu.page() + 1, menu.pages());
+        gui.text(font, page, x + 175 - font.width(page) / 2, y + 156, SECONDARY, false);
     }
 
     private void drawAtlas(GuiGraphicsExtractor gui, int mouseX, int mouseY) {
@@ -180,7 +231,20 @@ final class PigmentEditor {
     }
 
     boolean click(int mx, int my) {
+        if (menu.picking()) {
+            for (int i = 0; i < menu.visibleChoices().size(); i++)
+                if (inside(mx, my, MARGIN, 26 + i * 20, 230, BUTTON_HEIGHT)) return action(PaletteMenu.PICKER_ROW + i);
+            if (inside(mx, my, 10, 151, 50, BUTTON_HEIGHT)) return action(PaletteMenu.PICKER_BACK);
+            if (inside(mx, my, 109, 151, 38, BUTTON_HEIGHT)) return action(PaletteMenu.PICKER_PREV);
+            if (inside(mx, my, 203, 151, 37, BUTTON_HEIGHT)) return action(PaletteMenu.PICKER_NEXT);
+            return true;
+        }
         if (draft.atlasOpen()) return clickAtlas(mx, my);
+        if (menu.brushEditor() && inside(mx, my, 10, 4, 144, BUTTON_HEIGHT)) return action(PaletteMenu.PICKER_OPEN);
+        if (menu.textureControls()) {
+            if (inside(mx, my, 133, 36, 20, BUTTON_HEIGHT)) return action(PaletteMenu.WINDOW_LESS);
+            if (inside(mx, my, 157, 36, 22, BUTTON_HEIGHT)) return action(PaletteMenu.WINDOW_MORE);
+        }
         if (inside(mx, my, BROWSE)) return action(BROWSE.id);
         int start = draft.selected() / ROW * ROW;
         if (draft.swatches().size() > ROW) {
@@ -217,7 +281,7 @@ final class PigmentEditor {
     }
 
     private boolean action(int id) {
-        if (draft.enabled(id) && (id == PigmentPalette.SAVE || draft.edit(id))) {
+        if (menu.editorAction(menu.playerInventory.player, id)) {
             Wdgt.playClickSound();
             send.accept(id);
         }

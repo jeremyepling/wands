@@ -44,15 +44,19 @@ final class PaintRamp {
         return new PaintRamp(faces.stream().filter(face -> Math.abs(face.l() - anchor.l()) <= range).toList(), anchor.face());
     }
 
-    List<BlockState> textureTones(Pigments.Face base) {
+    static List<Pigments.Face> textureSwatches(List<Pigments.Face> faces, Pigments.Face base, int window) {
         if (base == null) return List.of();
         return faces.stream()
-                .filter(face -> !face.id().equals(base.id()) && Math.abs(face.l() - base.l()) <= .05
-                        && face.distance(base.l(), base.a(), base.b()) <= .055 * .055)
+                .filter(face -> !face.id().equals(base.id()) && (window > 3 || Math.abs(face.l() - base.l()) <= .05
+                        && face.distance(base.l(), base.a(), base.b()) <= .055 * .055))
                 .sorted(Comparator.comparingDouble(face -> face.distance(base.l(), base.a(), base.b())))
-                .limit(3)
+                .limit(Math.max(1, window))
                 .sorted(Comparator.comparingDouble(Pigments.Face::l))
-                .map(Pigments::state).toList();
+                .toList();
+    }
+
+    List<BlockState> textureTones(Pigments.Face base, int window) {
+        return textureSwatches(faces, base, window).stream().map(Pigments::state).toList();
     }
 
     private int anchor(Pigments.Face surface) {

@@ -131,7 +131,11 @@ title: Paintbrush Recipe
 
 In Creative, equip a fresh brush and aim at a wall with your offhand empty. The brush builds a palette around the color of the face you see. Aim at the top of a block to use its floor color. For an explicit material or a Survival project, hold a replacement block or a Palette in your offhand.
 
-Press {key:palette_menu} to inspect the tones. Select a tone to see its ten closest face colors, or open the atlas to browse by hue, from dark to light. Suggestions include full blocks (including workstations), stairs, slabs and trapdoors. Click an atlas face to replace the selected tone, then save your palette. Shift + {key:palette_menu} inspects the target's automatic palette when you already have a palette selected.
+Press {key:palette_menu} to inspect the tones. Select a tone to see its ten closest face colors, or open the atlas to browse by hue, from dark to light. Suggestions include full blocks (including workstations), stairs, slabs and trapdoors. Click an atlas face to replace the selected tone, then save your palette.
+
+Shift + {key:palette_menu} opens the brush editor. Choose Automatic for built-in colors matched to each surface, or choose a personal palette from your inventory. Equipping a palette in your offhand temporarily overrides the brush's choice. With the wall locked, editing a swatch updates the preview. Save to keep your edits, or close the editor to discard them.
+
+Automatic Texture starts with up to three close colors. Expand the swatch window to allow more of the palette on the wall. Amount controls how much of the wall receives texture.
 
 The brush can target a visible surface from the same distance as Chalk (40 blocks by default). It outlines connected, exposed blocks of the same type on the targeted face. Right-click to lock that area and preview its new textures. You can look away while adjusting it. Scroll to adjust Amount in steps of 5%, then right-click to paint. Use {key:clear_wand} to cancel.
 
