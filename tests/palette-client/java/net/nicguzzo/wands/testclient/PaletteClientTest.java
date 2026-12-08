@@ -252,9 +252,9 @@ public final class PaletteClientTest implements ClientModInitializer {
             require(!menu.pigments.atlasOpen() && menu.pigments.selected() == SECOND_SWATCH && menu.pigments.swatches().equals(expected),
                     "The atlas click did not place the precise face in the selected palette slot");
             unchangedInventory(client.player.getOffhandItem(), menu.getCarried());
-            moveCursor(client, 188, 155);
         });
-        pressAndRelease("Save personal copy");
+        if (scale == 2) previewOutsideEditor(Blocks.STONE);
+        clickControl("Save personal copy", 188, 150);
         waitFor("the closed editor and synchronized personal palette", client -> ClientInput.screen(client) == null
                 && PigmentPalette.isPersonal(PaintMaterials.palette(client.player, client.player.getMainHandItem(), sampleSource.defaultBlockState())));
         server("verify the exact atlas face was saved by the real editor", player -> {
@@ -360,7 +360,8 @@ public final class PaletteClientTest implements ClientModInitializer {
             require(menu(client).pigments.swatches().equals(expected), "Remove did not delete the moved swatch");
         });
         checkDraftPlan("shortened");
-        clickControl("save the edited personal palette", 188, 155);
+        previewOutsideEditor(Blocks.OAK_PLANKS);
+        clickControl("save the edited personal palette", 188, 150);
         waitFor("Save to close the editor", client -> ClientInput.screen(client) == null);
         server("verify Save updated the same physical palette and kept the draft preview", player -> {
             var lock = PlayerWand.get(player).paintLock;
@@ -419,6 +420,45 @@ public final class PaletteClientTest implements ClientModInitializer {
 
     private boolean sameLock() {
         return PaintClient.locked() && PaintClient.selection().cells().equals(lockedCells);
+    }
+
+    private void previewOutsideEditor(Block surface) {
+        step("read the wall plan for the edited swatches", client -> {
+            var draft = menu(client).previewDraft();
+            require(PigmentPalette.tones(draft).equals(expected), "Preview on Wall needs an edited draft");
+            expectedPlan = PaintService.plan(client.player, PaintClient.selection(), null, draft);
+            require(!expectedPlan.isEmpty(), "The edited wall must have visible changes");
+        });
+        clickControl("Preview on Wall", 190, 166);
+        waitFor("the editor to close with the edited wall still visible", client -> ClientInput.screen(client) == null
+                && sameLock() && PaintClient.changes().equals(expectedPlan));
+        frame("preview-on-wall-" + surface.getDescriptionId(), image -> {});
+        server("confirm cannot paint the preview-only wall", player -> {
+            PaintService.handle(player, WandKeys.PAINT_CONFIRM);
+            require(PlayerWand.get(player).paintLock != null, "Confirm released the preview-only lock");
+            for (BlockPos cell : lockedCells) {
+                require(player.level().getBlockState(cell).is(surface), "Confirm painted an unsaved wall at " + cell);
+            }
+            var palettes = PaintMaterials.personalPalettes(player);
+            require(palettes.size() == saved.size(), "Preview on Wall created or removed a personal Palette");
+            for (var original : saved) {
+                require(palettes.stream().anyMatch(stack -> PaletteItem.getId(stack).equals(original.id())
+                        && PigmentPalette.tones(stack).equals(original.tones())), "Preview on Wall overwrote a saved Palette");
+            }
+            unchangedInventory(player.getOffhandItem(), player.inventoryMenu.getCarried());
+        });
+        openInspector();
+        step("verify Shift+J resumes the previewed wall draft", client -> require(
+                menu(client).pigments.swatches().equals(expected), "Reopened editor did not retain the previewed swatches"));
+        clickControl("temporarily remove another swatch", 130, 128);
+        step("verify a further edit before discarding it", client -> require(menu(client).pigments.swatches().size() == expected.size() - 1,
+                "The resumed draft could not be edited"));
+        step("close without accepting the further edit", client -> client.player.closeContainer());
+        waitFor("the previous preview to return outside the editor", client -> ClientInput.screen(client) == null
+                && sameLock() && PaintClient.changes().equals(expectedPlan));
+        openInspector();
+        step("verify the previewed draft survived closing the later edit", client -> require(
+                menu(client).pigments.swatches().equals(expected), "Closing the editor changed the retained draft"));
     }
 
     private void checkDraftPlan(String edit) {
