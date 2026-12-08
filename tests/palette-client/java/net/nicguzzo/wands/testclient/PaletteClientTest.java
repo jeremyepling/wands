@@ -161,8 +161,8 @@ public final class PaletteClientTest implements ClientModInitializer {
         if (scale == 2) lockWall(Blocks.STONE);
         step("tap J through the keyboard handler while Shift is held", client -> {
             shift = true;
-            ClientInput.keyJ(client, InputConstants.PRESS, LEFT_SHIFT);
-            ClientInput.keyJ(client, InputConstants.RELEASE, LEFT_SHIFT);
+            ClientInput.key(client, InputConstants.KEY_J, 'j', InputConstants.PRESS, LEFT_SHIFT);
+            ClientInput.key(client, InputConstants.KEY_J, 'j', InputConstants.RELEASE, LEFT_SHIFT);
         });
         waitFor("the actual palette inspector", client -> ClientInput.screen(client) instanceof PaletteScreen screen && screen.getMenu().pigments != null);
         step("verify Shift+J opened the sample inspector and find a different visible swatch", client -> {
@@ -265,7 +265,8 @@ public final class PaletteClientTest implements ClientModInitializer {
             saved.add(new SavedPalette(PaletteItem.getId(palette), expected, sampleSource));
         });
         if (scale == 2) {
-            server("release the stone lock before staging oak", player -> PaintService.handle(player, WandKeys.PAINT_CANCEL));
+            step("press the displayed Clear key", client -> ClientInput.key(client, InputConstants.KEY_C, 'c', InputConstants.PRESS, 0));
+            step("release Clear", client -> ClientInput.key(client, InputConstants.KEY_C, 'c', InputConstants.RELEASE, 0));
             waitFor("the stone lock to clear", client -> !PaintClient.locked());
         }
     }
@@ -297,11 +298,18 @@ public final class PaletteClientTest implements ClientModInitializer {
     private void openInspector() {
         step("press Shift+J on the locked wall", client -> {
             shift = true;
-            ClientInput.keyJ(client, InputConstants.PRESS, LEFT_SHIFT);
-            ClientInput.keyJ(client, InputConstants.RELEASE, LEFT_SHIFT);
+            ClientInput.key(client, InputConstants.KEY_J, 'j', InputConstants.PRESS, LEFT_SHIFT);
+            ClientInput.key(client, InputConstants.KEY_J, 'j', InputConstants.RELEASE, LEFT_SHIFT);
         });
         waitFor("the locked wall inspector", client -> ClientInput.screen(client) instanceof PaletteScreen);
         step("release Shift", client -> shift = false);
+    }
+
+    private void middleClickInspector() {
+        step("middle press on the locked wall", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_MIDDLE, InputConstants.PRESS));
+        step("release middle mouse", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_MIDDLE, InputConstants.RELEASE));
+        waitFor("middle click to open the palette editor on the original wall", client ->
+                ClientInput.screen(client) instanceof PaletteScreen && sameLock());
     }
 
     private void chooseRow(String label, int y) {
@@ -326,7 +334,8 @@ public final class PaletteClientTest implements ClientModInitializer {
 
     private void exerciseLockedPalette() {
         lockWall(Blocks.OAK_PLANKS);
-        openInspector();
+        frame("locked-wall-controls", image -> {});
+        middleClickInspector();
         step("verify the inspector reopened the saved oak tones", client -> require(PaletteItem.getId(menu(client).palette).equals(saved.get(1).id())
                         && menu(client).pigments.swatches().equals(saved.get(1).tones()), "Expected the saved oak palette on the locked oak wall"));
         chooseRow("Automatic", 35);
@@ -447,8 +456,8 @@ public final class PaletteClientTest implements ClientModInitializer {
             }
             unchangedInventory(player.getOffhandItem(), player.inventoryMenu.getCarried());
         });
-        openInspector();
-        step("verify Shift+J resumes the previewed wall draft", client -> require(
+        middleClickInspector();
+        step("verify middle click resumes the previewed wall draft", client -> require(
                 menu(client).pigments.swatches().equals(expected), "Reopened editor did not retain the previewed swatches"));
         clickControl("temporarily remove another swatch", 130, 128);
         step("verify a further edit before discarding it", client -> require(menu(client).pigments.swatches().size() == expected.size() - 1,

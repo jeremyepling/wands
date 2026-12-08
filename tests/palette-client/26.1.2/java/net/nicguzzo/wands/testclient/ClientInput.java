@@ -18,9 +18,9 @@ final class ClientInput {
 
     static RenderTarget renderTarget(Minecraft client) { return client.getMainRenderTarget(); }
 
-    static void keyJ(Minecraft client, int action, int modifiers) {
+    static void key(Minecraft client, int key, char symbol, int action, int modifiers) {
         ((KeyboardInput) client.keyboardHandler).paletteTest$keyPress(
-                client.getWindow().handle(), action, new KeyEvent(InputConstants.KEY_J, 0, modifiers));
+                client.getWindow().handle(), action, new KeyEvent(key, 0, modifiers));
     }
 
     static void move(Minecraft client, double x, double y) {
