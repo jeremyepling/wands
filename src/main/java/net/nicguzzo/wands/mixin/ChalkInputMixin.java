@@ -43,8 +43,9 @@ public abstract class ChalkInputMixin {
     //?}else{
     /*@Inject(method = "pickBlock", at = @At("HEAD"), cancellable = true)
     *///?}
-    private void wandsSampleChalkColor(CallbackInfo ci) {
-        if (ChalkClient.sample((Minecraft) (Object) this)) ci.cancel();
+    private void wandsPickWithBuildingTool(CallbackInfo ci) {
+        Minecraft client = (Minecraft) (Object) this;
+        if (PaintClient.openPalette(client) || ChalkClient.sample(client)) ci.cancel();
     }
 
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)

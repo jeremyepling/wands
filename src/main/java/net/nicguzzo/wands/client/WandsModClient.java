@@ -246,11 +246,10 @@ public class WandsModClient {
                 boolean pressed = Compat.isKeyDown(window, keyCode);
                 boolean wasPressed = prevKeyState.contains(keyCode);
 
-                // A tap can start and finish between ticks. Keep the queued Palette shortcut
-                // alongside raw polling, which also works when another binding uses the same key.
-                boolean paletteTap = !pressed && key == WandsMod.WandKeys.PALETTE_MENU && PaintClient.equipped(client)
-                        && km.consumeClick();
-                if ((pressed && !wasPressed) || paletteTap) {
+                // A quick brush shortcut can be released between two raw input polls.
+                boolean brushTap = !pressed && (key == WandsMod.WandKeys.PALETTE_MENU || key == WandsMod.WandKeys.CLEAR)
+                        && PaintClient.equipped(client) && km.consumeClick();
+                if ((pressed && !wasPressed) || brushTap) {
                     if (PaintClient.key(client, key)) continue;
                     // Skip keys consumed by ModeSelector, BlueprintCarousel, or client-only Handbook
                     if (key == WandsMod.WandKeys.HANDBOOK || ModeSelectorScreen.consumesKey(key) || BlueprintCarouselScreen.consumesKey(key)) continue;
@@ -616,8 +615,6 @@ public class WandsModClient {
                         }
                     }
 
-                    int pad = WandScreen.SCREEN_MARGIN;
-                    int lineSpacing = font.lineHeight + Section.VERTICAL_SPACING;
 
                     // Count lines
                     int lineCount = 1; // mode
@@ -664,13 +661,10 @@ public class WandsModClient {
                     int paletteCols = paletteMaxCols(maxWidth);
                     int paletteGridH = paletteGridHeight(paletteItems, paletteCols);
                     int paletteExtra = paletteGridH > 0 ? Section.VERTICAL_SPACING + paletteGridH : 0;
-                    int contentHeight = lineCount * font.lineHeight + (lineCount - 1) * Section.VERTICAL_SPACING + paletteExtra;
-                    int contentWidth = maxWidth;
-
-                    int hudX = pad + (int) ((screenWidth - contentWidth - pad * 2) * (WandsMod.config.wand_mode_display_x_pos / 100.0f));
-                    int hudY = pad + (int) ((screenHeight - contentHeight - pad * 2) * (WandsMod.config.wand_mode_display_y_pos / 100.0f));
-
-                    int currentY = hudY;
+                    HudLayout layout = hudLayout(font, screenWidth, screenHeight, maxWidth, lineCount, paletteExtra);
+                    int lineSpacing = layout.lineSpacing();
+                    int hudX = layout.x();
+                    int currentY = layout.y();
 
                     // Palette grid (above text)
                     currentY += renderPaletteGrid(gui, paletteItems, hudX, currentY, paletteCols, paletteGridH);
@@ -836,8 +830,6 @@ public class WandsModClient {
                 } else if (!paletteItems.isEmpty()) {
                     // Standalone palette (mainhand is palette, no wand)
                     Font font = client.font;
-                    int pad = WandScreen.SCREEN_MARGIN;
-                    int lineSpacing = font.lineHeight + Section.VERTICAL_SPACING;
 
                     String palModeStr = PaletteItem.getModeName(stack).getString();
                     String palRotateStr = PaletteItem.getRotate(stack) ? "On" : "Off";
@@ -852,13 +844,10 @@ public class WandsModClient {
                     int paletteCols = paletteMaxCols(textMaxWidth);
                     int paletteGridH = paletteGridHeight(paletteItems, paletteCols);
                     int paletteExtra = paletteGridH > 0 ? Section.VERTICAL_SPACING + paletteGridH : 0;
-                    int contentHeight = lineCount * font.lineHeight + (lineCount - 1) * Section.VERTICAL_SPACING + paletteExtra;
-                    int contentWidth = textMaxWidth;
-
-                    int hudX = pad + (int) ((screenWidth - contentWidth - pad * 2) * (WandsMod.config.wand_mode_display_x_pos / 100.0f));
-                    int hudY = pad + (int) ((screenHeight - contentHeight - pad * 2) * (WandsMod.config.wand_mode_display_y_pos / 100.0f));
-
-                    int currentY = hudY;
+                    HudLayout layout = hudLayout(font, screenWidth, screenHeight, textMaxWidth, lineCount, paletteExtra);
+                    int lineSpacing = layout.lineSpacing();
+                    int hudX = layout.x();
+                    int currentY = layout.y();
                     currentY += renderPaletteGrid(gui, paletteItems, hudX, currentY, paletteCols, paletteGridH);
 
                     drawHudLabelValue(gui, font, modeLabel, palModeStr, hudX, currentY);
@@ -869,6 +858,17 @@ public class WandsModClient {
                 }
             }
         }
+    }
+
+    record HudLayout(int x, int y, int lineSpacing) {}
+
+    static HudLayout hudLayout(Font font, int screenWidth, int screenHeight, int width, int lines, int extraHeight) {
+        int pad = WandScreen.SCREEN_MARGIN;
+        int lineSpacing = font.lineHeight + Section.VERTICAL_SPACING;
+        int height = lines * lineSpacing - Section.VERTICAL_SPACING + extraHeight;
+        int x = pad + (int) ((screenWidth - width - pad * 2) * (WandsMod.config.wand_mode_display_x_pos / 100.0f));
+        int y = pad + (int) ((screenHeight - height - pad * 2) * (WandsMod.config.wand_mode_display_y_pos / 100.0f));
+        return new HudLayout(x, y, lineSpacing);
     }
 
     /** Draw "label: value" with label+colon in white and value in gray */
@@ -887,13 +887,30 @@ public class WandsModClient {
 
     /** Draw value in white followed by keybind hint in gray with a space between, returns total width */
     private static int drawHudValueWithHint(GuiGraphicsExtractor gui, Font font, String value, String keyName, int x, int y) {
-        int w = 0;
-        gui.text(font, value, x, y, ModeInstructionOverlay.TEXT_COLOR);
-        w += font.width(value);
-        String hint = " [" + keyName + "]";
-        gui.text(font, hint, x + w, y, ModeInstructionOverlay.TEXT_COLOR_DIM);
-        w += font.width(hint);
-        return w;
+        return new HudHint(value, keyName, null, "").draw(gui, font, x, y);
+    }
+
+    record HudHint(String label, String prefix, RcId icon, String suffix) {
+        int width(Font font) {
+            return font.width(label) + font.width(" [" + prefix) + (icon == null ? 0 : ModeInstructionOverlay.ICON_DRAW_SIZE)
+                    + font.width(suffix + "]");
+        }
+
+        int draw(GuiGraphicsExtractor gui, Font font, int x, int y) {
+            gui.text(font, label, x, y, ModeInstructionOverlay.TEXT_COLOR);
+            int hintX = x + font.width(label);
+            if (icon == null) {
+                String hint = " [" + prefix + suffix + "]";
+                gui.text(font, hint, hintX, y, ModeInstructionOverlay.TEXT_COLOR_DIM);
+                return hintX - x + font.width(hint);
+            }
+            String beforeIcon = " [" + prefix;
+            gui.text(font, beforeIcon, hintX, y, ModeInstructionOverlay.TEXT_COLOR_DIM);
+            int iconX = hintX + font.width(beforeIcon);
+            ModeInstructionOverlay.drawMouseIcon(gui, icon, iconX, y, font);
+            gui.text(font, suffix + "]", iconX + ModeInstructionOverlay.ICON_DRAW_SIZE, y, ModeInstructionOverlay.TEXT_COLOR_DIM);
+            return width(font);
+        }
     }
 
     private static final int PALETTE_SLOT_SIZE = 18;
