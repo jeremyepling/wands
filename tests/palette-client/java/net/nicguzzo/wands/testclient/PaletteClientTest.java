@@ -22,14 +22,19 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.phys.Vec3;
+import net.nicguzzo.wands.WandsMod.WandKeys;
+import net.nicguzzo.wands.client.PaintClient;
 import net.nicguzzo.wands.client.screens.PaletteScreen;
 import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.paint.PaintMaterials;
+import net.nicguzzo.wands.paint.PaintService;
+import net.nicguzzo.wands.wand.PlayerWand;
 import net.nicguzzo.wands.paint.PigmentAtlas;
 import net.nicguzzo.wands.paint.PigmentPalette;
 import net.nicguzzo.wands.paint.Pigments;
@@ -41,6 +46,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
@@ -68,9 +74,11 @@ public final class PaletteClientTest implements ClientModInitializer {
     private int phase, tick, deadline;
     private boolean opening, finished, movingOffSecond;
     private Panel panel;
-    private int alternative, atlasTile;
+    private int alternative, atlasTile, offhandSlot, movedSwatch;
     private double cursorX, cursorY;
     private PigmentAtlas.Hue hue;
+    private List<BlockPos> lockedCells;
+    private Map<BlockPos, BlockState> expectedPlan, previousPlan, automaticPlan;
     private List<Pigments.Face> expected;
 
     private record Step(String name, Consumer<Minecraft> action) {}
@@ -87,20 +95,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         waitFor("the disposable flat world", client -> client.player != null && client.getSingleplayerServer() != null && ClientInput.screen(client) == null);
         exerciseScale(2);
         exerciseScale(3);
-        step("inspect the edited oak wall again", client -> {
-            shift = true;
-            ClientInput.keyJ(client, InputConstants.PRESS, LEFT_SHIFT);
-            ClientInput.keyJ(client, InputConstants.RELEASE, LEFT_SHIFT);
-        });
-        waitFor("Shift+J to reopen the oak palette", client -> ClientInput.screen(client) instanceof PaletteScreen);
-        step("inspect the same saved tones used to paint oak", client -> {
-            var oak = saved.get(1);
-            require(PaletteItem.getId(menu(client).palette).equals(oak.id())
-                            && menu(client).pigments.swatches().equals(oak.tones()),
-                    "Shift+J opened a different palette from the one saved for oak");
-            shift = false;
-            client.player.closeContainer();
-        });
+        exerciseLockedPalette();
         step("close and save the disposable world", client -> client.disconnectWithSavingScreen());
         waitFor("the world to close", client -> client.player == null && client.getSingleplayerServer() == null);
         step("reopen the saved world", client -> client.createWorldOpenFlows().openWorld(world, () -> ClientInput.setScreen(client, new TitleScreen())));
@@ -116,9 +111,9 @@ public final class PaletteClientTest implements ClientModInitializer {
                     }
                 }
                 require(found, "Saved palette was lost or changed after rejoining: " + palette.id());
-                require(PaletteItem.getId(PaintMaterials.palette(player, player.getMainHandItem(), palette.source().defaultBlockState()))
-                        .equals(palette.id()), "Rejoining lost the palette associated with " + palette.source());
             }
+            require(PaintMaterials.palette(player, player.getMainHandItem(), Blocks.OAK_PLANKS.defaultBlockState()).isEmpty(),
+                    "Explicit Automatic was lost on rejoin despite a matching saved oak palette");
             unchangedInventory(player.getOffhandItem(), player.inventoryMenu.getCarried());
         });
         step("pass", client -> complete(client, "PASS"));
@@ -126,24 +121,27 @@ public final class PaletteClientTest implements ClientModInitializer {
     }
 
     private void exerciseScale(int scale) {
-        var source = scale == 2 ? Blocks.STONE : Blocks.OAK_PLANKS;
+        var sampleSource = scale == 2 ? Blocks.STONE : Blocks.OAK_PLANKS;
         server("stage the sample and a fresh brush for GUI scale " + scale, player -> {
             for (int x = 5; x <= 9; x++) {
                 for (int z = -5; z <= 1; z++) {
                     player.level().setBlockAndUpdate(new BlockPos(x, 100, z), Blocks.SMOOTH_STONE.defaultBlockState());
                 }
             }
-            player.level().setBlockAndUpdate(SAMPLE, source.defaultBlockState());
+            for (int x = 0; x < 32; x++) for (int y = 0; y < 12; y++) {
+                player.level().setBlockAndUpdate(SAMPLE.offset(x - 12, y - 1, 0), sampleSource.defaultBlockState());
+            }
             player.teleportTo(CAMERA.x, CAMERA.y, CAMERA.z);
             var brush = BuiltInRegistries.ITEM.getValue(Identifier.fromNamespaceAndPath("wands", "paintbrush"));
             player.getInventory().setItem(0, new ItemStack(brush));
             player.getInventory().setSelectedSlot(0);
+            for (int i = 0; i < 20; i++) PaintService.adjust(player, player.getMainHandItem(), WandKeys.PAINT_INTENSITY_UP);
             player.connection.send(new ClientboundSetHeldSlotPacket(0));
             player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.STICK, 3));
             player.inventoryMenu.broadcastChanges();
         });
         waitFor("the grounded client and the sample block", client -> client.player.onGround()
-                && client.player.position().distanceToSqr(CAMERA) < .04 && client.level.getBlockState(SAMPLE).is(source)
+                && client.player.position().distanceToSqr(CAMERA) < .04 && client.level.getBlockState(SAMPLE).is(sampleSource)
                 && client.player.getOffhandItem().is(Items.STICK));
         step("set GUI scale " + scale + " and aim at the stone", client -> {
             client.options.guiScale().set(scale);
@@ -156,6 +154,7 @@ public final class PaletteClientTest implements ClientModInitializer {
             client.player.yRotO = client.player.getYRot();
             client.player.xRotO = client.player.getXRot();
         });
+        if (scale == 2) lockWall(Blocks.STONE);
         step("tap J through the keyboard handler while Shift is held", client -> {
             shift = true;
             ClientInput.keyJ(client, InputConstants.PRESS, LEFT_SHIFT);
@@ -166,12 +165,13 @@ public final class PaletteClientTest implements ClientModInitializer {
             // Cover clicking both while the shortcut's modifier is held and after releasing it.
             shift = scale == 2;
             var menu = menu(client);
-            require(menu.pigments.source().face() == Direction.NORTH && Pigments.state(menu.pigments.source()).is(source)
+            require(menu.pigments.source().face() == Direction.NORTH && Pigments.state(menu.pigments.source()).is(sampleSource)
                     && PaletteItem.getId(menu.palette).isEmpty(), "Shift+J did not inspect the new surface");
             require(menu.pigments.swatches().size() >= 2, "Expected at least two visible swatches");
             unchangedInventory(client.player.getOffhandItem(), menu.getCarried());
         });
         frame("scale-" + scale + "-opened", image -> panel = locatePanel(image));
+        if (scale == 2) exerciseTextureWindow();
         step("move the selection off the second swatch if it started there", client -> {
             movingOffSecond = menu(client).pigments.selected() == SECOND_SWATCH;
             if (movingOffSecond) {
@@ -252,14 +252,190 @@ public final class PaletteClientTest implements ClientModInitializer {
         });
         pressAndRelease("Save personal copy");
         waitFor("the closed editor and synchronized personal palette", client -> ClientInput.screen(client) == null
-                && PigmentPalette.isPersonal(PaintMaterials.palette(client.player, client.player.getMainHandItem(), source.defaultBlockState())));
+                && PigmentPalette.isPersonal(PaintMaterials.palette(client.player, client.player.getMainHandItem(), sampleSource.defaultBlockState())));
         server("verify the exact atlas face was saved by the real editor", player -> {
-            var palette = PaintMaterials.palette(player, player.getMainHandItem(), source.defaultBlockState());
+            var palette = PaintMaterials.palette(player, player.getMainHandItem(), sampleSource.defaultBlockState());
             require(PigmentPalette.isPersonal(palette) && PigmentPalette.tones(palette).equals(expected),
                     "The server saved different swatches from the mouse-edited palette");
             unchangedInventory(player.getOffhandItem(), player.inventoryMenu.getCarried());
-            saved.add(new SavedPalette(PaletteItem.getId(palette), expected, source));
+            saved.add(new SavedPalette(PaletteItem.getId(palette), expected, sampleSource));
         });
+        if (scale == 2) {
+            server("release the stone lock before staging oak", player -> PaintService.handle(player, WandKeys.PAINT_CANCEL));
+            waitFor("the stone lock to clear", client -> !PaintClient.locked());
+        }
+    }
+
+    private void clickControl(String label, int x, int y) {
+        step("point to " + label, client -> moveCursor(client, x, y));
+        pressAndRelease(label);
+    }
+
+    private void exerciseTextureWindow() {
+        step("read the default Automatic Texture window", client -> {
+            require(PaintMaterials.textureWindow(client.player.getMainHandItem()) == 3, "Expected a three-swatch default");
+            expected = List.copyOf(menu(client).textureSwatches());
+            require(expected.size() == 3, "Automatic stone should display three active swatches, got " + expected.size());
+        });
+        server("compute the initial built-in stone plan", player -> automaticPlan = PaintService.plan(player, PlayerWand.get(player).paintLock));
+        waitFor("the three-tone preview", client -> sameLock() && PaintClient.changes().equals(automaticPlan));
+        clickControl("expand the working ramp", 169, 44);
+        waitFor("four active stone swatches", client -> ClientInput.screen(client) instanceof PaletteScreen
+                && menu(client).textureSwatches().size() == 4 && PaintMaterials.textureWindow(client.player.getMainHandItem()) == 4);
+        server("compute the expanded stone plan", player -> expectedPlan = PaintService.plan(player, PlayerWand.get(player).paintLock));
+        awaitChangedPlan("expanded stone");
+        clickControl("shrink the working ramp", 143, 44);
+        waitFor("the original three stone swatches", client -> ClientInput.screen(client) instanceof PaletteScreen
+                && menu(client).textureSwatches().equals(expected) && PaintMaterials.textureWindow(client.player.getMainHandItem()) == 3);
+        waitFor("the restored three-tone preview", client -> sameLock() && PaintClient.changes().equals(automaticPlan));
+    }
+
+    private void openInspector() {
+        step("press Shift+J on the locked wall", client -> {
+            shift = true;
+            ClientInput.keyJ(client, InputConstants.PRESS, LEFT_SHIFT);
+            ClientInput.keyJ(client, InputConstants.RELEASE, LEFT_SHIFT);
+        });
+        waitFor("the locked wall inspector", client -> ClientInput.screen(client) instanceof PaletteScreen);
+        step("release Shift", client -> shift = false);
+    }
+
+    private void chooseRow(String label, int y) {
+        clickControl("palette picker", 60, 13);
+        waitFor("the palette picker to show both personal palettes and Automatic", client -> ClientInput.screen(client) instanceof PaletteScreen
+                && menu(client).picking() && menu(client).visibleChoices().stream().map(choice -> choice.id()).toList()
+                    .equals(List.of("", saved.get(0).id(), saved.get(1).id())));
+        clickControl(label, 100, y);
+    }
+
+    private void lockWall(Block source) {
+        waitFor("the entire sample wall to be targetable", client -> PaintClient.selection() != null
+                && PaintClient.selection().anchorState().is(source) && PaintClient.selection().cells().size() == 384);
+        step("right press to lock the wall", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release use", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+        waitFor("the server-confirmed lock", client -> PaintClient.locked() && !PaintClient.changes().isEmpty());
+        step("record the frozen selection and preview", client -> {
+            lockedCells = List.copyOf(PaintClient.selection().cells());
+            previousPlan = Map.copyOf(PaintClient.changes());
+        });
+    }
+
+    private void exerciseLockedPalette() {
+        lockWall(Blocks.OAK_PLANKS);
+        openInspector();
+        step("verify the inspector reopened the saved oak tones", client -> require(PaletteItem.getId(menu(client).palette).equals(saved.get(1).id())
+                        && menu(client).pigments.swatches().equals(saved.get(1).tones()), "Expected the saved oak palette on the locked oak wall"));
+        chooseRow("Automatic", 35);
+        waitFor("Automatic editor despite a matching personal palette", client -> ClientInput.screen(client) instanceof PaletteScreen
+                && PaletteItem.getId(menu(client).palette).isEmpty() && menu(client).pigments.source().id().equals("minecraft:oak_planks"));
+        server("compute the built-in oak plan", player -> {
+            var lock = PlayerWand.get(player).paintLock;
+            require(PaintService.automatic(player, player.getMainHandItem(), lock), "Picker did not select built-in oak tones");
+            automaticPlan = PaintService.plan(player, lock);
+            expectedPlan = automaticPlan;
+        });
+        awaitChangedPlan("built-in oak");
+        chooseRow("the first personal palette", 55);
+        waitFor("the chosen stone editor on the oak wall", client -> ClientInput.screen(client) instanceof PaletteScreen
+                && PaletteItem.getId(menu(client).palette).equals(saved.get(0).id()) && menu(client).pigments.swatches().equals(saved.get(0).tones()));
+        server("compute the saved stone plan", player -> expectedPlan = PaintService.plan(player, PlayerWand.get(player).paintLock));
+        awaitChangedPlan("saved stone");
+        reorderMiddleSwatch();
+        step("close the editor without saving", client -> client.player.closeContainer());
+        server("read the unedited personal palette plan", player -> expectedPlan = PaintService.plan(player, PlayerWand.get(player).paintLock));
+        awaitChangedPlan("discarded edit");
+        openInspector();
+        step("verify the discarded order was not saved", client -> require(menu(client).pigments.swatches().equals(saved.get(0).tones()),
+                "Reopening the personal palette retained an unsaved move"));
+        reorderMiddleSwatch();
+        clickControl("remove the moved swatch", 130, 128);
+        step("verify the shortened draft", client -> {
+            var faces = new ArrayList<>(expected);
+            faces.remove(movedSwatch + 1);
+            expected = List.copyOf(faces);
+            require(menu(client).pigments.swatches().equals(expected), "Remove did not delete the moved swatch");
+        });
+        checkDraftPlan("shortened");
+        clickControl("save the edited personal palette", 188, 155);
+        waitFor("Save to close the editor", client -> ClientInput.screen(client) == null);
+        server("verify Save updated the same physical palette and kept the draft preview", player -> {
+            var lock = PlayerWand.get(player).paintLock;
+            var active = PaintMaterials.palette(player, player.getMainHandItem(), lock.anchorState());
+            require(PaletteItem.getId(active).equals(saved.get(0).id()) && PigmentPalette.tones(active).equals(expected)
+                    && PaintService.plan(player, lock).equals(expectedPlan), "Saved palette or server plan differs from the draft");
+            saved.set(0, new SavedPalette(PaletteItem.getId(active), expected, saved.get(0).source()));
+        });
+        waitFor("the same preview after closing the editor", client -> sameLock() && PaintClient.changes().equals(expectedPlan));
+        server("equip the saved oak palette temporarily", player -> {
+            for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+                if (!saved.get(1).id().equals(PaletteItem.getId(player.getInventory().getItem(slot)))) continue;
+                offhandSlot = slot;
+                var oak = player.getInventory().getItem(slot);
+                player.getInventory().setItem(slot, player.getOffhandItem());
+                player.setItemInHand(InteractionHand.OFF_HAND, oak);
+                player.inventoryMenu.broadcastChanges();
+                expectedPlan = PaintService.plan(player, PlayerWand.get(player).paintLock);
+                return;
+            }
+            throw new AssertionError("Could not equip the physical oak palette");
+        });
+        awaitChangedPlan("offhand oak");
+        server("return the offhand palette to its slot", player -> {
+            var oak = player.getOffhandItem();
+            player.setItemInHand(InteractionHand.OFF_HAND, player.getInventory().getItem(offhandSlot));
+            player.getInventory().setItem(offhandSlot, oak);
+            player.inventoryMenu.broadcastChanges();
+            var lock = PlayerWand.get(player).paintLock;
+            require(PaletteItem.getId(PaintMaterials.palette(player, player.getMainHandItem(), lock.anchorState())).equals(saved.get(0).id()),
+                    "Removing the offhand palette lost the picked stone palette");
+            expectedPlan = PaintService.plan(player, lock);
+        });
+        awaitChangedPlan("restored stone");
+        openInspector();
+        chooseRow("Automatic again", 35);
+        waitFor("the built-in wall preview to return", client -> sameLock() && PaintClient.changes().equals(automaticPlan));
+        step("close the inspector", client -> client.player.closeContainer());
+    }
+
+    private void reorderMiddleSwatch() {
+        step("point to a middle swatch used across the wall", client -> {
+            movedSwatch = (menu(client).pigments.swatches().size() - 1) / 2;
+            moveCursor(client, 20 + movedSwatch * 23, 65);
+        });
+        pressAndRelease("middle swatch");
+        clickControl("move the middle swatch right", 218, 128);
+        step("verify the reordered draft", client -> {
+            var faces = new ArrayList<>(saved.get(0).tones());
+            java.util.Collections.swap(faces, movedSwatch, movedSwatch + 1);
+            expected = List.copyOf(faces);
+            require(menu(client).pigments.swatches().equals(expected), "Move right did not swap the chosen neighbors");
+        });
+        checkDraftPlan("reordered");
+    }
+
+    private boolean sameLock() {
+        return PaintClient.locked() && PaintClient.selection().cells().equals(lockedCells);
+    }
+
+    private void checkDraftPlan(String edit) {
+        step("compute the " + edit + " preview from the editor draft", client -> {
+            require(sameLock(), "Lost the frozen wall while editing");
+            var draft = menu(client).previewDraft();
+            require(draft != null && PigmentPalette.tones(draft).equals(expected), "Draft snapshot did not contain the edited faces");
+            expectedPlan = PaintService.plan(client.player, PaintClient.selection(), null, draft);
+        });
+        awaitChangedPlan(edit);
+        server("verify the physical palette still contains its saved faces", player -> {
+            var active = PaintMaterials.palette(player, player.getMainHandItem(), Blocks.OAK_PLANKS.defaultBlockState());
+            require(PigmentPalette.tones(active).equals(saved.get(0).tones()), "Unsaved draft changed the physical palette");
+        });
+    }
+
+    private void awaitChangedPlan(String label) {
+        step("check that " + label + " changes the wall", client -> require(!previousPlan.equals(expectedPlan),
+                "Fixture did not produce a distinct " + label + " preview"));
+        waitFor("the exact " + label + " preview on the original lock", client -> sameLock() && PaintClient.changes().equals(expectedPlan));
+        step("record the " + label + " preview", client -> previousPlan = expectedPlan);
     }
 
     private static int differentFace(List<Pigments.Face> faces, Pigments.Face selected) {
