@@ -33,7 +33,7 @@ public final class PaintClient {
     private static Set<BlockPos> rememberedCells = Set.of();
     private static boolean memoryReady, onRemembered, usingRemembered;
     private static ItemStack previewBrush = ItemStack.EMPTY, previewOffhand = ItemStack.EMPTY, previewPalette = ItemStack.EMPTY;
-    private static ItemStack lastDraft = ItemStack.EMPTY;
+    private static ItemStack lastDraft = ItemStack.EMPTY, wallDraft = ItemStack.EMPTY;
     private static Map<BlockPos, BlockState> changes = Map.of();
     private static Component shortage;
     private static PaintMaterials.Selection material;
@@ -89,7 +89,7 @@ public final class PaintClient {
         memoryReady = onRemembered = usingRemembered = false;
         remembered = null;
         rememberedCells = Set.of();
-        previewBrush = previewOffhand = previewPalette = lastDraft = ItemStack.EMPTY;
+        previewBrush = previewOffhand = previewPalette = lastDraft = wallDraft = ItemStack.EMPTY;
         level = null;
         material = null;
         geometry = null;
@@ -105,7 +105,7 @@ public final class PaintClient {
     private static void update(Minecraft mc, boolean force) {
         ItemStack brush = mc.player.getMainHandItem();
         if (pending) return;
-        ItemStack draft = mc.player.containerMenu instanceof PaletteMenu menu ? menu.previewDraft() : ItemStack.EMPTY;
+        ItemStack draft = mc.player.containerMenu instanceof PaletteMenu menu ? menu.previewDraft() : wallDraft;
         if (lock == null) {
             BlockHitResult hit = PaintService.targetHit(mc.player, ChalkClient.targetingRange());
             BlockPos point = hit == null ? null : hit.getBlockPos();
@@ -186,6 +186,8 @@ public final class PaintClient {
         if (update == null) return;
         corner = update.corner();
         lock = update.lock();
+        wallDraft = lock == null ? ItemStack.EMPTY : Compat.getCompound(data, PaintService.DRAFT_KEY)
+                .flatMap(tag -> Compat.ItemStack_read(tag, mc.level)).orElse(ItemStack.EMPTY);
         pending = false;
         update(mc, true);
     }
@@ -196,7 +198,7 @@ public final class PaintClient {
         if (!locked() && !onRemembered && mc.player.isShiftKeyDown() && mc.hitResult instanceof BlockHitResult hit
                 && net.nicguzzo.wands.compat.RefinedStorage.bind(new net.minecraft.world.item.context.UseOnContext(
                         mc.player, net.minecraft.world.InteractionHand.MAIN_HAND, hit))) return false;
-        if (!memoryReady || pending || (used && mc.options.keyUse.isDown())) return true;
+        if (!wallDraft.isEmpty() || !memoryReady || pending || (used && mc.options.keyUse.isDown())) return true;
         used = mc.options.keyUse.isDown();
         if (suppressHover) refresh = 0;
         suppressHover = false;
@@ -240,6 +242,7 @@ public final class PaintClient {
             case MODE, CLEAR -> {
                 SELECTION_SYNC.reset();
                 corner = lock = hover = null;
+                wallDraft = ItemStack.EMPTY;
                 changes = Map.of();
                 shortage = null;
                 suppressHover = key == WandKeys.CLEAR;
@@ -261,6 +264,11 @@ public final class PaintClient {
         if (material == null) return true;
         boolean rectangle = PaintService.rectangle(brush);
         int y = mc.getWindow().getGuiScaledHeight() - 71;
+        if (locked() && !wallDraft.isEmpty()) {
+            draw(gui, mc, Compat.translatable("paint.wands.wall_draft", WandsModClient.getKeyName(WandKeys.PALETTE_MENU),
+                    WandsModClient.getKeyName(WandKeys.CLEAR)), y, TEXT);
+            return true;
+        }
         if (style.simple(brush)) {
             simpleHud(gui, mc, brush, rectangle, y);
             return true;

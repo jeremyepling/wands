@@ -41,6 +41,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 public final class PaintService {
+    public static final String DRAFT_KEY = "PaintWallDraft";
     public static final String SYNC_KEY = "PaintSelection";
     public static final String MEMORY_SYNC_KEY = "PaintMemory";
     public static final String MEMORY_DIMENSION_KEY = "PaintMemoryDimension";
@@ -417,6 +418,7 @@ public final class PaintService {
     public static void handle(ServerPlayer player, WandKeys key) {
         Wand wand = PlayerWand.get(player);
         if (wand == null) return;
+        boolean confirmingDraft = key == WandKeys.PAINT_CONFIRM && wand.paintDraft != null;
         cancelIfChanged(player);
         ItemStack brush = player.getMainHandItem();
         if (!(brush.getItem() instanceof PaintbrushItem item) || !player.isAlive() || player.isSpectator()) return;
@@ -460,6 +462,10 @@ public final class PaintService {
                 return;
             }
             case PAINT_CONFIRM -> {
+                if (confirmingDraft) {
+                    sync(player, wand);
+                    return;
+                }
                 PaintSelection lock = wand.paintLock;
                 if (lock != null && player.getAbilities().mayBuild && !WandsMod.config.disable_destroy_replace) {
                     PaintStyle style = PaintStyle.current(player, brush);
@@ -491,6 +497,7 @@ public final class PaintService {
                 return;
             }
             case PAINT_DISTRIBUTION, PAINT_DISTRIBUTION_PREVIOUS, PAINT_ADVANCED_NEXT, PAINT_ADVANCED_PREVIOUS -> {
+                wand.paintDraft = null;
                 int step = key == WandKeys.PAINT_DISTRIBUTION || key == WandKeys.PAINT_ADVANCED_NEXT ? 1 : -1;
                 PaintSelection selected = wand.paintLock != null ? wand.paintLock :
                         wand.paintCorner != null ? wand.paintCorner : target(player, null);
@@ -525,6 +532,16 @@ public final class PaintService {
         }
     }
 
+    public record WallDraft(ItemStack palette, ItemStack source) {}
+
+    public static void setWallDraft(ServerPlayer player, WallDraft draft) {
+        Wand wand = PlayerWand.get(player);
+        if (wand != null && wand.paintLock != null && (draft != null || wand.paintDraft != null)) {
+            wand.paintDraft = draft;
+            sync(player, wand);
+        }
+    }
+
     public static void rememberPreview(ServerPlayer player, Wand wand) {
         wand.paintExpected = wand.paintLock != null
                 && PaintStyle.current(player, player.getMainHandItem()).usesGeometry(wand.paintLock.face())
@@ -539,10 +556,15 @@ public final class PaintService {
                 || (wand.paintCorner != null && wand.paintCorner.creative() != Compat.is_creative(player)))) {
             clear(wand);
             sync(player, wand);
+        } else if (wand != null && wand.paintDraft != null && !Compat.is_same_with_components(wand.paintDraft.source(),
+                PaintMaterials.chosenSource(player, wand.paintBrush, wand.paintLock.anchorState()))) {
+            rememberPreview(player, wand);
+            setWallDraft(player, null);
         }
     }
 
     private static void clear(Wand wand) {
+        wand.paintDraft = null;
         wand.paintLock = null;
         wand.paintCorner = null;
         wand.paintExpected = null;
@@ -551,7 +573,11 @@ public final class PaintService {
     }
 
     private static void sync(ServerPlayer player, Wand wand) {
-        SelectionSync.send(wand.paintLock, wand.paintCorner, packet -> Networking.SendPlayerData(player, packet));
+        SelectionSync.send(wand.paintLock, wand.paintCorner, packet -> {
+            if (wand.paintDraft != null && Compat.getBoolean(packet, SelectionSync.LAST).orElse(true))
+                packet.put(DRAFT_KEY, Compat.ItemStack_save(wand.paintDraft.palette(), player.level()));
+            Networking.SendPlayerData(player, packet);
+        });
     }
 
     private static void syncMemory(ServerPlayer player, PaintSelection selection) {

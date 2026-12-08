@@ -455,6 +455,8 @@
   "paint.wands.pigment.sort": "Sort by tone",
   "paint.wands.pigment.reset": "Reset",
   "paint.wands.pigment.save": "Save changes",
+  "paint.wands.wall_draft": "Shift+%s to edit or save · %s to clear",
+  "paint.wands.pigment.preview_wall": "Preview on Wall",
   "paint.wands.pigment.save_copy": "Save personal copy",
   "paint.wands.pigment.atlas.browse": "Browse atlas",
   "paint.wands.pigment.atlas.title": "Atlas · %s",

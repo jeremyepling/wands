@@ -224,7 +224,7 @@ public final class PaintMaterials {
         return source.getItem() instanceof PaletteItem ? source : ItemStack.EMPTY;
     }
 
-    static ItemStack chosenSource(Player player, ItemStack brush, BlockState surface) {
+    public static ItemStack chosenSource(Player player, ItemStack brush, BlockState surface) {
         ItemStack chosen = chosenSource(player, brush);
         return chosen.isEmpty() && surface != null && !builtInOnly(brush) ? scopedPalette(player, surface) : chosen;
     }
@@ -302,6 +302,7 @@ public final class PaintMaterials {
         if (!PaintService.isBrush(brush) || player.getMainHandItem() != brush) return false;
         PaletteLocation choice = id.isEmpty() ? null : findPalette(player, id);
         if (!id.isEmpty() && choice == null) return false;
+        PaintService.setWallDraft(player, null);
         if (choice != null) {
             PaletteItem.setScopedOffhand(choice.stack(), false);
             choice.save(player);
