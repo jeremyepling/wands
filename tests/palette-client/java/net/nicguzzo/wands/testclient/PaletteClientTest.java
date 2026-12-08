@@ -121,17 +121,21 @@ public final class PaletteClientTest implements ClientModInitializer {
     }
 
     private void exerciseScale(int scale) {
+        // A second wall outside the remembered selection exercises fresh targeting after the tool swap.
+        int offset = scale == 2 ? 0 : 40;
+        var sample = SAMPLE.east(offset);
+        var camera = CAMERA.add(offset, 0, 0);
         var sampleSource = scale == 2 ? Blocks.STONE : Blocks.OAK_PLANKS;
         server("stage the sample and a fresh brush for GUI scale " + scale, player -> {
             for (int x = 5; x <= 9; x++) {
                 for (int z = -5; z <= 1; z++) {
-                    player.level().setBlockAndUpdate(new BlockPos(x, 100, z), Blocks.SMOOTH_STONE.defaultBlockState());
+                    player.level().setBlockAndUpdate(new BlockPos(x + offset, 100, z), Blocks.SMOOTH_STONE.defaultBlockState());
                 }
             }
             for (int x = 0; x < 32; x++) for (int y = 0; y < 12; y++) {
-                player.level().setBlockAndUpdate(SAMPLE.offset(x - 12, y - 1, 0), sampleSource.defaultBlockState());
+                player.level().setBlockAndUpdate(sample.offset(x - 12, y - 1, 0), sampleSource.defaultBlockState());
             }
-            player.teleportTo(CAMERA.x, CAMERA.y, CAMERA.z);
+            player.teleportTo(camera.x, camera.y, camera.z);
             var brush = BuiltInRegistries.ITEM.getValue(Identifier.fromNamespaceAndPath("wands", "paintbrush"));
             player.getInventory().setItem(0, new ItemStack(brush));
             player.getInventory().setSelectedSlot(0);
@@ -141,14 +145,14 @@ public final class PaletteClientTest implements ClientModInitializer {
             player.inventoryMenu.broadcastChanges();
         });
         waitFor("the grounded client and the sample block", client -> client.player.onGround()
-                && client.player.position().distanceToSqr(CAMERA) < .04 && client.level.getBlockState(SAMPLE).is(sampleSource)
+                && client.player.position().distanceToSqr(camera) < .04 && client.level.getBlockState(sample).is(sampleSource)
                 && client.player.getOffhandItem().is(Items.STICK));
         step("set GUI scale " + scale + " and aim at the stone", client -> {
             client.options.guiScale().set(scale);
             client.resizeGui();
             ClientInput.clearToasts(client);
             require(client.getWindow().getGuiScale() == scale, "The selected GUI scale was clamped");
-            Vec3 aim = Vec3.atCenterOf(SAMPLE).add(0, 0, -.498).subtract(client.player.getEyePosition());
+            Vec3 aim = Vec3.atCenterOf(sample).add(0, 0, -.498).subtract(client.player.getEyePosition());
             client.player.setYRot((float) Math.toDegrees(Math.atan2(-aim.x, aim.z)));
             client.player.setXRot((float) -Math.toDegrees(Math.atan2(aim.y, aim.horizontalDistance())));
             client.player.yRotO = client.player.getYRot();
