@@ -1,6 +1,7 @@
 package net.nicguzzo.wands.chalk;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -13,22 +14,26 @@ public final class ChalkLayout {
     public static final int MAX_POINTS = 512;
     public static final int MAX_SPAN = 128;
     private static final int MAX_HISTORY = 24;
-    private static final int SAVE_VERSION = 2;
+    private static final int SAVE_VERSION = 3;
 
     public static final class Drawing {
         private final List<BlockPos> points;
         private final List<ChalkColor> colors;
         private final boolean closed;
         private final boolean fillable;
-        public final int minX, maxX, minZ, maxZ;
+        private final Direction face;
+        public final int minX, maxX, minY, maxY, minZ, maxZ;
 
-        private Drawing(List<BlockPos> points, List<ChalkColor> colors, boolean closed) {
+        private Drawing(List<BlockPos> points, List<ChalkColor> colors, boolean closed, Direction face) {
             this.points = List.copyOf(points);
             this.colors = List.copyOf(colors);
             this.closed = closed;
-            this.fillable = closed && ChalkGeometry.simple(points);
+            this.face = face;
+            this.fillable = closed && ChalkGeometry.simple(points, face);
             minX = points.stream().mapToInt(BlockPos::getX).min().orElseThrow();
             maxX = points.stream().mapToInt(BlockPos::getX).max().orElseThrow();
+            minY = points.stream().mapToInt(BlockPos::getY).min().orElseThrow();
+            maxY = points.stream().mapToInt(BlockPos::getY).max().orElseThrow();
             minZ = points.stream().mapToInt(BlockPos::getZ).min().orElseThrow();
             maxZ = points.stream().mapToInt(BlockPos::getZ).max().orElseThrow();
         }
@@ -36,21 +41,42 @@ public final class ChalkLayout {
         public List<BlockPos> points() { return points; }
         public boolean closed() { return closed; }
         public boolean fillable() { return fillable; }
+        public Direction face() { return face; }
+
+        public int minU() { return face.getAxis() == Direction.Axis.X ? minZ : minX; }
+        public int maxU() { return face.getAxis() == Direction.Axis.X ? maxZ : maxX; }
+        public int minV() { return face.getAxis() == Direction.Axis.Y ? minZ : minY; }
+        public int maxV() { return face.getAxis() == Direction.Axis.Y ? maxZ : maxY; }
 
         @Override
         public boolean equals(Object other) {
-            return other instanceof Drawing drawing && closed == drawing.closed
+            return other instanceof Drawing drawing && closed == drawing.closed && face == drawing.face
                     && points.equals(drawing.points) && colors.equals(drawing.colors);
         }
 
         @Override
         public int hashCode() {
-            return 31 * (31 * points.hashCode() + colors.hashCode()) + Boolean.hashCode(closed);
+            int result = points.hashCode();
+            result = 31 * result + colors.hashCode();
+            result = 31 * result + Boolean.hashCode(closed);
+            result = 31 * result + face.hashCode();
+            return result;
         }
 
         public boolean nearby(double x, double z, double margin) {
             return x >= minX - margin && x <= maxX + 1 + margin
                     && z >= minZ - margin && z <= maxZ + 1 + margin;
+        }
+
+        public boolean nearby(double x, double y, double z, double margin) {
+            return x >= minX - margin && x <= maxX + 1 + margin
+                    && y >= minY - margin && y <= maxY + 1 + margin
+                    && z >= minZ - margin && z <= maxZ + 1 + margin;
+        }
+
+        public boolean nearbyInPlane(double u, double v, double margin) {
+            return u >= minU() - margin && u <= maxU() + 1 + margin
+                    && v >= minV() - margin && v <= maxV() + 1 + margin;
         }
 
         public BlockPos first() {
@@ -95,37 +121,53 @@ public final class ChalkLayout {
 
     public boolean canApply(BlockPos point) {
         Drawing drawing = active();
+        return canApply(point, drawing != null ? drawing.face() : Direction.UP);
+    }
+
+    public boolean canApply(BlockPos point, Direction face) {
+        if (point == null || face == null) return false;
+        Drawing drawing = active();
         if (drawing == null) {
             return drawings.size() < MAX_DRAWINGS && pointCount() < MAX_POINTS;
         }
+        if (drawing.face() != face) return false;
         if (point.equals(drawing.last()) || (point.equals(drawing.first()) && drawing.points().size() < 3)) {
             return false;
         }
         if (point.equals(drawing.first())) return true;
-        return pointCount() < MAX_POINTS && withinPlane(drawing.points(), point);
+        return pointCount() < MAX_POINTS && withinPlane(drawing.points(), drawing.face(), point);
     }
 
     public boolean applyPoint(BlockPos point) {
         return applyPoint(point, ChalkColor.WHITE);
     }
 
+    public boolean applyPoint(BlockPos point, Direction face) {
+        return applyPoint(point, ChalkColor.WHITE, face);
+    }
+
     public boolean applyPoint(BlockPos point, ChalkColor color) {
-        if (point == null || !canApply(point)) return false;
+        Drawing drawing = active();
+        return applyPoint(point, color, drawing != null ? drawing.face() : Direction.UP);
+    }
+
+    public boolean applyPoint(BlockPos point, ChalkColor color, Direction face) {
+        if (point == null || color == null || !canApply(point, face)) return false;
         Drawing drawing = active();
         remember();
         if (drawing == null) {
             active = drawings.size();
-            drawings.add(new Drawing(List.of(point.immutable()), List.of(), false));
+            drawings.add(new Drawing(List.of(point.immutable()), List.of(), false, face));
         } else {
             List<ChalkColor> colors = new ArrayList<>(drawing.colors);
             colors.add(color);
             if (point.equals(drawing.first())) {
-                drawings.set(active, new Drawing(drawing.points(), colors, true));
+                drawings.set(active, new Drawing(drawing.points(), colors, true, drawing.face()));
                 active = -1;
             } else {
                 List<BlockPos> points = new ArrayList<>(drawing.points());
                 points.add(point.immutable());
-                drawings.set(active, new Drawing(points, colors, false));
+                drawings.set(active, new Drawing(points, colors, false, drawing.face()));
             }
         }
         return true;
@@ -143,7 +185,7 @@ public final class ChalkLayout {
             List<ChalkColor> colors = new ArrayList<>(drawing.colors);
             Collections.reverse(points);
             Collections.reverse(colors);
-            drawings.set(index, new Drawing(points, colors, false));
+            drawings.set(index, new Drawing(points, colors, false, drawing.face()));
         }
         active = index;
         return true;
@@ -163,6 +205,7 @@ public final class ChalkLayout {
         if (edge < 0 || edge >= drawing.edgeCount()) return false;
         List<BlockPos> points = drawing.points();
         List<ChalkColor> colors = drawing.colors;
+        Direction face = drawing.face();
         if (drawing.closed()) {
             remember();
             List<BlockPos> open = new ArrayList<>(points.size());
@@ -172,7 +215,7 @@ public final class ChalkLayout {
                 open.add(points.get(next));
                 if (i < points.size()) remainingColors.add(colors.get(next));
             }
-            drawings.set(index, new Drawing(open, remainingColors, false));
+            drawings.set(index, new Drawing(open, remainingColors, false, face));
             return true;
         }
 
@@ -185,8 +228,8 @@ public final class ChalkLayout {
         boolean wasActive = active == index;
         int shift = (keepBefore ? 1 : 0) + (keepAfter ? 1 : 0) - 1;
         drawings.remove(index);
-        if (keepAfter) drawings.add(index, new Drawing(after, colors.subList(edge + 1, colors.size()), false));
-        if (keepBefore) drawings.add(index, new Drawing(before, colors.subList(0, edge), false));
+        if (keepAfter) drawings.add(index, new Drawing(after, colors.subList(edge + 1, colors.size()), false, face));
+        if (keepBefore) drawings.add(index, new Drawing(before, colors.subList(0, edge), false, face));
         if (wasActive) {
             active = keepAfter ? index + (keepBefore ? 1 : 0) : -1;
         } else if (active > index) {
@@ -224,27 +267,33 @@ public final class ChalkLayout {
         return count;
     }
 
-    private static boolean withinPlane(List<BlockPos> points, BlockPos added) {
-        int minX = added.getX(), maxX = minX, minZ = added.getZ(), maxZ = minZ;
+    private static boolean withinPlane(List<BlockPos> points, Direction face, BlockPos added) {
+        int planeCoord = ChalkGeometry.w(added, face);
+        int minX = added.getX(), maxX = minX;
+        int minY = added.getY(), maxY = minY;
+        int minZ = added.getZ(), maxZ = minZ;
         for (BlockPos point : points) {
-            if (point.getY() != added.getY()) return false;
+            if (ChalkGeometry.w(point, face) != planeCoord) return false;
             minX = Math.min(minX, point.getX());
             maxX = Math.max(maxX, point.getX());
+            minY = Math.min(minY, point.getY());
+            maxY = Math.max(maxY, point.getY());
             minZ = Math.min(minZ, point.getZ());
             maxZ = Math.max(maxZ, point.getZ());
         }
-        return (long) maxX - minX <= MAX_SPAN && (long) maxZ - minZ <= MAX_SPAN;
+        return (long) maxX - minX <= MAX_SPAN && (long) maxY - minY <= MAX_SPAN && (long) maxZ - minZ <= MAX_SPAN;
     }
 
     public int[] save() {
         int edgeCount = drawings.stream().mapToInt(Drawing::edgeCount).sum();
-        int[] data = new int[3 + drawings.size() * 2 + pointCount() * 3 + edgeCount];
+        int[] data = new int[3 + drawings.size() * 3 + pointCount() * 3 + edgeCount];
         data[0] = SAVE_VERSION;
         data[1] = active;
         data[2] = drawings.size();
         int i = 3;
         for (Drawing drawing : drawings) {
             data[i++] = drawing.closed() ? 1 : 0;
+            data[i++] = ChalkGeometry.faceId(drawing.face());
             data[i++] = drawing.points().size();
             for (BlockPos point : drawing.points()) {
                 data[i++] = point.getX();
@@ -258,18 +307,21 @@ public final class ChalkLayout {
 
     public static ChalkLayout load(int[] data) {
         ChalkLayout result = new ChalkLayout();
-        if (data.length < 3 || (data[0] != 1 && data[0] != SAVE_VERSION)
+        if (data.length < 3 || data[0] < 1 || data[0] > SAVE_VERSION
                 || data[2] < 0 || data[2] > MAX_DRAWINGS
                 || data[1] < -1 || data[1] >= data[2]) return result;
-        boolean hasColors = data[0] == SAVE_VERSION;
+        boolean hasColors = data[0] >= 2;
+        boolean hasFace = data[0] >= 3;
+        int headerSize = hasFace ? 3 : 2;
         int offset = 3;
         int total = 0;
         for (int i = 0; i < data[2]; i++) {
-            if (offset + 2 > data.length) return new ChalkLayout();
+            if (offset + headerSize > data.length) return new ChalkLayout();
             int flag = data[offset++];
+            Direction face = hasFace ? ChalkGeometry.faceFromId(data[offset++]) : Direction.UP;
             int size = data[offset++];
             int edgeCount = size - (flag == 1 ? 0 : 1);
-            if (flag < 0 || flag > 1 || size < (flag == 1 ? 3 : 1)
+            if (face == null || flag < 0 || flag > 1 || size < (flag == 1 ? 3 : 1)
                     || size > MAX_POINTS - total || size * 3 + (hasColors ? edgeCount : 0) > data.length - offset
                     || (flag == 1 && data[1] == i)) return new ChalkLayout();
             List<BlockPos> points = new ArrayList<>(size);
@@ -283,12 +335,12 @@ public final class ChalkLayout {
                 if (!points.isEmpty() && point.equals(points.get(points.size() - 1))) return new ChalkLayout();
                 points.add(point);
             }
-            if (!withinPlane(points, points.get(0))) return new ChalkLayout();
+            if (!withinPlane(points, face, points.get(0))) return new ChalkLayout();
             List<ChalkColor> colors = new ArrayList<>(edgeCount);
             for (int edge = 0; edge < edgeCount; edge++) {
                 colors.add(hasColors ? ChalkColor.fromId(data[offset++]) : ChalkColor.WHITE);
             }
-            result.drawings.add(new Drawing(points, colors, flag == 1));
+            result.drawings.add(new Drawing(points, colors, flag == 1, face));
             total += size;
         }
         if (offset != data.length) return new ChalkLayout();

@@ -6,6 +6,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.nicguzzo.wands.chalk.ChalkGeometry;
@@ -53,44 +54,53 @@ final class ChalkRender {
                 Matrix4f matrix = stack.last().pose();
                 for (int i = 0; i < drawings.size(); i++) {
                     ChalkLayout.Drawing drawing = drawings.get(i);
-                    if (Math.abs(drawing.first().getY() - cam.y) > VIEW_RADIUS
-                            || !drawing.nearby(cam.x, cam.z, VIEW_RADIUS)) continue;
+                    if (!drawing.nearby(cam.x, cam.y, cam.z, VIEW_RADIUS)) continue;
+                    Direction face = drawing.face();
+                    Vec3 normal = ChalkGeometry.normal(face);
+                    Vec3 uVec = ChalkGeometry.uVec(face);
+                    Vec3 vVec = ChalkGeometry.vVec(face);
                     for (int edge = 0; edge < drawing.edgeCount(); edge++) {
                         boolean erasing = erase != null && erase.drawing() == i && erase.edge() == edge;
                         boolean building = build != null && build.drawing() == drawing && (build.fill() || build.edge() == edge);
                         boolean extruding = extrude != null && extrude.drawing() == i && extrude.edge() == edge;
-                        Vec3 a = ChalkGeometry.surface(drawing.points().get(edge));
-                        Vec3 b = ChalkGeometry.surface(drawing.edgeEnd(edge));
+                        Vec3 a = ChalkGeometry.surface(drawing.points().get(edge), face);
+                        Vec3 b = ChalkGeometry.surface(drawing.edgeEnd(edge), face);
                         int tint = 0xCE000000 | drawing.edgeColor(edge).pigment();
-                        line(matrix, consumer, cam, a, b, tint, false, 0, 1);
-                        boolean raised = (building && build.hit().getLocation().y > a.y + 0.6)
+                        line(matrix, consumer, cam, a, b, face, tint, false, 0, 1);
+                        boolean raised = (building && build.hit().getLocation().subtract(a).dot(normal) > 0.6)
                                 || (extruding && extrudeRaised);
                         if (raised) {
-                            a = a.add(0, 1, 0);
-                            b = b.add(0, 1, 0);
-                            line(matrix, consumer, cam, a, b, tint, false, 0, 1);
+                            a = a.add(normal);
+                            b = b.add(normal);
+                            line(matrix, consumer, cam, a, b, face, tint, false, 0, 1);
                         }
                         if (building || erasing || extruding) {
                             int highlight = building ? SELECTED : erasing ? ERASE : EXTRUDE;
-                            rails(matrix, consumer, cam, a, b, highlight, 0.15, false);
-                            if (extruding && locked) rails(matrix, consumer, cam, a, b, highlight, 0.27, true);
+                            rails(matrix, consumer, cam, a, b, face, highlight, 0.15, false);
+                            if (extruding && locked) rails(matrix, consumer, cam, a, b, face, highlight, 0.27, true);
                         }
                     }
                     if (editing) {
+                        Vec3 markerLift = normal.scale(0.004);
+                        Vec3 crossLift = normal.scale(0.001);
+                        Vec3 halfU = uVec.scale(0.105);
+                        Vec3 halfV = vVec.scale(0.105);
+                        Vec3 widthU = uVec.scale(0.036);
+                        Vec3 widthV = vVec.scale(0.036);
                         for (BlockPos p : drawing.points()) {
-                            Vec3 at = ChalkGeometry.surface(p).add(0, 0.004, 0);
+                            Vec3 at = ChalkGeometry.surface(p, face).add(markerLift);
                             if (at.distanceToSqr(cam) <= VIEW_RADIUS * VIEW_RADIUS) {
-                                strip(matrix, consumer, cam, at.add(-0.105, 0, 0), at.add(0.105, 0, 0),
-                                        new Vec3(0, 0, 0.036), WHITE, 1);
-                                strip(matrix, consumer, cam, at.add(0, 0.001, -0.105), at.add(0, 0.001, 0.105),
-                                        new Vec3(0.036, 0, 0), WHITE, 1);
+                                strip(matrix, consumer, cam, at.subtract(halfU), at.add(halfU), widthV, WHITE, 1);
+                                Vec3 crossAt = at.add(crossLift);
+                                strip(matrix, consumer, cam, crossAt.subtract(halfV), crossAt.add(halfV), widthU, WHITE, 1);
                             }
                         }
                     }
                 }
                 if (active != null && target != null && target.valid()) {
-                    line(matrix, consumer, cam, ChalkGeometry.surface(active.last()),
-                            ChalkGeometry.surface(target.point()), preview, true, 0.009, 1);
+                    Direction face = active.face();
+                    line(matrix, consumer, cam, ChalkGeometry.surface(active.last(), face),
+                            ChalkGeometry.surface(target.point(), face), face, preview, true, 0.009, 1);
                 }
             });
         }
@@ -104,15 +114,15 @@ final class ChalkRender {
     }
 
     private static void rails(Matrix4f matrix, VertexConsumer consumer, Vec3 cam, Vec3 a, Vec3 b,
-                              int tint, double spacing, boolean dashed) {
+                              Direction face, int tint, double spacing, boolean dashed) {
         Vec3 direction = b.subtract(a).normalize();
-        Vec3 offset = new Vec3(-direction.z, 0, direction.x).scale(spacing);
-        line(matrix, consumer, cam, a.add(offset), b.add(offset), tint, dashed, 0.014, 0.48);
-        line(matrix, consumer, cam, a.subtract(offset), b.subtract(offset), tint, dashed, 0.014, 0.48);
+        Vec3 offset = ChalkGeometry.normal(face).cross(direction).scale(spacing);
+        line(matrix, consumer, cam, a.add(offset), b.add(offset), face, tint, dashed, 0.014, 0.48);
+        line(matrix, consumer, cam, a.subtract(offset), b.subtract(offset), face, tint, dashed, 0.014, 0.48);
     }
 
     private static void line(Matrix4f matrix, VertexConsumer consumer, Vec3 cam, Vec3 a, Vec3 b,
-                             int tint, boolean dashed, double raise, double widthScale) {
+                             Direction face, int tint, boolean dashed, double raise, double widthScale) {
         Vec3 nearest = ChalkGeometry.nearest(cam, a, b);
         double distance = nearest.distanceTo(cam);
         if (distance > VIEW_RADIUS) return;
@@ -120,24 +130,26 @@ final class ChalkRender {
         double length = delta.length();
         if (length < 1.0e-6) return;
         Vec3 dir = delta.scale(1 / length);
-        Vec3 flat = new Vec3(-dir.z, 0, dir.x);
+        Vec3 faceNormal = ChalkGeometry.normal(face);
+        Vec3 flat = faceNormal.cross(dir);
         double width = Math.max(0.042, Math.min(0.071, distance * 0.0016)) * widthScale;
-        Vec3 normal = flat.scale(width);
+        Vec3 halfWidth = flat.scale(width);
         double cycle = dashed ? 0.72 : 2;
         double markLength = dashed ? 0.45 : 2;
-        a = a.add(0, raise, 0);
+        a = a.add(faceNormal.scale(raise));
         for (double t = 0; t < length; t += cycle) {
             double next = Math.min(t + markLength, length);
             Vec3 start = a.add(dir.scale(t)), end = a.add(dir.scale(next));
             if (ChalkGeometry.nearest(cam, start, end).distanceToSqr(cam) > VIEW_RADIUS * VIEW_RADIUS) continue;
             float u = (float) ((next - t) / markLength);
-            strip(matrix, consumer, cam, start, end, normal, tint, u);
-            // A low, dim edge keeps a nearly edge-on ground stroke readable at long range.
+            strip(matrix, consumer, cam, start, end, halfWidth, tint, u);
+            // A low, dim edge keeps a nearly edge-on stroke readable at long range.
             if (distance > 9) {
                 int edgeTint = (tint & 0x00FFFFFF) | (0x72 << 24);
                 double edge = Math.min(0.035, distance * 0.0008);
-                strip(matrix, consumer, cam, start.add(0, edge, 0), end.add(0, edge, 0),
-                        new Vec3(0, edge, 0), edgeTint, u);
+                Vec3 edgeOffset = faceNormal.scale(edge);
+                strip(matrix, consumer, cam, start.add(edgeOffset), end.add(edgeOffset),
+                        edgeOffset, edgeTint, u);
             }
         }
     }
@@ -174,8 +186,10 @@ final class ChalkRender {
             stroke(matrix, consumer, a, b, width, color);
         });
         if (target.valid() && target.snap() == ChalkTargeting.Snap.CLOSE) {
-            Vec3 point = ChalkGeometry.surface(target.point()).add(0, 0.03, 0).subtract(cam);
-            diamond(matrix, consumer, point, 0.28, width, GREEN);
+            Direction face = target.face();
+            Vec3 point = ChalkGeometry.surface(target.point(), face)
+                    .add(ChalkGeometry.normal(face).scale(0.03)).subtract(cam);
+            diamond(matrix, consumer, point, face, 0.28, width, GREEN);
         }
     }
 
@@ -184,9 +198,11 @@ final class ChalkRender {
         return origin.add(x + (x - centre.x) * 0.024, y + (y - centre.y) * 0.024, z + (z - centre.z) * 0.024);
     }
 
-    private static void diamond(Matrix4f matrix, VertexConsumer consumer, Vec3 p, double size,
+    private static void diamond(Matrix4f matrix, VertexConsumer consumer, Vec3 p, Direction face, double size,
                                 double width, Colorf color) {
-        Vec3 a = p.add(size, 0, 0), b = p.add(0, 0, size), c = p.add(-size, 0, 0), d = p.add(0, 0, -size);
+        Vec3 u = ChalkGeometry.uVec(face).scale(size);
+        Vec3 v = ChalkGeometry.vVec(face).scale(size);
+        Vec3 a = p.add(u), b = p.add(v), c = p.subtract(u), d = p.subtract(v);
         stroke(matrix, consumer, a, b, width * 0.68, color);
         stroke(matrix, consumer, b, c, width * 0.68, color);
         stroke(matrix, consumer, c, d, width * 0.68, color);

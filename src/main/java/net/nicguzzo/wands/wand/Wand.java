@@ -469,7 +469,7 @@ public class Wand {
         p1_state = null;
         palette.seed = 31 * selection.from().asLong() + selection.to().asLong();
         try {
-            doPlacement(player, level, material, anchor, Direction.UP, Vec3.atCenterOf(anchor), stack, item,
+            doPlacement(player, level, material, anchor, selection.face(), Vec3.atCenterOf(anchor), stack, item,
                     false, null, selection, height, 0);
         } finally {
             p1_state = previousState;
@@ -863,10 +863,14 @@ public class Wand {
         List<BlockPos> satisfied = new ArrayList<>();
         List<BlockPos> obstructed = new ArrayList<>();
         int deferred = 0;
-        block_buffer.min_y = selection.from().getY();
-        block_buffer.max_y = block_buffer.min_y + height - 1;
+        Direction face = selection.face();
+        int minY = Math.min(selection.from().getY(), selection.to().getY());
+        int maxY = Math.max(selection.from().getY(), selection.to().getY());
+        int endOffsetY = face.getStepY() * (height - 1);
+        block_buffer.min_y = Math.min(minY, minY + endOffsetY);
+        block_buffer.max_y = Math.max(maxY, maxY + endOffsetY);
         int capacity = Math.min(limit, block_buffer.max);
-        for (BlockPos cell : ExtrudeGeometry.wall(selection.from(), selection.to(), height)) {
+        for (BlockPos cell : ExtrudeGeometry.wall(selection.from(), selection.to(), face, height)) {
             int x = cell.getX(), y = cell.getY(), z = cell.getZ();
             if (!Compat.isInsideBuildHeight(level, y) || !level.getWorldBorder().isWithinBounds(cell)
                     || !WandUtils.isChunkLoaded(level, cell)) {
@@ -922,29 +926,40 @@ public class Wand {
     }
 
     private void prepareGuide(ChalkTargeting.BuildTarget guide, int height, double range) {
-        List<BlockPos> points = guide.drawing().points();
-        int floor = guide.drawing().first().getY();
+        ChalkLayout.Drawing drawing = guide.drawing();
+        Direction face = drawing.face();
+        List<BlockPos> points = drawing.points();
+        int planeW = ChalkGeometry.w(drawing.first(), face);
         Vec3 eye = player.getEyePosition();
-        block_buffer.min_y = floor;
-        block_buffer.max_y = floor + (guide.fill() ? 0 : height - 1);
         if (guide.fill()) {
-            int minX = (int) Math.floor(eye.x - range);
-            int maxX = (int) Math.floor(eye.x + range);
-            int minZ = (int) Math.floor(eye.z - range);
-            int maxZ = (int) Math.floor(eye.z + range);
-            ChalkLayout.Drawing drawing = guide.drawing();
-            for (int z = Math.max(minZ, drawing.minZ); z <= Math.min(maxZ, drawing.maxZ) && !limit_reached; z++) {
-                BitSet columns = ChalkGeometry.fillRow(drawing, z);
-                for (int x = columns.nextSetBit(Math.max(0, minX - drawing.minX));
-                        x >= 0 && drawing.minX + x <= maxX && !limit_reached; x = columns.nextSetBit(x + 1)) {
-                    addGuideCell(new BlockPos(drawing.minX + x, floor, z), eye, range);
+            block_buffer.min_y = drawing.minY;
+            block_buffer.max_y = drawing.maxY;
+            double eyeU = ChalkGeometry.u(eye, face);
+            double eyeV = ChalkGeometry.v(eye, face);
+            int minU = (int) Math.floor(eyeU - range);
+            int maxU = (int) Math.floor(eyeU + range);
+            int minV = (int) Math.floor(eyeV - range);
+            int maxV = (int) Math.floor(eyeV + range);
+            int drawMinU = drawing.minU();
+            for (int v = Math.max(minV, drawing.minV()); v <= Math.min(maxV, drawing.maxV()) && !limit_reached; v++) {
+                BitSet columns = ChalkGeometry.fillRow(drawing, v);
+                for (int u = columns.nextSetBit(Math.max(0, minU - drawMinU));
+                        u >= 0 && drawMinU + u <= maxU && !limit_reached; u = columns.nextSetBit(u + 1)) {
+                    addGuideCell(ChalkGeometry.pos(face, drawMinU + u, v, planeW), eye, range);
                 }
             }
         } else {
-            List<BlockPos> line = ChalkGeometry.line(points.get(guide.edge()), guide.drawing().edgeEnd(guide.edge()));
+            BlockPos start = points.get(guide.edge());
+            BlockPos end = drawing.edgeEnd(guide.edge());
+            int minY = Math.min(start.getY(), end.getY());
+            int maxY = Math.max(start.getY(), end.getY());
+            int endOffsetY = face.getStepY() * (height - 1);
+            block_buffer.min_y = Math.min(minY, minY + endOffsetY);
+            block_buffer.max_y = Math.max(maxY, maxY + endOffsetY);
+            List<BlockPos> line = ChalkGeometry.line(start, end, face);
             for (int layer = 0; layer < height && !limit_reached; layer++) {
                 for (BlockPos cell : line) {
-                    addGuideCell(cell.above(layer), eye, range);
+                    addGuideCell(cell.relative(face, layer), eye, range);
                     if (limit_reached) break;
                 }
             }

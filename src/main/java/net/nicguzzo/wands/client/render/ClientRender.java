@@ -307,10 +307,19 @@ public class ClientRender {
         int height = ExtrudeClient.height(client);
         boolean selectionChanged = !selection.equals(shownExtrusion)
                 || shownExtrusionWand != stack || shownExtrusionHeight != height;
+        Direction face = selection.face();
+        int dx = face.getStepX() * (height - 1), dz = face.getStepZ() * (height - 1);
+        int minX = Math.min(Math.min(selection.from().getX(), selection.to().getX()),
+                Math.min(selection.from().getX() + dx, selection.to().getX() + dx));
+        int maxX = Math.max(Math.max(selection.from().getX(), selection.to().getX()),
+                Math.max(selection.from().getX() + dx, selection.to().getX() + dx));
+        int minZ = Math.min(Math.min(selection.from().getZ(), selection.to().getZ()),
+                Math.min(selection.from().getZ() + dz, selection.to().getZ() + dz));
+        int maxZ = Math.max(Math.max(selection.from().getZ(), selection.to().getZ()),
+                Math.max(selection.from().getZ() + dz, selection.to().getZ() + dz));
         // Keep the last known ghost blocks when walking beyond the client's loaded terrain.
         if (selectionChanged || ((force || wand.force_render) && (!ExtrudeClient.isLocked()
-                || WandUtils.areChunksLoaded(client.level, selection.from().getX(), selection.from().getZ(),
-                        selection.to().getX(), selection.to().getZ())))) {
+                || WandUtils.areChunksLoaded(client.level, minX, minZ, maxX, maxZ)))) {
             wand.doExtrude(player, client.level, stack, (WandItem) stack.getItem(), selection,
                     height);
             wand.force_render = false;
@@ -354,7 +363,7 @@ public class ClientRender {
         if (force || wand.force_render || shownGuide == null || shownGuideWand != stack
                 || shownGuideHeight != height || shownGuide.drawing() != guide.drawing()
                 || shownGuide.edge() != guide.edge() || !shownGuide.hit().getBlockPos().equals(anchor)) {
-            wand.doGuide(player, client.level, client.level.getBlockState(anchor), anchor, Direction.UP,
+            wand.doGuide(player, client.level, client.level.getBlockState(anchor), anchor, guide.drawing().face(),
                     hit.getLocation(), stack, (WandItem) stack.getItem(), guide, height,
                     ChalkTargeting.wandRange(player));
             wand.force_render = false;

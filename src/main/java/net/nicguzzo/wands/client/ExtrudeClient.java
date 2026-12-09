@@ -3,12 +3,14 @@ package net.nicguzzo.wands.client;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.nicguzzo.wands.WandsMod.WandKeys;
+import net.nicguzzo.wands.chalk.ChalkGeometry;
 import net.nicguzzo.wands.chalk.ChalkLayout;
 import net.nicguzzo.wands.chalk.ChalkTargeting;
 import net.nicguzzo.wands.client.render.ClientRender;
@@ -190,7 +192,10 @@ public final class ExtrudeClient {
 
     public static boolean highlightRaised() {
         ExtrudeSelection selected = selection();
-        return selected != null && selected.anchor().getY() >= selected.from().getY();
+        if (selected == null) return false;
+        Direction face = selected.face();
+        int step = face.getAxisDirection().getStep();
+        return (ChalkGeometry.w(selected.anchor(), face) - ChalkGeometry.w(selected.from(), face)) * step >= 0;
     }
 
     public static boolean hud(GuiGraphicsExtractor gui) {
@@ -205,7 +210,11 @@ public final class ExtrudeClient {
         }
 
         boolean locked = isLocked();
-        draw(gui, client, Compat.translatable(locked ? "extrude.wands.build" : "extrude.wands.lock"),
+        boolean up = selected.face() == Direction.UP;
+        String actionKey = locked
+                ? (up ? "extrude.wands.build" : "extrude.wands.build_outward")
+                : (up ? "extrude.wands.lock" : "extrude.wands.lock_outward");
+        draw(gui, client, Compat.translatable(actionKey),
                 y, locked ? 0xFFD7FFE9 : 0xFFF0E5D2);
         ExtrudePreview preview = ClientRender.wand.extrudePreview;
         if (preview.deferred() > 0 || !preview.obstructed().isEmpty()) {

@@ -4,6 +4,7 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
@@ -253,10 +254,17 @@ public final class ChalkClient {
             } else if (target.snap() == ChalkTargeting.Snap.RESUME) {
                 hint = Compat.translatable("chalk.wands.resume");
             } else if (active != null) {
-                int terrainY = target.hit().getBlockPos().relative(target.hit().getDirection()).getY();
-                if (terrainY != target.point().getY()) {
-                    hint = Compat.translatable("chalk.wands.corner_height", distance(active, target),
-                            target.point().getY(), terrainY);
+                Direction face = active.face();
+                int surfaceCoord = ChalkGeometry.w(target.hit().getBlockPos().relative(target.hit().getDirection()), face);
+                int guideCoord = ChalkGeometry.w(target.point(), face);
+                if (surfaceCoord != guideCoord) {
+                    if (face == Direction.UP) {
+                        hint = Compat.translatable("chalk.wands.corner_height", distance(active, target),
+                                guideCoord, surfaceCoord);
+                    } else {
+                        hint = Compat.translatable("chalk.wands.corner_plane", distance(active, target),
+                                face.getAxis().getName().toUpperCase(Locale.ROOT), guideCoord, surfaceCoord);
+                    }
                 } else {
                     hint = Compat.translatable("chalk.wands.corner", distance(active, target));
                 }
@@ -271,7 +279,9 @@ public final class ChalkClient {
         } else if (renderedBuild.fill()) {
             hint = Compat.translatable("chalk.wands.fill");
         } else {
-            hint = Compat.translatable("chalk.wands.build_line", height,
+            String key = renderedBuild.drawing().face() == Direction.UP
+                    ? "chalk.wands.build_line" : "chalk.wands.build_line_depth";
+            hint = Compat.translatable(key, height,
                     WandsModClient.getKeyName(WandKeys.M_DEC), WandsModClient.getKeyName(WandKeys.M_INC));
         }
 
@@ -300,7 +310,9 @@ public final class ChalkClient {
     }
 
     private static String distance(ChalkLayout.Drawing drawing, ChalkTargeting.Target target) {
-        double length = ChalkGeometry.surface(drawing.last()).distanceTo(ChalkGeometry.surface(target.point()));
+        Direction face = drawing.face();
+        double length = ChalkGeometry.surface(drawing.last(), face)
+                .distanceTo(ChalkGeometry.surface(target.point(), face));
         return String.format(Locale.ROOT, "%.1f", length);
     }
 }

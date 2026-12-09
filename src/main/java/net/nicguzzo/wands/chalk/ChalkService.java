@@ -97,7 +97,7 @@ public final class ChalkService {
                 if (target != null) {
                     BlockHitResult hit = target.hit();
                     BlockPos anchor = hit.getBlockPos();
-                    wand.doGuide(player, level, level.getBlockState(anchor), anchor, Direction.UP, hit.getLocation(),
+                    wand.doGuide(player, level, level.getBlockState(anchor), anchor, target.drawing().face(), hit.getLocation(),
                             held, item, target, wand.chalkHeight, range);
                     WandsMod.send_state(player, wand);
                 }
@@ -151,7 +151,7 @@ public final class ChalkService {
         if (target == null || !target.valid()) return false;
         if (target.snap() == ChalkTargeting.Snap.RESUME) return layout.resume(target.drawing(), target.point());
         boolean stroke = layout.active() != null;
-        boolean changed = layout.applyPoint(target.point(), color);
+        boolean changed = layout.applyPoint(target.point(), color, target.face());
         if (changed && stroke && !Compat.is_creative(player)) {
             //?if >=1.21.1 {
             player.getMainHandItem().hurtAndBreak(1, player, EquipmentSlot.MAINHAND);

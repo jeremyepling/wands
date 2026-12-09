@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.List;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -17,9 +18,13 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.chalk.ChalkColor;
+import net.nicguzzo.wands.chalk.ChalkGeometry;
+import net.nicguzzo.wands.chalk.ChalkLayout;
 import net.nicguzzo.wands.chalk.ChalkService;
 import net.nicguzzo.wands.chalk.ChalkTargeting;
 import net.nicguzzo.wands.extrude.ExtrudeGeometry;
+import net.nicguzzo.wands.extrude.ExtrudeSelection;
+import net.nicguzzo.wands.items.WandItem;
 
 public class ExtrudeGameTests implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
@@ -405,6 +410,205 @@ public class ExtrudeGameTests implements FabricGameTest {
                 for (int z = -4; z <= 4; z++) {
                     for (int y = -1; y <= 2; y++) {
                         level.setBlockAndUpdate(junction.offset(x, y, z), Blocks.AIR.defaultBlockState());
+                    }
+                }
+            }
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void extrudeAllSixNormalsOutwardConnectedDiagonalsAndSelectionSerialization(GameTestHelper test) {
+        for (Direction face : Direction.values()) {
+            BlockPos first = new BlockPos(-7, 18, -11);
+            BlockPos last = ChalkGeometry.pos(face,
+                    ChalkGeometry.u(first, face) + 5,
+                    ChalkGeometry.v(first, face) - 3,
+                    ChalkGeometry.w(first, face));
+            var footprint = ExtrudeGeometry.footprint(first, last, face);
+            test.assertTrue(footprint.size() == 9 && new HashSet<>(footprint).size() == 9,
+                    "A 5x3 diagonal on " + face + " must produce nine unique connected cells");
+            test.assertTrue(footprint.containsAll(List.of(first, last)),
+                    "Both endpoints must be present in the footprint on " + face);
+            for (int i = 1; i < footprint.size(); i++) {
+                test.assertTrue(footprint.get(i - 1).distManhattan(footprint.get(i)) == 1,
+                        "Diagonal cells must be face-connected on " + face);
+            }
+            test.assertTrue(footprint.equals(ExtrudeGeometry.footprint(last, first, face)),
+                    "Reversing endpoints must produce the exact same connected raster on " + face);
+
+            var depthOne = ExtrudeGeometry.wall(first, last, face, 1);
+            test.assertTrue(depthOne.equals(footprint),
+                    "Depth 1 must use only the first exterior layer on " + face);
+
+            var depthThree = ExtrudeGeometry.wall(first, last, face, 3);
+            test.assertTrue(depthThree.size() == 27 && new HashSet<>(depthThree).size() == 27,
+                    "Depth 3 must produce 27 unique cells on " + face);
+            for (BlockPos cell : footprint) {
+                test.assertTrue(depthThree.contains(cell)
+                                && depthThree.contains(cell.relative(face, 1))
+                                && depthThree.contains(cell.relative(face, 2)),
+                        "Depth 3 must extrude outward along " + face);
+                test.assertFalse(depthThree.contains(cell.relative(face.getOpposite())),
+                        "Extrude must never include the anchor surface behind " + face);
+            }
+
+            // Selection serialization round-trips each signed face.
+            var selection = new ExtrudeSelection(0, 0, first, last, first.relative(face.getOpposite()), face);
+            var decoded = ExtrudeSelection.decode(selection.encode());
+            test.assertTrue(selection.equals(decoded) && decoded.length() == 9,
+                    "ExtrudeSelection must round-trip face " + face + " and compute planar length");
+        }
+
+        // Legacy 11-int ExtrudeSelection decodes with Direction.UP.
+        int[] legacy = {0, 0, 1, 2, 3, 5, 2, 3, 1, 1, 3};
+        var decodedLegacy = ExtrudeSelection.decode(legacy);
+        test.assertTrue(decodedLegacy != null && decodedLegacy.face() == Direction.UP
+                        && decodedLegacy.from().equals(new BlockPos(1, 2, 3)),
+                "Legacy 11-int ExtrudeSelection must default to Direction.UP");
+        int[] badFace = {0, 0, 1, 2, 3, 5, 2, 3, 1, 1, 3, 99};
+        test.assertTrue(ExtrudeSelection.decode(badFace) == null,
+                "Invalid face ID in ExtrudeSelection must be rejected");
+
+        // Server-side face verification distinguishes overlapping guides on opposite faces.
+        BlockPos a = new BlockPos(4, 20, 4), b = new BlockPos(8, 20, 4);
+        var layout = new ChalkLayout();
+        layout.applyPoint(a, Direction.NORTH);
+        layout.applyPoint(b, Direction.NORTH);
+        layout.finish();
+        var wrongFaceSelection = new ExtrudeSelection(0, 0, a, b, a.north(), Direction.SOUTH);
+        var rightFaceSelection = new ExtrudeSelection(0, 0, a, b, a.south(), Direction.NORTH);
+        test.assertTrue(wrongFaceSelection.resolve(layout) == null,
+                "Locked selection must fail verification when source drawing has the opposite face");
+        test.assertTrue(rightFaceSelection.resolve(layout) == layout.drawings().getFirst(),
+                "Locked selection must resolve when source drawing matches face and endpoints");
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void extrudeSixFacesPreviewPlacementConsistencyAndNoSupportReplacement(GameTestHelper test) {
+        var level = test.getLevel();
+        ServerPlayer player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.CREATIVE);
+        ItemStack wandStack = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "diamond_wand")));
+        WandProps.setMode(wandStack, WandProps.Mode.EXTRUDE);
+        WandProps.setAction(wandStack, WandProps.Action.PLACE);
+        WandProps.setVal(wandStack, WandProps.Value.REACH_DISTANCE, 10);
+        player.setItemInHand(InteractionHand.MAIN_HAND, wandStack);
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_PLANKS));
+        var wand = PlayerWand.get(player);
+        var wandItem = (WandItem) wandStack.getItem();
+
+        BlockPos base = test.absolutePos(new BlockPos(4, 36, 4));
+        // Keep player away from placement boxes so player bounding box never blocks cells.
+        player.setPos(base.getX() - 6.5, base.getY(), base.getZ() - 6.5);
+        try {
+            // 1. Verify all 6 signed normals: depth 1, depth 3, exact raster consistency, and no support replacement.
+            for (Direction face : Direction.values()) {
+                BlockPos end = ChalkGeometry.pos(face,
+                        ChalkGeometry.u(base, face) + 2,
+                        ChalkGeometry.v(base, face) + 1,
+                        ChalkGeometry.w(base, face));
+                var footprint = ExtrudeGeometry.footprint(base, end, face);
+                for (BlockPos cell : footprint) {
+                    level.setBlockAndUpdate(cell.relative(face.getOpposite()), Blocks.STONE.defaultBlockState());
+                }
+                var selection = new ExtrudeSelection(0, 0, base, end, base.relative(face.getOpposite()), face);
+                wand.doExtrude(player, level, wandStack, wandItem, selection, 1);
+                for (BlockPos cell : footprint) {
+                    test.assertTrue(level.getBlockState(cell).is(Blocks.OAK_PLANKS),
+                            "Depth 1 should place in the first exterior layer for " + face);
+                    test.assertTrue(level.getBlockState(cell.relative(face, 1)).isAir(),
+                            "Depth 1 must not extrude past the first exterior layer for " + face);
+                    test.assertTrue(level.getBlockState(cell.relative(face.getOpposite())).is(Blocks.STONE),
+                            "Depth 1 must never replace anchor surface for " + face);
+                }
+
+                var expected = ExtrudeGeometry.wall(base, end, face, 3);
+                wand.doExtrude(player, level, wandStack, wandItem, selection, 3);
+                for (BlockPos cell : expected) {
+                    test.assertTrue(level.getBlockState(cell).is(Blocks.OAK_PLANKS),
+                            "Depth 3 placement must match ExtrudeGeometry.wall cell " + cell + " on " + face);
+                }
+                for (BlockPos cell : footprint) {
+                    test.assertTrue(level.getBlockState(cell.relative(face, 3)).isAir(),
+                            "Depth 3 must stop after three outward layers for " + face);
+                    test.assertTrue(level.getBlockState(cell.relative(face.getOpposite())).is(Blocks.STONE),
+                            "Depth 3 must never replace anchor surface for " + face);
+                }
+                for (BlockPos cell : expected) level.setBlockAndUpdate(cell, Blocks.AIR.defaultBlockState());
+                for (BlockPos cell : footprint) level.setBlockAndUpdate(cell.relative(face.getOpposite()), Blocks.AIR.defaultBlockState());
+            }
+
+            // 2. Player targets a side wall (NORTH) and underside ceiling (DOWN) with overlapping opposite-face guide.
+            BlockPos wallStart = base.offset(0, 0, 3);
+            BlockPos wallEnd = wallStart.east(2).above();
+            for (int x = 0; x <= 2; x++) {
+                for (int y = 0; y <= 1; y++) {
+                    level.setBlockAndUpdate(wallStart.offset(x, y, 1), Blocks.STONE.defaultBlockState());
+                }
+            }
+            var layout = ChalkService.layout(player);
+            // Opposite-face SOUTH guide at the same coordinates, followed by the target NORTH guide.
+            layout.applyPoint(wallStart, Direction.SOUTH);
+            layout.applyPoint(wallEnd, Direction.SOUTH);
+            layout.finish();
+            layout.applyPoint(wallStart, Direction.NORTH);
+            layout.applyPoint(wallEnd, Direction.NORTH);
+            layout.finish();
+
+            WandProps.setVal(wandStack, WandProps.Value.EXTRUDE_HEIGHT, 2);
+            player.setPos(wallStart.getX() + 1.5, wallStart.getY(), wallStart.getZ() - 3.5);
+            aim(player, new Vec3(wallStart.getX() + 1.5, wallStart.getY() + 0.95, wallStart.getZ() + 1.0));
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(wand.extrusion != null && wand.extrusion.selection().face() == Direction.NORTH,
+                    "Targeting the NORTH wall face must lock the NORTH guide, not the opposite SOUTH guide");
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            for (BlockPos cell : ExtrudeGeometry.wall(wallStart, wallEnd, Direction.NORTH, 2)) {
+                test.assertTrue(level.getBlockState(cell).is(Blocks.OAK_PLANKS),
+                        "Locked NORTH wall should extrude two blocks north at " + cell);
+            }
+            for (int x = 0; x <= 2; x++) {
+                for (int y = 0; y <= 1; y++) {
+                    test.assertTrue(level.getBlockState(wallStart.offset(x, y, 1)).is(Blocks.STONE),
+                            "NORTH extrusion must never replace the stone support wall");
+                }
+            }
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(wand.extrusion != null && wand.extrusion.selection().face() == Direction.NORTH,
+                    "Targeting the partially built NORTH extrusion must still lock the NORTH guide");
+            press(player, WandsMod.WandKeys.EXTRUDE_CANCEL);
+
+            // Underside ceiling (DOWN) targeting and outward downward extrusion.
+            BlockPos ceilStart = base.offset(0, 4, 0);
+            BlockPos ceilEnd = ceilStart.east(2);
+            for (int x = 0; x <= 2; x++) {
+                level.setBlockAndUpdate(ceilStart.offset(x, 1, 0), Blocks.STONE.defaultBlockState());
+            }
+            layout.applyPoint(ceilStart, Direction.DOWN);
+            layout.applyPoint(ceilEnd, Direction.DOWN);
+            layout.finish();
+            player.setPos(ceilStart.getX() + 1.5, ceilStart.getY() - 3.5, ceilStart.getZ() + 0.5);
+            aim(player, Vec3.atCenterOf(ceilStart.east().above()).add(0, -0.5, 0));
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(wand.extrusion != null && wand.extrusion.selection().face() == Direction.DOWN,
+                    "Targeting the ceiling underside must lock the DOWN guide");
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            for (BlockPos cell : ExtrudeGeometry.wall(ceilStart, ceilEnd, Direction.DOWN, 2)) {
+                test.assertTrue(level.getBlockState(cell).is(Blocks.OAK_PLANKS),
+                        "Locked DOWN ceiling should extrude two blocks downward at " + cell);
+            }
+            for (int x = 0; x <= 2; x++) {
+                test.assertTrue(level.getBlockState(ceilStart.offset(x, 1, 0)).is(Blocks.STONE),
+                        "DOWN extrusion must never replace the stone ceiling");
+            }
+            test.succeed();
+        } finally {
+            for (int x = -4; x <= 6; x++) {
+                for (int y = -4; y <= 6; y++) {
+                    for (int z = -4; z <= 6; z++) {
+                        level.setBlockAndUpdate(base.offset(x, y, z), Blocks.AIR.defaultBlockState());
                     }
                 }
             }
