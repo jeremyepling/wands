@@ -28,13 +28,19 @@ public final class ChalkTargeting {
     private ChalkTargeting() {}
 
     public static BlockHitResult clip(Level level, Player player, double range) {
+        return clip(level, player, range, ClipContext.Block.COLLIDER);
+    }
+
+    public static BlockHitResult clip(Level level, Player player, double range, ClipContext.Block shape) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle();
-        double available = loadedRange(level, eye, look, range);
+        // Vanilla shape clipping uses an open endpoint. Trace just past it, then check the actual hit.
+        double available = loadedRange(level, eye, look, range + 0.0001);
         if (available <= 0) return null;
         BlockHitResult hit = level.clip(new ClipContext(eye, eye.add(look.scale(available)),
-                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
-        return hit.getType() == HitResult.Type.BLOCK ? hit : null;
+                shape, ClipContext.Fluid.NONE, player));
+        return hit.getType() == HitResult.Type.BLOCK && eye.distanceToSqr(hit.getLocation()) <= range * range
+                ? hit : null;
     }
 
     private static double loadedRange(Level level, Vec3 eye, Vec3 look, double range) {
