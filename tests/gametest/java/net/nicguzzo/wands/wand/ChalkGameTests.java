@@ -651,7 +651,7 @@ public class ChalkGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void chalkCloseOutlinePreferenceValidationAndMigration(GameTestHelper test) {
+    public void chalkImmediateClosureAndV4PopupMigration(GameTestHelper test) {
         var level = test.getLevel();
         var player = test.makeMockServerPlayerInLevel();
         PlayerWand.add_player(player);
@@ -664,7 +664,6 @@ public class ChalkGameTests implements FabricGameTest {
         BlockPos p1 = origin.east(3);
         BlockPos p2 = origin.east(3).south(3);
         BlockPos p3 = origin.south(3);
-        BlockPos wrongTarget = origin.east(2).south(1);
         try {
             for (int x = 0; x <= 4; x++) {
                 for (int z = 0; z <= 4; z++) {
@@ -683,56 +682,22 @@ public class ChalkGameTests implements FabricGameTest {
                             && chalk.getDamageValue() == 3,
                     "Four open corners should remain active and spend three durability");
 
-            // Aiming at a nearby non-closing block must reject the close command without spending durability.
-            aim(player, Vec3.atBottomCenterOf(wrongTarget).add(0, -0.002, 0));
-            press(player, WandsMod.WandKeys.CHALK_CLOSE_TOGETHER);
-            test.assertTrue(layout.active() != null && !layout.drawings().getFirst().closed()
-                            && chalk.getDamageValue() == 3,
-                    "Close request aimed at a wrong nearby target must be rejected with zero durability cost");
-
-            // Forged close request with Chalk only in offhand must be rejected.
+            // Legacy popup key ordinals must be safely ignored with zero durability cost.
             aim(player, Vec3.atBottomCenterOf(p0).add(0, -0.002, 0));
-            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_PICKAXE));
-            player.setItemInHand(InteractionHand.OFF_HAND, chalk);
             press(player, WandsMod.WandKeys.CHALK_CLOSE_TOGETHER);
-            test.assertTrue(layout.active() != null && !layout.drawings().getFirst().closed()
-                            && chalk.getDamageValue() == 3,
-                    "Close request without Chalk in main hand must be rejected");
-
-            // Ordinary CHALK_DRAW aimed at the valid first point must keep the outline open without spending durability.
-            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
-            player.setItemInHand(InteractionHand.MAIN_HAND, chalk);
-            press(player, WandsMod.WandKeys.CHALK_DRAW);
-            test.assertTrue(layout.active() != null && !layout.drawings().getFirst().closed()
-                            && chalk.getDamageValue() == 3,
-                    "Ordinary CHALK_DRAW on a closing snap must keep the outline open and preserve durability");
-
-            // Valid closing snap with Chalk in main hand closes with extrudeTogether = true.
-            press(player, WandsMod.WandKeys.CHALK_CLOSE_TOGETHER);
-            test.assertTrue(layout.active() == null && layout.drawings().getFirst().closed()
-                            && layout.drawings().getFirst().extrudeTogether()
-                            && chalk.getDamageValue() == 4,
-                    "Valid CHALK_CLOSE_TOGETHER must close the outline, preserve preference, and spend 1 durability");
-
-            // Repeating close when no drawing is active must be ignored.
-            press(player, WandsMod.WandKeys.CHALK_CLOSE_TOGETHER);
-            test.assertTrue(chalk.getDamageValue() == 4, "Closing with no active outline must cost no durability");
-
-            // Erasing an edge reopens and clears extrudeTogether; re-closing with SEPARATE sets edge-by-edge.
-            test.assertTrue(layout.erase(0, 0) && !layout.drawings().getFirst().closed()
-                            && !layout.drawings().getFirst().extrudeTogether(),
-                    "Erasing an edge of a together outline must reopen it and reset extrudeTogether");
-            BlockPos reopenFirst = layout.drawings().getFirst().first();
-            BlockPos reopenLast = layout.drawings().getFirst().last();
-            test.assertTrue(layout.resume(0, reopenLast), "Resuming the reopened outline should succeed");
-            aim(player, Vec3.atBottomCenterOf(reopenFirst).add(0, -0.002, 0));
             press(player, WandsMod.WandKeys.CHALK_CLOSE_SEPARATE);
-            test.assertTrue(layout.active() == null && layout.drawings().getFirst().closed()
-                            && !layout.drawings().getFirst().extrudeTogether()
-                            && chalk.getDamageValue() == 5,
-                    "Closing with CHALK_CLOSE_SEPARATE must store edge-by-edge preference");
+            test.assertTrue(layout.active() != null && !layout.drawings().getFirst().closed()
+                            && chalk.getDamageValue() == 3,
+                    "Obsolete popup close ordinals must be ignored without mutating the outline or spending durability");
 
-            // Persistence migration: v1, v2, and v3 closed drawings default to edge-by-edge.
+            // Ordinary CHALK_DRAW aimed at the first point closes immediately and spends 1 durability.
+            press(player, WandsMod.WandKeys.CHALK_DRAW);
+            test.assertTrue(layout.active() == null && layout.drawings().getFirst().closed()
+                            && layout.drawings().getFirst().edgeCount() == 4
+                            && chalk.getDamageValue() == 4,
+                    "Right-clicking the first point with CHALK_DRAW must close immediately and spend 1 durability");
+
+            // Persistence migration: v1, v2, v3, and v4 (including old flag 2 closed-together) all load cleanly.
             int[] v1Closed = {1, -1, 1, 1, 3, 0, 5, 0, 4, 5, 0, 4, 5, 4};
             int[] v2Closed = {2, -1, 1, 1, 3, 0, 5, 0, 4, 5, 0, 4, 5, 4,
                     ChalkColor.WHITE.id(), ChalkColor.RED.id(), ChalkColor.YELLOW.id()};
@@ -741,33 +706,48 @@ public class ChalkGameTests implements FabricGameTest {
                     ChalkColor.WHITE.id(), ChalkColor.RED.id(), ChalkColor.YELLOW.id()};
             for (int[] legacy : List.of(v1Closed, v2Closed, v3Closed)) {
                 var migrated = ChalkLayout.load(legacy);
-                test.assertTrue(migrated.drawings().size() == 1 && migrated.drawings().getFirst().closed()
-                                && !migrated.drawings().getFirst().extrudeTogether(),
-                        "Legacy saved closed drawings must default to edge-by-edge");
+                test.assertTrue(migrated.drawings().size() == 1 && migrated.drawings().getFirst().closed(),
+                        "Legacy v1-v3 closed drawings must migrate as closed outlines");
             }
             int[] invalidV3Flag = {3, -1, 1, 2, ChalkGeometry.faceId(Direction.UP), 3,
                     0, 5, 0, 4, 5, 0, 4, 5, 4,
                     ChalkColor.WHITE.id(), ChalkColor.RED.id(), ChalkColor.YELLOW.id()};
             test.assertTrue(ChalkLayout.load(invalidV3Flag).drawings().isEmpty(),
-                    "Flag 2 must be rejected in v3 persistence data");
+                    "Flag 2 must still be rejected in v3 persistence data");
 
-            // V4 round-trip preserves together, separate, open, faces, and colors.
-            var v4 = new ChalkLayout();
-            v4.applyPoint(p0, ChalkColor.RED, Direction.NORTH);
-            v4.applyPoint(p0.east(3), ChalkColor.YELLOW, Direction.NORTH);
-            v4.applyPoint(p0.east(3).above(3), ChalkColor.GREEN, Direction.NORTH);
-            v4.applyPoint(p0, ChalkColor.PURPLE, Direction.NORTH, true);
-            v4.applyPoint(p0, ChalkColor.WHITE, Direction.DOWN);
-            v4.applyPoint(p1, ChalkColor.WHITE, Direction.DOWN);
-            v4.applyPoint(p2, ChalkColor.WHITE, Direction.DOWN);
-            v4.applyPoint(p0, ChalkColor.WHITE, Direction.DOWN, false);
-            var restored = ChalkLayout.load(v4.save());
-            test.assertTrue(restored.drawings().equals(v4.drawings())
-                            && restored.drawings().get(0).extrudeTogether()
-                            && restored.drawings().get(0).face() == Direction.NORTH
-                            && !restored.drawings().get(1).extrudeTogether()
-                            && restored.drawings().get(1).face() == Direction.DOWN,
-                    "V4 persistence must preserve per-drawing extrudeTogether preference and faces");
+            // V4 save with flag 2 (old closed-together), flag 1 (closed-separate), and flag 0 (open) preserves
+            // drawings, colors, signed faces, and geometry while discarding the closed-together flag.
+            int[] v4PopupSave = {
+                    4, -1, 3,
+                    2, ChalkGeometry.faceId(Direction.NORTH), 3,
+                    0, 5, 0, 4, 5, 0, 4, 8, 0,
+                    ChalkColor.RED.id(), ChalkColor.YELLOW.id(), ChalkColor.PURPLE.id(),
+                    1, ChalkGeometry.faceId(Direction.DOWN), 3,
+                    1, 10, 1, 5, 10, 1, 5, 10, 5,
+                    ChalkColor.GREEN.id(), ChalkColor.GREEN.id(), ChalkColor.LIGHT_BLUE.id(),
+                    0, ChalkGeometry.faceId(Direction.EAST), 2,
+                    3, 4, 1, 3, 7, 4,
+                    ChalkColor.WHITE.id()
+            };
+            var migratedV4 = ChalkLayout.load(v4PopupSave);
+            test.assertTrue(migratedV4.drawings().size() == 3, "V4 migration must preserve all three drawings");
+            var d0 = migratedV4.drawings().get(0);
+            var d1 = migratedV4.drawings().get(1);
+            var d2 = migratedV4.drawings().get(2);
+            test.assertTrue(d0.closed() && d0.face() == Direction.NORTH
+                            && d0.points().equals(List.of(new BlockPos(0, 5, 0), new BlockPos(4, 5, 0), new BlockPos(4, 8, 0)))
+                            && d0.edgeColor(0) == ChalkColor.RED && d0.edgeColor(1) == ChalkColor.YELLOW && d0.edgeColor(2) == ChalkColor.PURPLE,
+                    "V4 flag-2 drawing must keep geometry, signed face, colors, and closed state");
+            test.assertTrue(d1.closed() && d1.face() == Direction.DOWN
+                            && d1.edgeColor(0) == ChalkColor.GREEN && d1.edgeColor(2) == ChalkColor.LIGHT_BLUE,
+                    "V4 flag-1 drawing must keep geometry, signed face, colors, and closed state");
+            test.assertTrue(!d2.closed() && d2.face() == Direction.EAST && d2.edgeColor(0) == ChalkColor.WHITE,
+                    "V4 flag-0 open drawing must keep geometry, signed face, and color");
+
+            int[] resaved = migratedV4.save();
+            test.assertTrue(resaved[0] == 3, "Resaving migrated v4 data should write clean v3 format without extrusion choice");
+            test.assertTrue(ChalkLayout.load(resaved).drawings().equals(migratedV4.drawings()),
+                    "Resaved migrated v4 drawings must round-trip identically");
             test.succeed();
         } finally {
             for (int x = 0; x <= 4; x++) {

@@ -18,12 +18,37 @@ import net.nicguzzo.wands.wand.PlayerWand;
 import net.nicguzzo.wands.wand.Wand;
 import net.nicguzzo.wands.wand.WandProps;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public final class ExtrudeService {
     public static final String SYNC_KEY = "ExtrudeSelection";
     private static final String HEIGHT = "Height";
 
     public record Lock(Level level, ItemStack stack, ExtrudeSelection selection,
-                       ChalkLayout.Drawing source, WandProps.Mode mode, WandProps.Action action) {}
+                       List<ChalkLayout.Drawing> sources, WandProps.Mode mode, WandProps.Action action) {
+        public static Lock create(Level level, ItemStack stack, ExtrudeSelection selection,
+                                  ChalkLayout layout, WandProps.Mode mode, WandProps.Action action) {
+            List<ChalkLayout.Drawing> snapshot = new ArrayList<>(selection.edgeCount());
+            for (ExtrudeSelection.EdgeRef ref : selection.edges()) {
+                snapshot.add(layout.drawings().get(ref.drawing()));
+            }
+            return new Lock(level, stack, selection, List.copyOf(snapshot), mode, action);
+        }
+
+        public boolean matches(ChalkLayout layout) {
+            if (selection.resolve(layout) == null) return false;
+            List<ExtrudeSelection.EdgeRef> refs = selection.edges();
+            if (refs.size() != sources.size()) return false;
+            for (int i = 0; i < refs.size(); i++) {
+                int di = refs.get(i).drawing();
+                if (di < 0 || di >= layout.drawings().size() || layout.drawings().get(di) != sources.get(i)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
 
     private ExtrudeService() {}
 
@@ -57,18 +82,20 @@ public final class ExtrudeService {
 
         Level level = Compat.player_level(player);
         ChalkLayout layout = ChalkService.layout(player);
-        if (lock != null && (!sameTool(player, lock) || lock.selection().resolve(layout) != lock.source())) {
+        if (lock != null && (!sameTool(player, lock) || !lock.matches(layout))) {
             wand.extrusion = null;
             lock = null;
         }
 
         switch (command) {
-            case EXTRUDE_LOCK -> {
+            case EXTRUDE_LOCK, EXTRUDE_LOCK_CONNECTED -> {
                 if (lock == null) {
                     var target = target(level, player, wand, layout, ChalkService.range());
-                    ExtrudeSelection selection = ExtrudeSelection.from(layout, target);
+                    boolean connected = command == WandKeys.EXTRUDE_LOCK_CONNECTED;
+                    ExtrudeSelection selection = ExtrudeSelection.from(layout, target, connected);
                     if (selection != null) {
-                        wand.extrusion = new Lock(level, stack, selection, target.drawing(), WandProps.getMode(stack), WandProps.getAction(stack));
+                        wand.extrusion = Lock.create(level, stack, selection, layout,
+                                WandProps.getMode(stack), WandProps.getAction(stack));
                     }
                 }
             }

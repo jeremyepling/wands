@@ -96,7 +96,8 @@ public class WandsMod {
         CHALK_DRAW, CHALK_ERASE, CHALK_BUILD, CHALK_HEIGHT_UP, CHALK_HEIGHT_DOWN,
         CHALK_COLOR_NEXT, CHALK_COLOR_PREVIOUS, CHALK_COLOR_SAMPLE,
         EXTRUDE_LOCK, EXTRUDE_HEIGHT_UP, EXTRUDE_HEIGHT_DOWN, EXTRUDE_CONFIRM, EXTRUDE_CANCEL,
-        CHALK_CLOSE_TOGETHER, CHALK_CLOSE_SEPARATE
+        CHALK_CLOSE_TOGETHER, CHALK_CLOSE_SEPARATE,
+        EXTRUDE_LOCK_CONNECTED
     }
 
     /** Client-populated supplier for the wand menu keybind label (safe on dedicated servers). */
@@ -185,10 +186,11 @@ public class WandsMod {
         if (player instanceof ServerPlayer serverPlayer && key >= 0 && key < WandKeys.values().length) {
             WandKeys action = WandKeys.values()[key];
             if (action == WandKeys.CHALK_CLOSE_TOGETHER || action == WandKeys.CHALK_CLOSE_SEPARATE) {
-                ChalkService.handle(serverPlayer, action, shift, alt);
                 return;
             }
-            if (action.ordinal() >= WandKeys.EXTRUDE_LOCK.ordinal()) {
+            if (action == WandKeys.EXTRUDE_LOCK || action == WandKeys.EXTRUDE_LOCK_CONNECTED
+                    || action == WandKeys.EXTRUDE_HEIGHT_UP || action == WandKeys.EXTRUDE_HEIGHT_DOWN
+                    || action == WandKeys.EXTRUDE_CONFIRM || action == WandKeys.EXTRUDE_CANCEL) {
                 ExtrudeService.handle(serverPlayer, action);
                 return;
             }

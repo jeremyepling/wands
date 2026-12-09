@@ -153,9 +153,15 @@ public class WandsModClient {
 
     }
 
+    public record HudHint(String label, String key) {
+        public String formatted() {
+            return (key == null || key.isEmpty()) ? label : label + " [" + key + "]";
+        }
+    }
+
     static public void render_hud(GuiGraphicsExtractor gui){
-        if (ExtrudeClient.hud(gui)) return;
         WandsModClient.render_wand_info(gui);
+        if (ExtrudeClient.hud(gui)) return;
         if (!ChalkClient.hud(gui)) ModeInstructionOverlay.render(gui);
     }
 
@@ -244,8 +250,12 @@ public class WandsModClient {
 
                 boolean pressed = Compat.isKeyDown(window, keyCode);
                 boolean wasPressed = prevKeyState.contains(keyCode);
+                boolean queuedExtrudeToggle = !pressed && !wasPressed
+                        && key == WandsMod.WandKeys.ORIENTATION
+                        && ExtrudeClient.canToggleScope(client)
+                        && km.consumeClick();
 
-                if (pressed && !wasPressed) {
+                if ((pressed && !wasPressed) || queuedExtrudeToggle) {
                     // Skip keys consumed by ModeSelector, BlueprintCarousel, or client-only Handbook
                     if (key == WandsMod.WandKeys.HANDBOOK || ModeSelectorScreen.consumesKey(key) || BlueprintCarouselScreen.consumesKey(key)) continue;
 
@@ -476,10 +486,14 @@ public class WandsModClient {
                         ? Compat.translatable("wands.hud.randomize").getString()
                         : Compat.translatable("wands.hud.rotate").getString() + (rot.isEmpty() ? "" : " " + rot);
 
+                    // Extrude scope hint (manual or contextual Extrude preview / locked state)
+                    HudHint extrudeScope = ExtrudeClient.scopeHint(client);
+                    boolean extrudeInterceptsOrientation = extrudeScope != null && extrudeScope.key() != null && !extrudeScope.key().isEmpty();
+
                     // FULL-only: orientation/plane
                     String orientKey = isFull ? getKeyName(WandsMod.WandKeys.ORIENTATION) : "";
                     String orientText = "";
-                    if (isFull) {
+                    if (isFull && !extrudeInterceptsOrientation) {
                         switch (mode) {
                             case CIRCLE:
                             case FILL:
@@ -615,6 +629,7 @@ public class WandsModClient {
                     // Count lines
                     int lineCount = 1; // mode
                     if (showAction) lineCount++;
+                    if (extrudeScope != null) lineCount++;
                     if (isFull && !orientText.isEmpty()) lineCount++;
                     if (showRotation) lineCount++;
                     if (!p1Text.isEmpty()) lineCount++;
@@ -639,6 +654,7 @@ public class WandsModClient {
 
                     int maxWidth = font.width(modeText);
                     if (showAction) maxWidth = Math.max(maxWidth, font.width(actionText));
+                    if (extrudeScope != null) maxWidth = Math.max(maxWidth, font.width(extrudeScope.formatted()));
                     if (isFull && !orientText.isEmpty()) maxWidth = Math.max(maxWidth, font.width(orientText));
                     if (showRotation) maxWidth = Math.max(maxWidth, font.width(rotLabel + " [" + getKeyName(WandsMod.WandKeys.ROTATE) + "]"));
                     if (!p1Text.isEmpty()) maxWidth = Math.max(maxWidth, font.width(p1Text));
@@ -675,6 +691,16 @@ public class WandsModClient {
                     // Action [H]
                     if (showAction) {
                         drawHudValueWithHint(gui, font, actionStr, actionKey, hudX, currentY);
+                        currentY += lineSpacing;
+                    }
+
+                    // Extrude scope [X] (key shown only when toggle is usable)
+                    if (extrudeScope != null) {
+                        if (extrudeScope.key() != null && !extrudeScope.key().isEmpty()) {
+                            drawHudValueWithHint(gui, font, extrudeScope.label(), extrudeScope.key(), hudX, currentY);
+                        } else {
+                            gui.text(font, extrudeScope.label(), hudX, currentY, ModeInstructionOverlay.TEXT_COLOR);
+                        }
                         currentY += lineSpacing;
                     }
 

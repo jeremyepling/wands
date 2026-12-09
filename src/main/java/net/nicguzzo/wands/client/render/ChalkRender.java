@@ -15,6 +15,7 @@ import net.nicguzzo.wands.chalk.ChalkTargeting;
 import net.nicguzzo.wands.client.ChalkClient;
 import net.nicguzzo.wands.client.ExtrudeClient;
 import net.nicguzzo.wands.compat.Compat;
+import net.nicguzzo.wands.extrude.ExtrudeSelection;
 import net.nicguzzo.wands.items.ChalkItem;
 import net.nicguzzo.wands.utils.Colorf;
 import org.joml.Matrix4f;
@@ -44,7 +45,7 @@ final class ChalkRender {
         ChalkTargeting.Target target = ChalkClient.target();
         ChalkTargeting.Segment erase = ChalkClient.segment();
         ChalkTargeting.BuildTarget build = ChalkClient.build();
-        ChalkTargeting.Segment extrude = ExtrudeClient.highlightedSegment(layout);
+        ExtrudeSelection extrude = ExtrudeClient.highlightedSelection(layout);
         boolean locked = extrude != null && ExtrudeClient.isLocked();
         boolean extrudeRaised = extrude != null && ExtrudeClient.highlightRaised();
         int preview = editing ? 0xE0000000 | ChalkItem.color(client.player.getMainHandItem()).pigment() : 0;
@@ -62,8 +63,7 @@ final class ChalkRender {
                     for (int edge = 0; edge < drawing.edgeCount(); edge++) {
                         boolean erasing = erase != null && erase.drawing() == i && erase.edge() == edge;
                         boolean building = build != null && build.drawing() == drawing && (build.fill() || build.edge() == edge);
-                        boolean extruding = extrude != null && extrude.drawing() == i
-                                && (extrude.edge() == -1 || extrude.edge() == edge);
+                        boolean extruding = extrude != null && extrude.containsEdge(i, edge);
                         Vec3 a = ChalkGeometry.surface(drawing.points().get(edge), face);
                         Vec3 b = ChalkGeometry.surface(drawing.edgeEnd(edge), face);
                         int tint = 0xCE000000 | drawing.edgeColor(edge).pigment();

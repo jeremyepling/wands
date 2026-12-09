@@ -617,7 +617,7 @@ public class ExtrudeGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void extrudeWholeOutlineTogetherVsSeparateDeduplicatesCornersAndInvalidatesOnErase(GameTestHelper test) {
+    public void extrudeConnectedScopeSingleVsGroupDeduplicatesCornersCapsAndInvalidatesOnEdit(GameTestHelper test) {
         var level = test.getLevel();
         ServerPlayer player = test.makeMockServerPlayerInLevel();
         PlayerWand.add_player(player);
@@ -659,28 +659,28 @@ public class ExtrudeGameTests implements FabricGameTest {
             }
 
             var layout = ChalkService.layout(player);
-            // Drawing 0: closed 4x4 square with extrudeTogether = true.
+            // Drawing 0: closed 4x4 WHITE square (no preference stored on Chalk).
             layout.applyPoint(origin, ChalkColor.WHITE, Direction.UP);
             layout.applyPoint(origin.east(3), ChalkColor.WHITE, Direction.UP);
             layout.applyPoint(origin.east(3).south(3), ChalkColor.WHITE, Direction.UP);
             layout.applyPoint(origin.south(3), ChalkColor.WHITE, Direction.UP);
-            layout.applyPoint(origin, ChalkColor.WHITE, Direction.UP, true);
+            layout.applyPoint(origin, ChalkColor.WHITE, Direction.UP);
 
-            // Drawing 1: closed 4x4 square with extrudeTogether = false (edge-by-edge).
+            // Drawing 1: closed 4x4 YELLOW square.
             layout.applyPoint(sepOrigin, ChalkColor.YELLOW, Direction.UP);
             layout.applyPoint(sepOrigin.east(3), ChalkColor.YELLOW, Direction.UP);
             layout.applyPoint(sepOrigin.east(3).south(3), ChalkColor.YELLOW, Direction.UP);
             layout.applyPoint(sepOrigin.south(3), ChalkColor.YELLOW, Direction.UP);
-            layout.applyPoint(sepOrigin, ChalkColor.YELLOW, Direction.UP, false);
+            layout.applyPoint(sepOrigin, ChalkColor.YELLOW, Direction.UP);
 
-            // Lock Drawing 0 (together), move beyond reach, and confirm height 2 -> exact 24 blocks & durability.
+            // Lock Drawing 0 with CONNECTED scope, move beyond reach, and confirm height 2 -> exact 24 blocks & durability.
             player.setPos(origin.getX() + 1.5, origin.getY(), origin.getZ() - 2.5);
             aim(player, origin.east());
-            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
-            test.assertTrue(playerWand.extrusion != null && playerWand.extrusion.selection().whole()
-                            && playerWand.extrusion.selection().edge() == -1
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK_CONNECTED);
+            test.assertTrue(playerWand.extrusion != null && playerWand.extrusion.selection().connected()
+                            && playerWand.extrusion.selection().edgeCount() == 4
                             && playerWand.extrusion.selection().length() == 12,
-                    "Targeting a together outline must lock the whole perimeter");
+                    "Connected lock on a uniform closed square must select all 4 edges with 12 unique columns");
 
             player.setPos(origin.getX() + 1.5, origin.getY(), origin.getZ() - retreat - 0.5);
             player.setYRot(180);
@@ -689,19 +689,19 @@ public class ExtrudeGameTests implements FabricGameTest {
             for (BlockPos cell : squarePerimeter) {
                 test.assertTrue(level.getBlockState(cell).is(Blocks.OAK_PLANKS)
                                 && level.getBlockState(cell.above()).is(Blocks.OAK_PLANKS),
-                        "Together extrusion must place both layers at perimeter cell " + cell);
+                        "Connected extrusion must place both layers at perimeter cell " + cell);
             }
             for (int x = 1; x <= 2; x++) {
                 for (int z = 1; z <= 2; z++) {
                     test.assertTrue(level.getBlockState(origin.offset(x, 0, z)).isAir()
                                     && level.getBlockState(origin.offset(x, 1, z)).isAir(),
-                            "Together extrusion must never fill the interior");
+                            "Connected extrusion must never auto-fill the interior");
                 }
             }
             test.assertTrue(player.getOffhandItem().isEmpty() && diamondWand.getDamageValue() == 24,
                     "Survival stock and durability must charge 24 unique perimeter cells with deduplicated corners");
 
-            // Ordinary Chalk fill still fills the interior of the together outline.
+            // Ordinary Chalk fill still fills the interior of the closed outline.
             player.setGameMode(GameType.CREATIVE);
             WandProps.setMode(diamondWand, WandProps.Mode.DIRECTION);
             WandProps.setAction(diamondWand, WandProps.Action.PLACE);
@@ -711,50 +711,56 @@ public class ExtrudeGameTests implements FabricGameTest {
             aim(player, Vec3.atBottomCenterOf(origin.east().south()).add(0, -0.002, 0));
             press(player, WandsMod.WandKeys.CHALK_BUILD);
             test.assertTrue(level.getBlockState(origin.east().south()).is(Blocks.BIRCH_PLANKS),
-                    "Ordinary Chalk fill must remain intact on a together outline");
+                    "Ordinary Chalk fill must remain intact on a closed outline");
 
-            // Drawing 1 (separate): locks only one edge and builds only that edge.
+            // Single-edge lock on Drawing 1 (default scope): locks only 1 edge, and a queued EXTRUDE_LOCK_CONNECTED
+            // while already locked must NOT silently grow the locked operation.
             WandProps.setMode(diamondWand, WandProps.Mode.EXTRUDE);
             WandProps.setVal(diamondWand, WandProps.Value.EXTRUDE_HEIGHT, 1);
             player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_PLANKS));
             player.setPos(sepOrigin.getX() + 1.5, sepOrigin.getY(), sepOrigin.getZ() - 2.5);
             aim(player, sepOrigin.east());
             press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
-            test.assertTrue(playerWand.extrusion != null && !playerWand.extrusion.selection().whole()
+            test.assertTrue(playerWand.extrusion != null && !playerWand.extrusion.selection().connected()
+                            && playerWand.extrusion.selection().edgeCount() == 1
                             && playerWand.extrusion.selection().edge() == 0,
-                    "Targeting an edge-by-edge outline must lock only one edge");
+                    "Single-edge lock must select only the targeted edge");
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK_CONNECTED);
+            test.assertTrue(playerWand.extrusion != null && !playerWand.extrusion.selection().connected()
+                            && playerWand.extrusion.selection().edgeCount() == 1,
+                    "A queued connected lock request must not silently grow an already locked operation");
             press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
             for (int x = 0; x <= 3; x++) {
                 test.assertTrue(level.getBlockState(sepOrigin.east(x)).is(Blocks.OAK_PLANKS),
-                        "Edge-by-edge extrusion must build the targeted edge");
+                        "Single-edge extrusion must build the targeted edge");
             }
             test.assertTrue(level.getBlockState(sepOrigin.south()).isAir()
                             && level.getBlockState(sepOrigin.east(3).south()).isAir(),
-                    "Edge-by-edge extrusion must not build adjoining edges");
+                    "Single-edge extrusion must not build adjoining edges");
 
-            // Erasing an edge invalidates a previously locked whole outline.
+            // Erasing an edge invalidates a previously locked connected group.
             for (BlockPos cell : squarePerimeter) {
                 level.setBlockAndUpdate(cell, Blocks.AIR.defaultBlockState());
                 level.setBlockAndUpdate(cell.above(), Blocks.AIR.defaultBlockState());
             }
             player.setPos(origin.getX() + 1.5, origin.getY(), origin.getZ() - 2.5);
             aim(player, origin.east());
-            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
-            test.assertTrue(playerWand.extrusion != null && playerWand.extrusion.selection().whole(),
-                    "Whole outline should lock before erase");
-            test.assertTrue(layout.erase(0, 0), "Erasing one edge reopens the together outline");
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK_CONNECTED);
+            test.assertTrue(playerWand.extrusion != null && playerWand.extrusion.selection().connected(),
+                    "Connected group should lock before erase");
+            test.assertTrue(layout.erase(0, 2), "Erasing any edge in the locked group mutates the source drawing");
             press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
             test.assertTrue(playerWand.extrusion == null && level.getBlockState(origin).isAir(),
-                    "Erasing an edge must invalidate a locked whole outline before confirmation");
+                    "Erasing an edge must invalidate a locked connected group before confirmation");
 
-            // Restore and verify wooden wand placement cap (32) + second pass + Creative undo.
-            test.assertTrue(layout.undo(), "Undo should restore the closed together outline");
+            // Restore and verify wooden wand placement cap (32) + second pass + single-transaction Creative undo.
+            test.assertTrue(layout.undo(), "Undo should restore the closed outline");
             ItemStack woodWand = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "wooden_wand")));
             WandProps.setMode(woodWand, WandProps.Mode.EXTRUDE);
             WandProps.setAction(woodWand, WandProps.Action.PLACE);
             WandProps.setVal(woodWand, WandProps.Value.EXTRUDE_HEIGHT, 4);
             player.setItemInHand(InteractionHand.MAIN_HAND, woodWand);
-            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK_CONNECTED);
             press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
             int placedFirst = 0;
             for (int y = 0; y < 4; y++) {
@@ -763,7 +769,7 @@ public class ExtrudeGameTests implements FabricGameTest {
                 }
             }
             test.assertTrue(placedFirst == 32, "First pass should stop at wooden wand limit 32, placed " + placedFirst);
-            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK_CONNECTED);
             press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
             int placedSecond = 0;
             for (int y = 0; y < 4; y++) {
@@ -779,7 +785,7 @@ public class ExtrudeGameTests implements FabricGameTest {
                     if (level.getBlockState(cell.above(y)).is(Blocks.OAK_PLANKS)) afterUndo++;
                 }
             }
-            test.assertTrue(afterUndo == 32, "Creative undo should revert only the second pass, remaining " + afterUndo);
+            test.assertTrue(afterUndo == 32, "Creative undo should revert the entire second pass in one transaction, remaining " + afterUndo);
             test.succeed();
         } finally {
             for (int x = 0; x <= 10; x++) {
@@ -794,7 +800,91 @@ public class ExtrudeGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void extrudeWholeOutlinePreservesAllSixSignedFaces(GameTestHelper test) {
+    public void extrudeConnectedSameColorGraphBoundariesAndMixedColors(GameTestHelper test) {
+        BlockPos origin = new BlockPos(0, 48, 0);
+        var layout = new ChalkLayout();
+
+        // Drawing 0: Mixed-color closed 4x4 square on UP face at y=48:
+        // edge 0: (0,0)->(4,0) RED
+        // edge 1: (4,0)->(4,4) RED
+        // edge 2: (4,4)->(0,4) YELLOW  <-- color boundary!
+        // edge 3: (0,4)->(0,0) RED
+        layout.applyPoint(origin, ChalkColor.RED, Direction.UP);
+        layout.applyPoint(origin.east(4), ChalkColor.RED, Direction.UP);
+        layout.applyPoint(origin.east(4).south(4), ChalkColor.RED, Direction.UP);
+        layout.applyPoint(origin.south(4), ChalkColor.YELLOW, Direction.UP);
+        layout.applyPoint(origin, ChalkColor.RED, Direction.UP);
+
+        // Drawing 1: Open RED T-join stem starting at midpoint (2,0) of edge 0 going north to (2,-3).
+        layout.applyPoint(origin.east(2), ChalkColor.RED, Direction.UP);
+        layout.applyPoint(origin.east(2).north(3), ChalkColor.RED, Direction.UP);
+        layout.finish();
+
+        // Drawing 2: Open RED diagonal from (2,-3) to (6,-1) (shared endpoint with Drawing 1).
+        layout.applyPoint(origin.east(2).north(3), ChalkColor.RED, Direction.UP);
+        layout.applyPoint(origin.east(6).north(1), ChalkColor.RED, Direction.UP);
+        layout.finish();
+
+        // Drawing 3: Open RED T-join onto the diagonal Drawing 2 at its midpoint (4,-2) going east to (7,-2).
+        layout.applyPoint(origin.east(4).north(2), ChalkColor.RED, Direction.UP);
+        layout.applyPoint(origin.east(7).north(2), ChalkColor.RED, Direction.UP);
+        layout.finish();
+
+        // Drawing 4: Plain X-crossing RED line across Drawing 1's stem ((0,-1)->(3,-1) crosses (2,0)->(2,-3) at (2,-1) with NO endpoint).
+        layout.applyPoint(origin.north(1), ChalkColor.RED, Direction.UP);
+        layout.applyPoint(origin.east(3).north(1), ChalkColor.RED, Direction.UP);
+        layout.finish();
+
+        // Drawing 5: 1-block gap RED line at (5,0)->(8,0) (gap from (4,0)).
+        layout.applyPoint(origin.east(5), ChalkColor.RED, Direction.UP);
+        layout.applyPoint(origin.east(8), ChalkColor.RED, Direction.UP);
+        layout.finish();
+
+        // Drawing 6: Nearer parallel RED line on UP face at y=49 (different plane w!).
+        layout.applyPoint(origin.above(), ChalkColor.RED, Direction.UP);
+        layout.applyPoint(origin.above().east(4), ChalkColor.RED, Direction.UP);
+        layout.finish();
+
+        // Drawing 7: Opposite signed face (DOWN) RED line at exact same coordinates y=48.
+        layout.applyPoint(origin, ChalkColor.RED, Direction.DOWN);
+        layout.applyPoint(origin.east(4), ChalkColor.RED, Direction.DOWN);
+        layout.finish();
+
+        // Traverse from Drawing 0, edge 0 (RED):
+        // Must include: D0 edges 0,1,3 (3 RED edges, NOT edge 2 YELLOW) + D1 edge 0 (T-join) + D2 edge 0 (shared endpoint) + D3 edge 0 (diagonal T-join) = 6 edges.
+        // Must exclude: D0 edge 2 (YELLOW), D4 (plain X-crossing), D5 (gap), D6 (parallel plane), D7 (opposite face).
+        var redGroup = ExtrudeSelection.connectedEdges(layout, 0, 0);
+        test.assertTrue(redGroup.size() == 6, "Expected 6 connected RED edges across drawings, got " + redGroup.size());
+        var redSel = new ExtrudeSelection(0, 0, origin, origin.east(4), origin.below(), Direction.UP, true, redGroup);
+        test.assertTrue(redSel.containsEdge(0, 0) && redSel.containsEdge(0, 1) && redSel.containsEdge(0, 3)
+                        && redSel.containsEdge(1, 0) && redSel.containsEdge(2, 0) && redSel.containsEdge(3, 0),
+                "Connected RED group must include all touching same-color edges via endpoints and T-joins");
+        test.assertFalse(redSel.containsEdge(0, 2), "Color change to YELLOW must stop traversal");
+        test.assertFalse(redSel.containsEdge(4, 0), "Plain X-crossing without an endpoint must not connect");
+        test.assertFalse(redSel.containsEdge(5, 0), "A 1-block gap must not connect");
+        test.assertFalse(redSel.containsEdge(6, 0), "Parallel geometry on a different plane must not connect");
+        test.assertFalse(redSel.containsEdge(7, 0), "Opposite signed face must not connect");
+
+        // Traverse from Drawing 0, edge 2 (YELLOW): must contain ONLY that single YELLOW edge.
+        var yellowGroup = ExtrudeSelection.connectedEdges(layout, 0, 2);
+        test.assertTrue(yellowGroup.size() == 1 && yellowGroup.getFirst().drawing() == 0 && yellowGroup.getFirst().edge() == 2,
+                "Targeting the isolated YELLOW edge in a mixed-color outline must select only that edge");
+
+        // Group encode/decode round-trip and validation.
+        var decoded = ExtrudeSelection.decode(redSel.encode());
+        test.assertTrue(redSel.equals(decoded) && decoded.connected() && decoded.edgeCount() == 6
+                        && decoded.resolve(layout) == layout.drawings().getFirst(),
+                "Connected ExtrudeSelection must round-trip encode/decode and resolve against layout");
+
+        // Editing a secondary drawing in the group (erasing D3) must invalidate resolve().
+        test.assertTrue(layout.delete(3), "Deleting secondary drawing in locked group should succeed");
+        test.assertTrue(decoded.resolve(layout) == null,
+                "Deleting a secondary drawing referenced by a locked group must invalidate resolve()");
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void extrudeConnectedPreservesAllSixSignedFacesAndPreviewParity(GameTestHelper test) {
         var level = test.getLevel();
         ServerPlayer player = test.makeMockServerPlayerInLevel();
         PlayerWand.add_player(player);
@@ -819,48 +909,66 @@ public class ExtrudeGameTests implements FabricGameTest {
                 BlockPos p2 = ChalkGeometry.pos(face, u0 + 2, v0 + 2, w0);
                 BlockPos p3 = ChalkGeometry.pos(face, u0, v0 + 2, w0);
                 BlockPos interior = ChalkGeometry.pos(face, u0 + 1, v0 + 1, w0);
+                // T-join branch from midpoint of p0->p1 going in -v direction.
+                BlockPos tMid = ChalkGeometry.pos(face, u0 + 1, v0, w0);
+                BlockPos tEnd = ChalkGeometry.pos(face, u0 + 1, v0 - 2, w0);
 
                 var layout = new ChalkLayout();
                 layout.applyPoint(p0, ChalkColor.WHITE, face);
                 layout.applyPoint(p1, ChalkColor.WHITE, face);
                 layout.applyPoint(p2, ChalkColor.WHITE, face);
                 layout.applyPoint(p3, ChalkColor.WHITE, face);
-                layout.applyPoint(p0, ChalkColor.WHITE, face, true);
+                layout.applyPoint(p0, ChalkColor.WHITE, face);
+                layout.applyPoint(tMid, ChalkColor.WHITE, face);
+                layout.applyPoint(tEnd, ChalkColor.WHITE, face);
+                layout.finish();
 
-                var perimeter = ExtrudeGeometry.perimeter(layout.drawings().getFirst().points(), face);
-                test.assertTrue(perimeter.size() == 8 && !perimeter.contains(interior),
-                        "3x3 closed outline on " + face + " must have 8 perimeter cells and exclude center");
-                for (BlockPos cell : perimeter) {
+                var group = ExtrudeSelection.connectedEdges(layout, 0, 0);
+                var selection = new ExtrudeSelection(0, 0, p0, p1, p0.relative(face.getOpposite()),
+                        face, true, group);
+                var footprint = selection.footprint();
+                // 3x3 closed perimeter (8) + 2 new cells of T-join (tMid deduplicated) = 10 unique cells.
+                test.assertTrue(group.size() == 5 && footprint.size() == 10 && selection.length() == 10
+                                && !footprint.contains(interior),
+                        "Connected outline + T-join on " + face + " must have 5 edges and 10 deduplicated cells");
+                for (BlockPos cell : footprint) {
                     level.setBlockAndUpdate(cell.relative(face.getOpposite()), Blocks.STONE.defaultBlockState());
                 }
 
-                var selection = new ExtrudeSelection(0, -1, p0, p3, p0.relative(face.getOpposite()),
-                        face, layout.drawings().getFirst().points());
                 var decoded = ExtrudeSelection.decode(selection.encode());
-                test.assertTrue(selection.equals(decoded) && decoded.whole() && decoded.face() == face
-                                && decoded.length() == 8 && decoded.resolve(layout) == layout.drawings().getFirst(),
-                        "Whole-outline ExtrudeSelection must round-trip and resolve on " + face);
+                test.assertTrue(selection.equals(decoded) && decoded.connected() && decoded.face() == face
+                                && decoded.length() == 10 && decoded.resolve(layout) == layout.drawings().getFirst(),
+                        "Connected ExtrudeSelection must round-trip and resolve on " + face);
 
-                var wrongFace = new ExtrudeSelection(0, -1, p0, p3, p0.relative(face),
-                        face.getOpposite(), layout.drawings().getFirst().points());
+                var wrongFace = new ExtrudeSelection(0, 0, p0, p1, p0.relative(face),
+                        face.getOpposite(), true, group);
                 test.assertTrue(wrongFace.resolve(layout) == null,
-                        "Whole-outline ExtrudeSelection must reject the opposite face on " + face);
+                        "Connected ExtrudeSelection must reject the opposite face on " + face);
+
+                // Preview parity: collect expected cells via ExtrudeGeometry.forEachCell and compare against placement.
+                var expectedCells = new HashSet<BlockPos>();
+                ExtrudeGeometry.forEachCell(selection, 2, cell -> {
+                    expectedCells.add(cell);
+                    return true;
+                });
+                test.assertTrue(expectedCells.size() == 20, "Depth 2 over 10 unique columns must produce 20 unique cells on " + face);
 
                 wand.doExtrude(player, level, wandStack, wandItem, selection, 2);
-                for (BlockPos cell : perimeter) {
-                    test.assertTrue(level.getBlockState(cell).is(Blocks.OAK_PLANKS)
-                                    && level.getBlockState(cell.relative(face, 1)).is(Blocks.OAK_PLANKS),
-                            "Whole-outline depth 2 must extrude outward along " + face + " at " + cell);
+                for (BlockPos cell : expectedCells) {
+                    test.assertTrue(level.getBlockState(cell).is(Blocks.OAK_PLANKS),
+                            "Placed block must match preview cell " + cell + " on " + face);
+                }
+                for (BlockPos cell : footprint) {
                     test.assertTrue(level.getBlockState(cell.relative(face, 2)).isAir(),
-                            "Whole-outline depth 2 must stop after two layers on " + face);
+                            "Depth 2 must stop after two outward layers on " + face);
                     test.assertTrue(level.getBlockState(cell.relative(face.getOpposite())).is(Blocks.STONE),
-                            "Whole-outline extrusion must never replace support blocks behind " + face);
+                            "Connected extrusion must never replace support blocks behind " + face);
                 }
                 test.assertTrue(level.getBlockState(interior).isAir()
                                 && level.getBlockState(interior.relative(face, 1)).isAir(),
-                        "Whole-outline extrusion must leave interior empty on " + face);
+                        "Connected extrusion must leave interior empty on " + face);
 
-                for (BlockPos cell : perimeter) {
+                for (BlockPos cell : footprint) {
                     level.setBlockAndUpdate(cell, Blocks.AIR.defaultBlockState());
                     level.setBlockAndUpdate(cell.relative(face, 1), Blocks.AIR.defaultBlockState());
                     level.setBlockAndUpdate(cell.relative(face.getOpposite()), Blocks.AIR.defaultBlockState());

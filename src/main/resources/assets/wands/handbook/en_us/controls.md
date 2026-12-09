@@ -18,7 +18,7 @@ All badges below show **your live keybindings** and update automatically if you 
 
 | Key | Action |
 |---|---|
-| {key:wand_orientation} | Toggle Row/Col or Circle/Fill plane |
+| {key:wand_orientation} | Toggle Row/Col, Circle/Fill plane, or Extrude scope |
 | {key:wand_rotate} | Rotate Paste/Grid 90° · Randomize Rock |
 | {key:wand_fill_circle} | Toggle Hollow / Filled (Circle, Box, Fill) |
 | {key:wand_invert} | Invert placement direction / Box depth |

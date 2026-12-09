@@ -3,6 +3,7 @@ package net.nicguzzo.wands.client;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -29,11 +30,23 @@ public final class ExtrudeClient {
     private static ExtrudeSelection locked;
     private static ExtrudeSelection suppressedHover;
     private static Pending pending = Pending.NONE;
+    private static boolean connectedScope;
     private static Object boundLevel;
     private static Item boundItem;
     private static WandProps.Mode boundMode;
     private static WandProps.Action boundAction;
     private static int boundSlot = -1;
+    private static Object scopeLevel;
+    private static Item scopeItem;
+    private static WandProps.Mode scopeMode;
+    private static WandProps.Action scopeAction;
+    private static int scopeSlot = -1;
+    private static ChalkLayout cachedHoverLayout;
+    private static ChalkLayout.Drawing cachedHoverDrawing;
+    private static int cachedHoverEdge = -1;
+    private static BlockPos cachedHoverAnchor;
+    private static boolean cachedHoverConnected;
+    private static ExtrudeSelection cachedHoverSelection;
     private static int lockedHeight;
     private static int queuedWheelSteps;
     private static boolean used;
@@ -64,6 +77,62 @@ public final class ExtrudeClient {
                 && client.player.getMainHandItem().getItem() == boundItem && selectedSlot(client) == boundSlot;
     }
 
+    private static boolean scopeToolChanged(Minecraft client) {
+        ItemStack stack = client.player.getMainHandItem();
+        Item item = stack.getItem();
+        int slot = selectedSlot(client);
+        WandProps.Mode mode = WandProps.getMode(stack);
+        WandProps.Action action = WandProps.getAction(stack);
+        boolean changed = scopeLevel != client.level || scopeItem != item || scopeSlot != slot
+                || scopeMode != mode || scopeAction != action;
+        if (changed) {
+            scopeLevel = client.level;
+            scopeItem = item;
+            scopeSlot = slot;
+            scopeMode = mode;
+            scopeAction = action;
+        }
+        return changed;
+    }
+
+    private static void resetScope() {
+        connectedScope = false;
+    }
+
+    private static void clearHoverCache() {
+        cachedHoverLayout = null;
+        cachedHoverDrawing = null;
+        cachedHoverEdge = -1;
+        cachedHoverAnchor = null;
+        cachedHoverConnected = false;
+        cachedHoverSelection = null;
+    }
+
+    public static boolean isConnectedScope() {
+        return locked != null ? locked.connected() : connectedScope;
+    }
+
+    public static boolean canToggleScope(Minecraft client) {
+        return holdingWand(client)
+                && client.options.getCameraType() == CameraType.FIRST_PERSON
+                && locked == null && pending == Pending.NONE
+                && hover != null;
+    }
+
+    public static WandsModClient.HudHint scopeHint(Minecraft client) {
+        if (!holdingWand(client) || client.options.getCameraType() != CameraType.FIRST_PERSON) return null;
+        boolean manual = ExtrudeService.isExtrude(client.player.getMainHandItem());
+        ExtrudeSelection selected = selection();
+        if (!manual && selected == null) return null;
+        boolean connected = selected != null ? selected.connected() : connectedScope;
+        String labelKey = manual
+                ? (connected ? "extrude.wands.scope.connected" : "extrude.wands.scope.single")
+                : (connected ? "extrude.wands.scope.contextual_connected" : "extrude.wands.scope.contextual_single");
+        String label = Compat.translatable(labelKey).getString();
+        String keyHint = canToggleScope(client) ? WandsModClient.getKeyName(WandKeys.ORIENTATION) : null;
+        return new WandsModClient.HudHint(label, keyHint);
+    }
+
     public static void tick(Minecraft client) {
         if (!client.options.keyUse.isDown()) used = false;
         if ((locked != null || pending != Pending.NONE) && !sameTool(client)) {
@@ -72,6 +141,16 @@ public final class ExtrudeClient {
         if (!holdingWand(client)) {
             hover = null;
             suppressedHover = null;
+            scopeLevel = null;
+            scopeItem = null;
+            scopeSlot = -1;
+            scopeMode = null;
+            scopeAction = null;
+            resetScope();
+            clearHoverCache();
+        } else if (scopeToolChanged(client)) {
+            resetScope();
+            clearHoverCache();
         }
     }
 
@@ -98,7 +177,8 @@ public final class ExtrudeClient {
             boundSlot = selectedSlot(client);
             boundMode = WandProps.getMode(client.player.getMainHandItem());
             boundAction = WandProps.getAction(client.player.getMainHandItem());
-            ChalkClient.sendAim(client.player, WandKeys.EXTRUDE_LOCK, false, false);
+            WandKeys lockKey = hover.connected() ? WandKeys.EXTRUDE_LOCK_CONNECTED : WandKeys.EXTRUDE_LOCK;
+            ChalkClient.sendAim(client.player, lockKey, false, false);
         }
         return true;
     }
@@ -119,6 +199,16 @@ public final class ExtrudeClient {
     }
 
     public static boolean key(Minecraft client, WandKeys key) {
+        if (key == WandKeys.ORIENTATION) {
+            if (!canToggleScope(client)) return false;
+            connectedScope = !connectedScope;
+            clearHoverCache();
+            updateFrame(client);
+            if (ClientRender.wand != null) {
+                ClientRender.wand.force_render = true;
+            }
+            return true;
+        }
         if (!equipped(client) || key != WandKeys.CLEAR) return false;
         suppressedHover = selection();
         cancel(client);
@@ -140,6 +230,8 @@ public final class ExtrudeClient {
         boundSlot = -1;
         queuedWheelSteps = 0;
         pending = Pending.NONE;
+        resetScope();
+        clearHoverCache();
     }
 
     public static void receive(CompoundTag packet) {
@@ -159,15 +251,40 @@ public final class ExtrudeClient {
     public static void updateFrame(Minecraft client) {
         hover = null;
         if (!holdingWand(client) || client.options.getCameraType() != CameraType.FIRST_PERSON) return;
+        if (scopeToolChanged(client)) {
+            resetScope();
+            clearHoverCache();
+        }
         if (locked != null && !sameTool(client)) return;
         if (locked == null) {
             ChalkLayout layout = ChalkClient.layout(client.level);
             if (!ExtrudeService.isExtrude(client.player.getMainHandItem()) && Compat.hasControlDown()) return;
-            hover = ExtrudeSelection.from(layout, ExtrudeService.target(client.level, client.player,
-                    ClientRender.wand, layout, ChalkClient.targetingRange()));
+            ChalkTargeting.BuildTarget target = ExtrudeService.target(client.level, client.player,
+                    ClientRender.wand, layout, ChalkClient.targetingRange());
+            hover = resolveHover(layout, target, connectedScope);
             if (hover != null && hover.sameEdge(suppressedHover)) hover = null;
             else suppressedHover = null;
         }
+    }
+
+    private static ExtrudeSelection resolveHover(ChalkLayout layout, ChalkTargeting.BuildTarget target, boolean connected) {
+        if (target == null || target.fill()) return null;
+        BlockPos anchor = target.hit().getBlockPos();
+        if (layout == cachedHoverLayout
+                && target.drawing() == cachedHoverDrawing
+                && target.edge() == cachedHoverEdge
+                && connected == cachedHoverConnected
+                && anchor.equals(cachedHoverAnchor)) {
+            return cachedHoverSelection;
+        }
+        ExtrudeSelection selection = ExtrudeSelection.from(layout, target, connected);
+        cachedHoverLayout = layout;
+        cachedHoverDrawing = target.drawing();
+        cachedHoverEdge = target.edge();
+        cachedHoverAnchor = anchor.immutable();
+        cachedHoverConnected = connected;
+        cachedHoverSelection = selection;
+        return selection;
     }
 
     public static ExtrudeSelection selection() {
@@ -184,10 +301,15 @@ public final class ExtrudeClient {
         return ExtrudeService.canExtrude(stack) ? ExtrudeService.height(stack) : WandProps.Value.EXTRUDE_HEIGHT.def;
     }
 
-    public static ChalkTargeting.Segment highlightedSegment(ChalkLayout layout) {
+    public static ExtrudeSelection highlightedSelection(ChalkLayout layout) {
         ExtrudeSelection selected = selection();
         return equipped(Minecraft.getInstance()) && selected != null && selected.resolve(layout) != null
-                ? new ChalkTargeting.Segment(selected.drawing(), selected.edge()) : null;
+                ? selected : null;
+    }
+
+    public static ChalkTargeting.Segment highlightedSegment(ChalkLayout layout) {
+        ExtrudeSelection selected = highlightedSelection(layout);
+        return selected != null ? new ChalkTargeting.Segment(selected.drawing(), selected.edge()) : null;
     }
 
     public static boolean highlightRaised() {
@@ -213,7 +335,7 @@ public final class ExtrudeClient {
         boolean up = selected.face() == Direction.UP;
         String actionKey = locked
                 ? (up ? "extrude.wands.build" : "extrude.wands.build_outward")
-                : selected.whole() ? "extrude.wands.lock_outline"
+                : selected.connected() ? "extrude.wands.lock_connected"
                 : (up ? "extrude.wands.lock" : "extrude.wands.lock_outward");
         draw(gui, client, Compat.translatable(actionKey),
                 y, locked ? 0xFFD7FFE9 : 0xFFF0E5D2);

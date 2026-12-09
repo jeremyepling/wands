@@ -81,14 +81,34 @@ public final class ExtrudeGeometry {
         return List.copyOf(seen);
     }
 
+    /** Ordered, deduplicated footprint cells for a collection of edges on the given face. */
+    public static List<BlockPos> footprint(List<ExtrudeSelection.EdgeRef> edges, Direction face) {
+        if (edges == null || edges.isEmpty() || face == null) return List.of();
+        if (edges.size() == 1) {
+            ExtrudeSelection.EdgeRef only = edges.get(0);
+            return footprint(only.from(), only.to(), face);
+        }
+        LinkedHashSet<BlockPos> seen = new LinkedHashSet<>();
+        for (ExtrudeSelection.EdgeRef ref : edges) {
+            List<BlockPos> edge = footprint(ref.from(), ref.to(), face);
+            if (edge.isEmpty()) continue;
+            if (edge.get(0).equals(ref.from())) {
+                seen.addAll(edge);
+            } else {
+                for (int j = edge.size() - 1; j >= 0; j--) {
+                    seen.add(edge.get(j));
+                }
+            }
+        }
+        return List.copyOf(seen);
+    }
+
     public static List<BlockPos> footprint(ExtrudeSelection selection) {
-        return selection.whole()
-                ? perimeter(selection.outline(), selection.face())
-                : footprint(selection.from(), selection.to(), selection.face());
+        return selection.footprint();
     }
 
     public static void forEachCell(ExtrudeSelection selection, int depth, Predicate<BlockPos> visitor) {
-        List<BlockPos> row = footprint(selection);
+        List<BlockPos> row = selection.footprint();
         Direction face = selection.face();
         for (int layer = 0; layer < depth; layer++) {
             for (BlockPos cell : row) {
