@@ -30,4 +30,8 @@ final class ClientInput {
     static void button(Minecraft client, MouseButtonInfo button, int action) {
         ((MouseInput) client.mouseHandler).paletteTest$button(client.getWindow().handle(), button, action);
     }
+
+    static void scroll(Minecraft client, double vertical) {
+        ((MouseInput) client.mouseHandler).paletteTest$scroll(client.getWindow().handle(), 0, vertical);
+    }
 }

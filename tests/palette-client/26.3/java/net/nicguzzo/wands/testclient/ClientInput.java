@@ -6,6 +6,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonInfo;
+import net.nicguzzo.wands.testclient.mixin.MouseInput;
 
 final class ClientInput {
     static Screen screen(Minecraft client) { return client.gui.screen(); }
@@ -26,5 +27,9 @@ final class ClientInput {
 
     static void button(Minecraft client, MouseButtonInfo button, int action) {
         client.mouseHandler.onButton(client.getWindow().handle(), button, action);
+    }
+
+    static void scroll(Minecraft client, double vertical) {
+        ((MouseInput) client.mouseHandler).paletteTest$scroll(client.getWindow().handle(), 0, vertical);
     }
 }

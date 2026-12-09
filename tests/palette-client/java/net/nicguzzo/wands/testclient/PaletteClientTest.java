@@ -76,6 +76,7 @@ public final class PaletteClientTest implements ClientModInitializer {
     private Panel panel;
     private int alternative, atlasTile, offhandSlot, movedSwatch;
     private double cursorX, cursorY;
+    private float savedPitch;
     private PigmentAtlas.Hue hue;
     private List<BlockPos> lockedCells;
     private Map<BlockPos, BlockState> expectedPlan, previousPlan, automaticPlan;
@@ -96,6 +97,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         exerciseScale(2);
         exerciseScale(3);
         exerciseLockedPalette();
+        exerciseHudAndUndo();
         step("close and save the disposable world", client -> client.disconnectWithSavingScreen());
         waitFor("the world to close", client -> client.player == null && client.getSingleplayerServer() == null);
         step("reopen the saved world", client -> client.createWorldOpenFlows().openWorld(world, () -> ClientInput.setScreen(client, new TitleScreen())));
@@ -409,6 +411,97 @@ public final class PaletteClientTest implements ClientModInitializer {
         chooseRow("Automatic again", 35);
         waitFor("the built-in wall preview to return", client -> sameLock() && PaintClient.changes().equals(automaticPlan));
         step("close the inspector", client -> client.player.closeContainer());
+    }
+
+    private void exerciseHudAndUndo() {
+        waitFor("the inspector to close before HUD and undo checks", client -> ClientInput.screen(client) == null && sameLock());
+        step("verify locked Texture HUD shows live amount percentage only in the bottom-right HUD", client -> {
+            var hud = PaintClient.hudSnapshot(client);
+            require(hud.center().isEmpty(), "Locked Texture HUD must not show centered Amount or Aim text: " + hud.center());
+            require(hud.controls().equals(List.of("Amount 100%", "Paint", "Edit palette", "Clear")),
+                    "Unexpected locked Texture bottom-right HUD controls: " + hud.controls());
+        });
+        step("scroll down to decrease Texture amount in place", client -> ClientInput.scroll(client, -1));
+        step("verify scrolling down updated the bottom-right HUD percentage in place", client -> {
+            var hud = PaintClient.hudSnapshot(client);
+            require(hud.center().isEmpty(), "Scrolling Texture amount must not add centered HUD text: " + hud.center());
+            require(hud.controls().equals(List.of("Amount 95%", "Paint", "Edit palette", "Clear")),
+                    "Scrolling down did not update bottom-right Amount in place: " + hud.controls());
+        });
+        step("scroll back up to restore Texture amount in place", client -> ClientInput.scroll(client, 1));
+        step("verify scrolling up restored the bottom-right HUD percentage in place", client -> {
+            var hud = PaintClient.hudSnapshot(client);
+            require(hud.controls().equals(List.of("Amount 100%", "Paint", "Edit palette", "Clear")),
+                    "Scrolling up did not restore bottom-right Amount in place: " + hud.controls());
+        });
+        step("right press to confirm painting the oak wall", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release confirm", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+        waitFor("confirmed paint to release the lock", client -> !PaintClient.locked());
+        server("verify the oak wall was painted", player -> {
+            for (BlockPos cell : lockedCells) {
+                require(player.level().getBlockState(cell) == automaticPlan.getOrDefault(cell, Blocks.OAK_PLANKS.defaultBlockState()),
+                        "Confirmed oak paint diverged at " + cell);
+            }
+        });
+        step("aim at the sky to verify no Aim at a surface HUD text", client -> {
+            savedPitch = client.player.getXRot();
+            client.player.setXRot(-85);
+            client.player.xRotO = -85;
+        });
+        waitFor("aiming at the sky to clear hover selection", client -> PaintClient.selection() == null);
+        step("verify sky-aiming HUD omits Aim at a surface and preserves contextual controls", client -> {
+            var hud = PaintClient.hudSnapshot(client);
+            require(hud.center().isEmpty(), "Sky-aiming Texture HUD must not show Aim at a surface: " + hud.center());
+            require(hud.controls().equals(List.of("Edit palette")),
+                    "Sky-aiming Texture HUD should preserve Edit palette control: " + hud.controls());
+            client.player.setXRot(savedPitch);
+            client.player.xRotO = savedPitch;
+        });
+        waitFor("aiming back at the remembered oak wall", client -> PaintClient.showingRemembered() && PaintClient.selection() != null);
+        step("right press to recall lock for preview-only changes", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release recall", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+        waitFor("preview-only recall lock", client -> PaintClient.locked());
+        step("make preview-only scroll adjustments", client -> {
+            ClientInput.scroll(client, -1);
+            ClientInput.scroll(client, 1);
+        });
+        step("press Clear to cancel preview-only lock", client -> ClientInput.key(client, InputConstants.KEY_C, 'c', InputConstants.PRESS, 0));
+        step("release Clear", client -> ClientInput.key(client, InputConstants.KEY_C, 'c', InputConstants.RELEASE, 0));
+        waitFor("Clear to release preview-only lock", client -> !PaintClient.locked());
+        step("right press to lock again before undo", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release lock before undo", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+        waitFor("re-lock before undo", client -> PaintClient.locked());
+        step("press Undo while locked", client -> ClientInput.key(client, InputConstants.KEY_U, 'u', InputConstants.PRESS, 0));
+        step("release Undo", client -> ClientInput.key(client, InputConstants.KEY_U, 'u', InputConstants.RELEASE, 0));
+        waitFor("undo while locked to clear stale lock and preview", client -> !PaintClient.locked() && PaintClient.changes().isEmpty());
+        server("verify one undo restored the entire painted oak wall", player -> {
+            require(PlayerWand.get(player).paintLock == null, "Server lock must be cleared after undo");
+            for (BlockPos cell : lockedCells) {
+                require(player.level().getBlockState(cell).is(Blocks.OAK_PLANKS), "One undo did not restore " + cell);
+            }
+        });
+        waitFor("remembered hover on the restored oak wall", client -> PaintClient.showingRemembered() && PaintClient.selection() != null);
+        step("right press to recall and lock the restored oak wall", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release recall after undo", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+        waitFor("re-locked oak wall after undo to show the full preview", client -> sameLock() && PaintClient.changes().equals(automaticPlan));
+        step("right press to confirm repaint after undo", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release repaint confirm", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+        waitFor("repainted oak wall to release lock", client -> !PaintClient.locked());
+        server("verify repainting after undo applied the full oak plan", player -> {
+            for (BlockPos cell : lockedCells) {
+                require(player.level().getBlockState(cell) == automaticPlan.getOrDefault(cell, Blocks.OAK_PLANKS.defaultBlockState()),
+                        "Repaint after undo diverged at " + cell);
+            }
+        });
+        step("press Undo to restore the repainted oak wall", client -> ClientInput.key(client, InputConstants.KEY_U, 'u', InputConstants.PRESS, 0));
+        step("release second Undo", client -> ClientInput.key(client, InputConstants.KEY_U, 'u', InputConstants.RELEASE, 0));
+        waitFor("client to receive restored oak blocks after second undo", client ->
+                lockedCells.stream().allMatch(cell -> client.level.getBlockState(cell).is(Blocks.OAK_PLANKS)));
+        server("verify second undo restored the entire oak wall", player -> {
+            for (BlockPos cell : lockedCells) {
+                require(player.level().getBlockState(cell).is(Blocks.OAK_PLANKS), "Second undo did not restore " + cell);
+            }
+        });
     }
 
     private void reorderMiddleSwatch() {

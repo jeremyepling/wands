@@ -476,7 +476,10 @@ public class WandsMod {
                                     n = 10;
                                 }
                                 Level undoLevel = Compat.player_level(player);
-                                wand.undoManager.replay(n, undoLevel, player, shift);
+                                var replayed = wand.undoManager.replay(n, undoLevel, player, shift);
+                                if (player instanceof ServerPlayer serverPlayer && !replayed.isEmpty()) {
+                                    PaintService.onHistoryReplay(serverPlayer, wand, replayed);
+                                }
                             }
                         }
                         break;

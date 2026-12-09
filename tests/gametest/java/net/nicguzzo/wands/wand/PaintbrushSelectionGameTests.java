@@ -859,6 +859,112 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
         }
     }
 
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void paintUndoRestoresStrokeAndAllowsRelockAndRepaint(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = painter(test);
+        var wand = PlayerWand.get(player);
+        var first = textureWallOrigin(test);
+        var older = first.west(3);
+        var wall = Blocks.STONE_BRICKS.defaultBlockState();
+        var brush = player.getMainHandItem();
+        try {
+            level.setBlockAndUpdate(older, Blocks.STONE.defaultBlockState());
+            var diamondWand = item("diamond_wand");
+            WandProps.setMode(diamondWand, WandProps.Mode.FILL);
+            WandProps.setAction(diamondWand, WandProps.Action.REPLACE);
+            player.setItemInHand(InteractionHand.MAIN_HAND, diamondWand);
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.GOLD_BLOCK));
+            wand.setP1(older);
+            wand.setP2(older);
+            wand.do_or_preview(player, level, Blocks.STONE.defaultBlockState(), older, Direction.UP,
+                    Vec3.atCenterOf(older), diamondWand, (net.nicguzzo.wands.items.WandItem) diamondWand.getItem(), false);
+            test.assertTrue(level.getBlockState(older).is(Blocks.GOLD_BLOCK),
+                    "Setup wand replacement should place the older history marker");
+
+            player.setItemInHand(InteractionHand.MAIN_HAND, brush);
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            var cells = new ArrayList<BlockPos>();
+            for (int x = 0; x < 8; x++) {
+                for (int y = 0; y < 6; y++) {
+                    var pos = first.east(x).above(y);
+                    cells.add(pos);
+                    level.setBlockAndUpdate(pos, wall);
+                }
+            }
+            aim(player, first);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var firstLock = wand.paintLock;
+            test.assertTrue(firstLock != null && firstLock.cells().size() == 48,
+                    "Initial lock should capture the 48-block wall");
+            var firstPlan = PaintService.plan(player, firstLock);
+            test.assertTrue(!firstPlan.isEmpty() && firstPlan.size() < 48,
+                    "Default Texture amount should preview a multi-block partial stroke");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            for (BlockPos cell : cells) {
+                test.assertTrue(level.getBlockState(cell) == firstPlan.getOrDefault(cell, wall),
+                        "Confirmed paint should apply the preview at " + cell);
+            }
+
+            // Preview-only adjustments, canceling, and no-op confirmation must not add undo entries.
+            press(player, WandsMod.WandKeys.PAINT_RECALL);
+            press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+            press(player, WandsMod.WandKeys.PAINT_INTENSITY_DOWN);
+            press(player, WandsMod.WandKeys.PAINT_CANCEL);
+            press(player, WandsMod.WandKeys.PAINT_RECALL);
+            for (int i = 0; i < 6; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_DOWN);
+            test.assertTrue(PaintStyle.TEXTURE.amount(brush, wand.paintLock) == 0,
+                    "Amount should reach zero for the no-op confirmation check");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            for (int i = 0; i < 4; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+            test.assertTrue(PaintStyle.TEXTURE.amount(brush, null) == 20,
+                    "Amount should return to 20% before locking for undo");
+
+            // Lock again, then undo while locked: active lock must clear and stale preview cannot apply.
+            press(player, WandsMod.WandKeys.PAINT_RECALL);
+            test.assertTrue(wand.paintLock != null, "Recalling the painted wall should lock it before undo");
+            press(player, WandsMod.WandKeys.UNDO);
+            test.assertTrue(wand.paintLock == null, "Undo while locked must clear the stale lock");
+            test.assertTrue(cells.stream().allMatch(cell -> level.getBlockState(cell) == wall),
+                    "One undo must restore the entire latest confirmed paint stroke");
+            test.assertTrue(level.getBlockState(older).is(Blocks.GOLD_BLOCK),
+                    "Undoing the paint stroke must preserve older wand history entries");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(cells.stream().allMatch(cell -> level.getBlockState(cell) == wall),
+                    "Confirm after undo-while-locked must not apply a stale preview");
+
+            // Recall remembered geometry on the restored wall, preview, and repaint successfully.
+            press(player, WandsMod.WandKeys.PAINT_RECALL);
+            var recalled = wand.paintLock;
+            test.assertTrue(recalled != null && recalled.cells().size() == 48 && recalled.anchorState() == wall,
+                    "Remembered surface must remain reusable with its original geometry and source after undo");
+            var secondPlan = PaintService.plan(player, recalled);
+            test.assertTrue(secondPlan.equals(firstPlan),
+                    "Re-locking after undo must produce the full Texture preview again");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            for (BlockPos cell : cells) {
+                test.assertTrue(level.getBlockState(cell) == firstPlan.getOrDefault(cell, wall),
+                        "Repainting after undo must apply the stroke at " + cell);
+            }
+
+            // Undo the repaint, then undo the older wand operation to verify ordering.
+            press(player, WandsMod.WandKeys.UNDO);
+            test.assertTrue(cells.stream().allMatch(cell -> level.getBlockState(cell) == wall)
+                            && level.getBlockState(older).is(Blocks.GOLD_BLOCK),
+                    "First undo should restore the repainted wall and keep the older wand edit");
+            press(player, WandsMod.WandKeys.UNDO);
+            test.assertTrue(level.getBlockState(older).is(Blocks.STONE),
+                    "Second undo should restore the older wand operation in order");
+            test.succeed();
+        } finally {
+            for (int x = 0; x < 8; x++) {
+                for (int y = 0; y < 6; y++) level.setBlockAndUpdate(first.east(x).above(y), Blocks.AIR.defaultBlockState());
+            }
+            level.setBlockAndUpdate(older, Blocks.AIR.defaultBlockState());
+            PlayerWand.remove_player(player);
+        }
+    }
+
     private static ItemStack item(String id) {
         return new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", id)));
     }
