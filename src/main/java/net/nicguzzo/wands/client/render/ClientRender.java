@@ -309,14 +309,10 @@ public class ClientRender {
                 || shownExtrusionWand != stack || shownExtrusionHeight != height;
         Direction face = selection.face();
         int dx = face.getStepX() * (height - 1), dz = face.getStepZ() * (height - 1);
-        int minX = Math.min(Math.min(selection.from().getX(), selection.to().getX()),
-                Math.min(selection.from().getX() + dx, selection.to().getX() + dx));
-        int maxX = Math.max(Math.max(selection.from().getX(), selection.to().getX()),
-                Math.max(selection.from().getX() + dx, selection.to().getX() + dx));
-        int minZ = Math.min(Math.min(selection.from().getZ(), selection.to().getZ()),
-                Math.min(selection.from().getZ() + dz, selection.to().getZ() + dz));
-        int maxZ = Math.max(Math.max(selection.from().getZ(), selection.to().getZ()),
-                Math.max(selection.from().getZ() + dz, selection.to().getZ() + dz));
+        int minX = Math.min(selection.minX(), selection.minX() + dx);
+        int maxX = Math.max(selection.maxX(), selection.maxX() + dx);
+        int minZ = Math.min(selection.minZ(), selection.minZ() + dz);
+        int maxZ = Math.max(selection.maxZ(), selection.maxZ() + dz);
         // Keep the last known ghost blocks when walking beyond the client's loaded terrain.
         if (selectionChanged || ((force || wand.force_render) && (!ExtrudeClient.isLocked()
                 || WandUtils.areChunksLoaded(client.level, minX, minZ, maxX, maxZ)))) {

@@ -14,20 +14,27 @@ public final class ChalkLayout {
     public static final int MAX_POINTS = 512;
     public static final int MAX_SPAN = 128;
     private static final int MAX_HISTORY = 24;
-    private static final int SAVE_VERSION = 3;
+    private static final int SAVE_VERSION = 4;
 
     public static final class Drawing {
         private final List<BlockPos> points;
         private final List<ChalkColor> colors;
         private final boolean closed;
+        private final boolean extrudeTogether;
         private final boolean fillable;
         private final Direction face;
         public final int minX, maxX, minY, maxY, minZ, maxZ;
 
         private Drawing(List<BlockPos> points, List<ChalkColor> colors, boolean closed, Direction face) {
+            this(points, colors, closed, face, false);
+        }
+
+        private Drawing(List<BlockPos> points, List<ChalkColor> colors, boolean closed, Direction face,
+                        boolean extrudeTogether) {
             this.points = List.copyOf(points);
             this.colors = List.copyOf(colors);
             this.closed = closed;
+            this.extrudeTogether = closed && extrudeTogether;
             this.face = face;
             this.fillable = closed && ChalkGeometry.simple(points, face);
             minX = points.stream().mapToInt(BlockPos::getX).min().orElseThrow();
@@ -40,6 +47,7 @@ public final class ChalkLayout {
 
         public List<BlockPos> points() { return points; }
         public boolean closed() { return closed; }
+        public boolean extrudeTogether() { return extrudeTogether; }
         public boolean fillable() { return fillable; }
         public Direction face() { return face; }
 
@@ -50,7 +58,8 @@ public final class ChalkLayout {
 
         @Override
         public boolean equals(Object other) {
-            return other instanceof Drawing drawing && closed == drawing.closed && face == drawing.face
+            return other instanceof Drawing drawing && closed == drawing.closed
+                    && extrudeTogether == drawing.extrudeTogether && face == drawing.face
                     && points.equals(drawing.points) && colors.equals(drawing.colors);
         }
 
@@ -59,6 +68,7 @@ public final class ChalkLayout {
             int result = points.hashCode();
             result = 31 * result + colors.hashCode();
             result = 31 * result + Boolean.hashCode(closed);
+            result = 31 * result + Boolean.hashCode(extrudeTogether);
             result = 31 * result + face.hashCode();
             return result;
         }
@@ -152,6 +162,10 @@ public final class ChalkLayout {
     }
 
     public boolean applyPoint(BlockPos point, ChalkColor color, Direction face) {
+        return applyPoint(point, color, face, false);
+    }
+
+    public boolean applyPoint(BlockPos point, ChalkColor color, Direction face, boolean extrudeTogether) {
         if (point == null || color == null || !canApply(point, face)) return false;
         Drawing drawing = active();
         remember();
@@ -162,7 +176,7 @@ public final class ChalkLayout {
             List<ChalkColor> colors = new ArrayList<>(drawing.colors);
             colors.add(color);
             if (point.equals(drawing.first())) {
-                drawings.set(active, new Drawing(drawing.points(), colors, true, drawing.face()));
+                drawings.set(active, new Drawing(drawing.points(), colors, true, drawing.face(), extrudeTogether));
                 active = -1;
             } else {
                 List<BlockPos> points = new ArrayList<>(drawing.points());
@@ -292,7 +306,7 @@ public final class ChalkLayout {
         data[2] = drawings.size();
         int i = 3;
         for (Drawing drawing : drawings) {
-            data[i++] = drawing.closed() ? 1 : 0;
+            data[i++] = !drawing.closed() ? 0 : drawing.extrudeTogether() ? 2 : 1;
             data[i++] = ChalkGeometry.faceId(drawing.face());
             data[i++] = drawing.points().size();
             for (BlockPos point : drawing.points()) {
@@ -312,6 +326,7 @@ public final class ChalkLayout {
                 || data[1] < -1 || data[1] >= data[2]) return result;
         boolean hasColors = data[0] >= 2;
         boolean hasFace = data[0] >= 3;
+        int maxFlag = data[0] >= 4 ? 2 : 1;
         int headerSize = hasFace ? 3 : 2;
         int offset = 3;
         int total = 0;
@@ -320,10 +335,11 @@ public final class ChalkLayout {
             int flag = data[offset++];
             Direction face = hasFace ? ChalkGeometry.faceFromId(data[offset++]) : Direction.UP;
             int size = data[offset++];
-            int edgeCount = size - (flag == 1 ? 0 : 1);
-            if (face == null || flag < 0 || flag > 1 || size < (flag == 1 ? 3 : 1)
+            boolean closed = flag >= 1;
+            int edgeCount = size - (closed ? 0 : 1);
+            if (face == null || flag < 0 || flag > maxFlag || size < (closed ? 3 : 1)
                     || size > MAX_POINTS - total || size * 3 + (hasColors ? edgeCount : 0) > data.length - offset
-                    || (flag == 1 && data[1] == i)) return new ChalkLayout();
+                    || (closed && data[1] == i)) return new ChalkLayout();
             List<BlockPos> points = new ArrayList<>(size);
             for (int j = 0; j < size; j++) {
                 int x = data[offset++];
@@ -340,7 +356,7 @@ public final class ChalkLayout {
             for (int edge = 0; edge < edgeCount; edge++) {
                 colors.add(hasColors ? ChalkColor.fromId(data[offset++]) : ChalkColor.WHITE);
             }
-            result.drawings.add(new Drawing(points, colors, flag == 1, face));
+            result.drawings.add(new Drawing(points, colors, closed, face, flag == 2));
             total += size;
         }
         if (offset != data.length) return new ChalkLayout();

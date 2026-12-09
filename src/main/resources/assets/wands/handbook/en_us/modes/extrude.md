@@ -1,8 +1,8 @@
 # Extrude {#extrude}
 
-Build outward from one Chalk edge. Floor guides build upward, wall guides build away from the wall, and ceiling guides build downward.
+Build outward from a Chalk edge or a closed Chalk outline. Floor guides build upward, wall guides build away from the wall, and ceiling guides build downward.
 
-1. Aim your wand at a block carrying a Chalk line. Extrude appears automatically. Use the wand’s normal offhand block, bag, or palette to choose material.
+1. Aim your wand at a block carrying a Chalk line. Extrude appears automatically — selecting the full closed perimeter when the outline was closed with **Extrude together**, or a single edge otherwise. Use the wand’s normal offhand block, bag, or palette to choose material.
 2. Right-click to lock the preview. Walk around to inspect it.
 3. Scroll to change the height or depth. Right-click again to build, or use {key:clear_wand} to cancel.
 

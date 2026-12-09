@@ -128,6 +128,8 @@ public final class ChalkService {
         ChalkLayout layout = layout(player);
         boolean changed = switch (key) {
             case CHALK_DRAW -> shift ? layout.finish() : addPoint(level, player, layout, alt, ChalkItem.color(held));
+            case CHALK_CLOSE_TOGETHER -> closeOutline(level, player, layout, alt, ChalkItem.color(held), true);
+            case CHALK_CLOSE_SEPARATE -> closeOutline(level, player, layout, alt, ChalkItem.color(held), false);
             case CHALK_ERASE -> erase(level, player, layout, shift);
             case CLEAR -> layout.finish();
             case UNDO -> layout.undo();
@@ -148,18 +150,41 @@ public final class ChalkService {
 
     private static boolean addPoint(Level level, ServerPlayer player, ChalkLayout layout, boolean free, ChalkColor color) {
         ChalkTargeting.Target target = ChalkTargeting.pick(level, player, layout, range(), free);
-        if (target == null || !target.valid()) return false;
+        if (target == null || !target.valid() || target.snap() == ChalkTargeting.Snap.CLOSE) return false;
         if (target.snap() == ChalkTargeting.Snap.RESUME) return layout.resume(target.drawing(), target.point());
         boolean stroke = layout.active() != null;
         boolean changed = layout.applyPoint(target.point(), color, target.face());
         if (changed && stroke && !Compat.is_creative(player)) {
-            //?if >=1.21.1 {
-            player.getMainHandItem().hurtAndBreak(1, player, EquipmentSlot.MAINHAND);
-            //?}else{
-            /*player.getMainHandItem().hurtAndBreak(1, player, p -> p.broadcastBreakEvent(InteractionHand.MAIN_HAND));
-            *///?}
+            hurtChalk(player);
         }
         return changed;
+    }
+
+    private static boolean closeOutline(Level level, ServerPlayer player, ChalkLayout layout,
+                                        boolean free, ChalkColor color, boolean extrudeTogether) {
+        ChalkLayout.Drawing active = layout.active();
+        if (active == null || active.points().size() < 3) return false;
+        ChalkTargeting.Target target = ChalkTargeting.pick(level, player, layout, range(), free);
+        if (target == null || !target.valid()
+                || target.snap() != ChalkTargeting.Snap.CLOSE
+                || target.drawing() != layout.activeIndex()
+                || target.face() != active.face()
+                || !target.point().equals(active.first())) {
+            return false;
+        }
+        boolean changed = layout.applyPoint(target.point(), color, target.face(), extrudeTogether);
+        if (changed && !Compat.is_creative(player)) {
+            hurtChalk(player);
+        }
+        return changed;
+    }
+
+    private static void hurtChalk(ServerPlayer player) {
+        //?if >=1.21.1 {
+        player.getMainHandItem().hurtAndBreak(1, player, EquipmentSlot.MAINHAND);
+        //?}else{
+        /*player.getMainHandItem().hurtAndBreak(1, player, p -> p.broadcastBreakEvent(InteractionHand.MAIN_HAND));
+        *///?}
     }
 
     private static ChalkTargeting.Segment pointedSegment(Level level, ServerPlayer player, ChalkLayout layout) {

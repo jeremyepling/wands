@@ -5,7 +5,9 @@ import net.minecraft.core.Direction;
 import net.nicguzzo.wands.chalk.ChalkGeometry;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.function.Predicate;
 
 public final class ExtrudeGeometry {
     private ExtrudeGeometry() {}
@@ -56,5 +58,42 @@ public final class ExtrudeGeometry {
             for (BlockPos cell : row) wall.add(cell.relative(face, layer));
         }
         return wall;
+    }
+
+    /** Ordered, deduplicated perimeter footprint cells for a closed outline on the given face. */
+    public static List<BlockPos> perimeter(List<BlockPos> points, Direction face) {
+        if (points == null || points.size() < 3 || face == null) return List.of();
+        LinkedHashSet<BlockPos> seen = new LinkedHashSet<>();
+        int count = points.size();
+        for (int i = 0; i < count; i++) {
+            BlockPos a = points.get(i);
+            BlockPos b = points.get((i + 1) % count);
+            List<BlockPos> edge = footprint(a, b, face);
+            if (edge.isEmpty()) continue;
+            if (edge.get(0).equals(a)) {
+                seen.addAll(edge);
+            } else {
+                for (int j = edge.size() - 1; j >= 0; j--) {
+                    seen.add(edge.get(j));
+                }
+            }
+        }
+        return List.copyOf(seen);
+    }
+
+    public static List<BlockPos> footprint(ExtrudeSelection selection) {
+        return selection.whole()
+                ? perimeter(selection.outline(), selection.face())
+                : footprint(selection.from(), selection.to(), selection.face());
+    }
+
+    public static void forEachCell(ExtrudeSelection selection, int depth, Predicate<BlockPos> visitor) {
+        List<BlockPos> row = footprint(selection);
+        Direction face = selection.face();
+        for (int layer = 0; layer < depth; layer++) {
+            for (BlockPos cell : row) {
+                if (!visitor.test(layer == 0 ? cell : cell.relative(face, layer))) return;
+            }
+        }
     }
 }

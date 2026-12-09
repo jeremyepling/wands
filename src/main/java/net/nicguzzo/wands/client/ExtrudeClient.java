@@ -213,6 +213,7 @@ public final class ExtrudeClient {
         boolean up = selected.face() == Direction.UP;
         String actionKey = locked
                 ? (up ? "extrude.wands.build" : "extrude.wands.build_outward")
+                : selected.whole() ? "extrude.wands.lock_outline"
                 : (up ? "extrude.wands.lock" : "extrude.wands.lock_outward");
         draw(gui, client, Compat.translatable(actionKey),
                 y, locked ? 0xFFD7FFE9 : 0xFFF0E5D2);

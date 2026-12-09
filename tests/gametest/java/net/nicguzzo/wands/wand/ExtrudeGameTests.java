@@ -616,6 +616,269 @@ public class ExtrudeGameTests implements FabricGameTest {
         }
     }
 
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void extrudeWholeOutlineTogetherVsSeparateDeduplicatesCornersAndInvalidatesOnErase(GameTestHelper test) {
+        var level = test.getLevel();
+        ServerPlayer player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.SURVIVAL);
+
+        BlockPos origin = test.absolutePos(new BlockPos(1, 44, 1));
+        BlockPos sepOrigin = origin.east(6);
+
+        // 1. Pure perimeter & self-intersection deduplication checks (no interior).
+        var squarePts = List.of(origin, origin.east(3), origin.east(3).south(3), origin.south(3));
+        var squarePerimeter = ExtrudeGeometry.perimeter(squarePts, Direction.UP);
+        test.assertTrue(squarePerimeter.size() == 12 && new HashSet<>(squarePerimeter).size() == 12
+                        && !squarePerimeter.contains(origin.east().south())
+                        && !squarePerimeter.contains(origin.east(2).south(2)),
+                "A 4x4 closed perimeter must have 12 unique edge cells and exclude the interior");
+        var crossedPts = List.of(origin, origin.east(4).south(4), origin.south(4), origin.east(4));
+        var crossedPerimeter = ExtrudeGeometry.perimeter(crossedPts, Direction.UP);
+        test.assertTrue(new HashSet<>(crossedPerimeter).size() == crossedPerimeter.size()
+                        && crossedPerimeter.contains(origin.east(2).south(2)),
+                "Self-intersecting closed perimeter must deduplicate intersection cells");
+
+        ItemStack diamondWand = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "diamond_wand")));
+        WandProps.setMode(diamondWand, WandProps.Mode.EXTRUDE);
+        WandProps.setAction(diamondWand, WandProps.Action.PLACE);
+        WandProps.setVal(diamondWand, WandProps.Value.EXTRUDE_HEIGHT, 2);
+        player.setItemInHand(InteractionHand.MAIN_HAND, diamondWand);
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_PLANKS, 24));
+        var playerWand = PlayerWand.get(player);
+
+        try {
+            for (int x = 0; x <= 10; x++) {
+                for (int z = 0; z <= 4; z++) {
+                    level.setBlockAndUpdate(origin.offset(x, -1, z), Blocks.STONE.defaultBlockState());
+                }
+            }
+            int retreat = ChalkService.range() + 6;
+            for (int z = 0; z <= retreat + 8; z += 8) {
+                level.getChunkAt(origin.north(z));
+            }
+
+            var layout = ChalkService.layout(player);
+            // Drawing 0: closed 4x4 square with extrudeTogether = true.
+            layout.applyPoint(origin, ChalkColor.WHITE, Direction.UP);
+            layout.applyPoint(origin.east(3), ChalkColor.WHITE, Direction.UP);
+            layout.applyPoint(origin.east(3).south(3), ChalkColor.WHITE, Direction.UP);
+            layout.applyPoint(origin.south(3), ChalkColor.WHITE, Direction.UP);
+            layout.applyPoint(origin, ChalkColor.WHITE, Direction.UP, true);
+
+            // Drawing 1: closed 4x4 square with extrudeTogether = false (edge-by-edge).
+            layout.applyPoint(sepOrigin, ChalkColor.YELLOW, Direction.UP);
+            layout.applyPoint(sepOrigin.east(3), ChalkColor.YELLOW, Direction.UP);
+            layout.applyPoint(sepOrigin.east(3).south(3), ChalkColor.YELLOW, Direction.UP);
+            layout.applyPoint(sepOrigin.south(3), ChalkColor.YELLOW, Direction.UP);
+            layout.applyPoint(sepOrigin, ChalkColor.YELLOW, Direction.UP, false);
+
+            // Lock Drawing 0 (together), move beyond reach, and confirm height 2 -> exact 24 blocks & durability.
+            player.setPos(origin.getX() + 1.5, origin.getY(), origin.getZ() - 2.5);
+            aim(player, origin.east());
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(playerWand.extrusion != null && playerWand.extrusion.selection().whole()
+                            && playerWand.extrusion.selection().edge() == -1
+                            && playerWand.extrusion.selection().length() == 12,
+                    "Targeting a together outline must lock the whole perimeter");
+
+            player.setPos(origin.getX() + 1.5, origin.getY(), origin.getZ() - retreat - 0.5);
+            player.setYRot(180);
+            player.setXRot(0);
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            for (BlockPos cell : squarePerimeter) {
+                test.assertTrue(level.getBlockState(cell).is(Blocks.OAK_PLANKS)
+                                && level.getBlockState(cell.above()).is(Blocks.OAK_PLANKS),
+                        "Together extrusion must place both layers at perimeter cell " + cell);
+            }
+            for (int x = 1; x <= 2; x++) {
+                for (int z = 1; z <= 2; z++) {
+                    test.assertTrue(level.getBlockState(origin.offset(x, 0, z)).isAir()
+                                    && level.getBlockState(origin.offset(x, 1, z)).isAir(),
+                            "Together extrusion must never fill the interior");
+                }
+            }
+            test.assertTrue(player.getOffhandItem().isEmpty() && diamondWand.getDamageValue() == 24,
+                    "Survival stock and durability must charge 24 unique perimeter cells with deduplicated corners");
+
+            // Ordinary Chalk fill still fills the interior of the together outline.
+            player.setGameMode(GameType.CREATIVE);
+            WandProps.setMode(diamondWand, WandProps.Mode.DIRECTION);
+            WandProps.setAction(diamondWand, WandProps.Action.PLACE);
+            WandProps.setVal(diamondWand, WandProps.Value.REACH_DISTANCE, 10);
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.BIRCH_PLANKS));
+            player.setPos(origin.getX() + 1.5, origin.getY() + 3.0, origin.getZ() + 1.5);
+            aim(player, Vec3.atBottomCenterOf(origin.east().south()).add(0, -0.002, 0));
+            press(player, WandsMod.WandKeys.CHALK_BUILD);
+            test.assertTrue(level.getBlockState(origin.east().south()).is(Blocks.BIRCH_PLANKS),
+                    "Ordinary Chalk fill must remain intact on a together outline");
+
+            // Drawing 1 (separate): locks only one edge and builds only that edge.
+            WandProps.setMode(diamondWand, WandProps.Mode.EXTRUDE);
+            WandProps.setVal(diamondWand, WandProps.Value.EXTRUDE_HEIGHT, 1);
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_PLANKS));
+            player.setPos(sepOrigin.getX() + 1.5, sepOrigin.getY(), sepOrigin.getZ() - 2.5);
+            aim(player, sepOrigin.east());
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(playerWand.extrusion != null && !playerWand.extrusion.selection().whole()
+                            && playerWand.extrusion.selection().edge() == 0,
+                    "Targeting an edge-by-edge outline must lock only one edge");
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            for (int x = 0; x <= 3; x++) {
+                test.assertTrue(level.getBlockState(sepOrigin.east(x)).is(Blocks.OAK_PLANKS),
+                        "Edge-by-edge extrusion must build the targeted edge");
+            }
+            test.assertTrue(level.getBlockState(sepOrigin.south()).isAir()
+                            && level.getBlockState(sepOrigin.east(3).south()).isAir(),
+                    "Edge-by-edge extrusion must not build adjoining edges");
+
+            // Erasing an edge invalidates a previously locked whole outline.
+            for (BlockPos cell : squarePerimeter) {
+                level.setBlockAndUpdate(cell, Blocks.AIR.defaultBlockState());
+                level.setBlockAndUpdate(cell.above(), Blocks.AIR.defaultBlockState());
+            }
+            player.setPos(origin.getX() + 1.5, origin.getY(), origin.getZ() - 2.5);
+            aim(player, origin.east());
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            test.assertTrue(playerWand.extrusion != null && playerWand.extrusion.selection().whole(),
+                    "Whole outline should lock before erase");
+            test.assertTrue(layout.erase(0, 0), "Erasing one edge reopens the together outline");
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            test.assertTrue(playerWand.extrusion == null && level.getBlockState(origin).isAir(),
+                    "Erasing an edge must invalidate a locked whole outline before confirmation");
+
+            // Restore and verify wooden wand placement cap (32) + second pass + Creative undo.
+            test.assertTrue(layout.undo(), "Undo should restore the closed together outline");
+            ItemStack woodWand = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "wooden_wand")));
+            WandProps.setMode(woodWand, WandProps.Mode.EXTRUDE);
+            WandProps.setAction(woodWand, WandProps.Action.PLACE);
+            WandProps.setVal(woodWand, WandProps.Value.EXTRUDE_HEIGHT, 4);
+            player.setItemInHand(InteractionHand.MAIN_HAND, woodWand);
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            int placedFirst = 0;
+            for (int y = 0; y < 4; y++) {
+                for (BlockPos cell : squarePerimeter) {
+                    if (level.getBlockState(cell.above(y)).is(Blocks.OAK_PLANKS)) placedFirst++;
+                }
+            }
+            test.assertTrue(placedFirst == 32, "First pass should stop at wooden wand limit 32, placed " + placedFirst);
+            press(player, WandsMod.WandKeys.EXTRUDE_LOCK);
+            press(player, WandsMod.WandKeys.EXTRUDE_CONFIRM);
+            int placedSecond = 0;
+            for (int y = 0; y < 4; y++) {
+                for (BlockPos cell : squarePerimeter) {
+                    if (level.getBlockState(cell.above(y)).is(Blocks.OAK_PLANKS)) placedSecond++;
+                }
+            }
+            test.assertTrue(placedSecond == 48, "Second pass should place remaining 16 blocks, total " + placedSecond);
+            press(player, WandsMod.WandKeys.UNDO);
+            int afterUndo = 0;
+            for (int y = 0; y < 4; y++) {
+                for (BlockPos cell : squarePerimeter) {
+                    if (level.getBlockState(cell.above(y)).is(Blocks.OAK_PLANKS)) afterUndo++;
+                }
+            }
+            test.assertTrue(afterUndo == 32, "Creative undo should revert only the second pass, remaining " + afterUndo);
+            test.succeed();
+        } finally {
+            for (int x = 0; x <= 10; x++) {
+                for (int z = 0; z <= 4; z++) {
+                    for (int y = -1; y <= 4; y++) {
+                        level.setBlockAndUpdate(origin.offset(x, y, z), Blocks.AIR.defaultBlockState());
+                    }
+                }
+            }
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void extrudeWholeOutlinePreservesAllSixSignedFaces(GameTestHelper test) {
+        var level = test.getLevel();
+        ServerPlayer player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.CREATIVE);
+        ItemStack wandStack = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "diamond_wand")));
+        WandProps.setMode(wandStack, WandProps.Mode.EXTRUDE);
+        WandProps.setAction(wandStack, WandProps.Action.PLACE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, wandStack);
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_PLANKS));
+        var wand = PlayerWand.get(player);
+        var wandItem = (WandItem) wandStack.getItem();
+
+        BlockPos base = test.absolutePos(new BlockPos(4, 52, 4));
+        player.setPos(base.getX() - 6.5, base.getY(), base.getZ() - 6.5);
+        try {
+            for (Direction face : Direction.values()) {
+                int u0 = ChalkGeometry.u(base, face);
+                int v0 = ChalkGeometry.v(base, face);
+                int w0 = ChalkGeometry.w(base, face);
+                BlockPos p0 = ChalkGeometry.pos(face, u0, v0, w0);
+                BlockPos p1 = ChalkGeometry.pos(face, u0 + 2, v0, w0);
+                BlockPos p2 = ChalkGeometry.pos(face, u0 + 2, v0 + 2, w0);
+                BlockPos p3 = ChalkGeometry.pos(face, u0, v0 + 2, w0);
+                BlockPos interior = ChalkGeometry.pos(face, u0 + 1, v0 + 1, w0);
+
+                var layout = new ChalkLayout();
+                layout.applyPoint(p0, ChalkColor.WHITE, face);
+                layout.applyPoint(p1, ChalkColor.WHITE, face);
+                layout.applyPoint(p2, ChalkColor.WHITE, face);
+                layout.applyPoint(p3, ChalkColor.WHITE, face);
+                layout.applyPoint(p0, ChalkColor.WHITE, face, true);
+
+                var perimeter = ExtrudeGeometry.perimeter(layout.drawings().getFirst().points(), face);
+                test.assertTrue(perimeter.size() == 8 && !perimeter.contains(interior),
+                        "3x3 closed outline on " + face + " must have 8 perimeter cells and exclude center");
+                for (BlockPos cell : perimeter) {
+                    level.setBlockAndUpdate(cell.relative(face.getOpposite()), Blocks.STONE.defaultBlockState());
+                }
+
+                var selection = new ExtrudeSelection(0, -1, p0, p3, p0.relative(face.getOpposite()),
+                        face, layout.drawings().getFirst().points());
+                var decoded = ExtrudeSelection.decode(selection.encode());
+                test.assertTrue(selection.equals(decoded) && decoded.whole() && decoded.face() == face
+                                && decoded.length() == 8 && decoded.resolve(layout) == layout.drawings().getFirst(),
+                        "Whole-outline ExtrudeSelection must round-trip and resolve on " + face);
+
+                var wrongFace = new ExtrudeSelection(0, -1, p0, p3, p0.relative(face),
+                        face.getOpposite(), layout.drawings().getFirst().points());
+                test.assertTrue(wrongFace.resolve(layout) == null,
+                        "Whole-outline ExtrudeSelection must reject the opposite face on " + face);
+
+                wand.doExtrude(player, level, wandStack, wandItem, selection, 2);
+                for (BlockPos cell : perimeter) {
+                    test.assertTrue(level.getBlockState(cell).is(Blocks.OAK_PLANKS)
+                                    && level.getBlockState(cell.relative(face, 1)).is(Blocks.OAK_PLANKS),
+                            "Whole-outline depth 2 must extrude outward along " + face + " at " + cell);
+                    test.assertTrue(level.getBlockState(cell.relative(face, 2)).isAir(),
+                            "Whole-outline depth 2 must stop after two layers on " + face);
+                    test.assertTrue(level.getBlockState(cell.relative(face.getOpposite())).is(Blocks.STONE),
+                            "Whole-outline extrusion must never replace support blocks behind " + face);
+                }
+                test.assertTrue(level.getBlockState(interior).isAir()
+                                && level.getBlockState(interior.relative(face, 1)).isAir(),
+                        "Whole-outline extrusion must leave interior empty on " + face);
+
+                for (BlockPos cell : perimeter) {
+                    level.setBlockAndUpdate(cell, Blocks.AIR.defaultBlockState());
+                    level.setBlockAndUpdate(cell.relative(face, 1), Blocks.AIR.defaultBlockState());
+                    level.setBlockAndUpdate(cell.relative(face.getOpposite()), Blocks.AIR.defaultBlockState());
+                }
+            }
+            test.succeed();
+        } finally {
+            for (int x = -3; x <= 5; x++) {
+                for (int y = -3; y <= 5; y++) {
+                    for (int z = -3; z <= 5; z++) {
+                        level.setBlockAndUpdate(base.offset(x, y, z), Blocks.AIR.defaultBlockState());
+                    }
+                }
+            }
+            PlayerWand.remove_player(player);
+        }
+    }
+
     private static int countWall(ServerPlayer player, BlockPos first, BlockPos end) {
         int count = 0;
         for (int x = first.getX(); x <= end.getX(); x++) {

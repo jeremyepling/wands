@@ -17,7 +17,9 @@ import net.nicguzzo.wands.chalk.ChalkLayout;
 import net.nicguzzo.wands.chalk.ChalkService;
 import net.nicguzzo.wands.chalk.ChalkTargeting;
 import net.nicguzzo.wands.chalk.ConstructionGuideTool;
+import net.nicguzzo.wands.client.handbook.HandbookCompat;
 import net.nicguzzo.wands.client.render.ClientRender;
+import net.nicguzzo.wands.client.screens.ChalkCloseScreen;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.ChalkItem;
 import net.nicguzzo.wands.items.WandItem;
@@ -95,7 +97,23 @@ public final class ChalkClient {
         if (editing(client)) {
             if (aiming(client) && (!used || !client.options.keyUse.isDown())) {
                 used = client.options.keyUse.isDown();
-                sendAim(client.player, WandKeys.CHALK_DRAW, client.player.isShiftKeyDown() || Compat.hasShiftDown(), Compat.hasAltDown());
+                boolean shift = client.player.isShiftKeyDown() || Compat.hasShiftDown();
+                boolean alt = Compat.hasAltDown();
+                if (!shift) {
+                    ChalkTargeting.Target target = ChalkTargeting.pick(client.level, client.player,
+                            layout(client.level), range, alt);
+                    if (target != null && target.valid() && target.snap() == ChalkTargeting.Snap.CLOSE) {
+                        HandbookCompat.openScreen(new ChalkCloseScreen(together -> {
+                            LocalPlayer player = client.player;
+                            if (player != null) {
+                                sendAim(player, together ? WandKeys.CHALK_CLOSE_TOGETHER : WandKeys.CHALK_CLOSE_SEPARATE,
+                                        false, alt);
+                            }
+                        }));
+                        return true;
+                    }
+                }
+                sendAim(client.player, WandKeys.CHALK_DRAW, shift, alt);
             }
             return true;
         }

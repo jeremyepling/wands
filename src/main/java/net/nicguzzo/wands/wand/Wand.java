@@ -467,7 +467,7 @@ public class Wand {
         BlockState previousState = p1_state;
         long seed = palette.seed;
         p1_state = null;
-        palette.seed = 31 * selection.from().asLong() + selection.to().asLong();
+        palette.seed = selection.seed();
         try {
             doPlacement(player, level, material, anchor, selection.face(), Vec3.atCenterOf(anchor), stack, item,
                     false, null, selection, height, 0);
@@ -860,49 +860,49 @@ public class Wand {
     }
 
     private void prepareExtrusion(ExtrudeSelection selection, int height) {
-        List<BlockPos> satisfied = new ArrayList<>();
-        List<BlockPos> obstructed = new ArrayList<>();
-        int deferred = 0;
+        List<BlockPos> satisfied = preview ? new ArrayList<>() : null;
+        List<BlockPos> obstructed = preview ? new ArrayList<>() : null;
+        int[] deferred = {0};
         Direction face = selection.face();
-        int minY = Math.min(selection.from().getY(), selection.to().getY());
-        int maxY = Math.max(selection.from().getY(), selection.to().getY());
+        int minY = selection.minY();
+        int maxY = selection.maxY();
         int endOffsetY = face.getStepY() * (height - 1);
         block_buffer.min_y = Math.min(minY, minY + endOffsetY);
         block_buffer.max_y = Math.max(maxY, maxY + endOffsetY);
         int capacity = Math.min(limit, block_buffer.max);
-        for (BlockPos cell : ExtrudeGeometry.wall(selection.from(), selection.to(), face, height)) {
+        ExtrudeGeometry.forEachCell(selection, height, cell -> {
             int x = cell.getX(), y = cell.getY(), z = cell.getZ();
             if (!Compat.isInsideBuildHeight(level, y) || !level.getWorldBorder().isWithinBounds(cell)
                     || !WandUtils.isChunkLoaded(level, cell)) {
-                obstructed.add(cell);
-                continue;
+                if (obstructed != null) obstructed.add(cell);
+                return true;
             }
             BlockState current = level.getBlockState(cell);
             BlockState state = get_state(x, y, z, null);
             BlockState desired = state == null || state.isAir() ? null : resolvePlacementState(cell, state);
             if (desired != null && current == desired) {
-                satisfied.add(cell);
-                continue;
+                if (satisfied != null) satisfied.add(cell);
+                return true;
             }
             if (desired == null || (!current.isAir() && !current.canBeReplaced()) || !can_place(current, cell)
                     || WandsConfig.denied.contains(desired.getBlock()) || WandsConfig.denied.contains(current.getBlock())
                     || ClaimDispatch.placesOtherHalf(desired) || !desired.canSurvive(level, cell)
                     || occupiedByPlayer(cell)) {
-                obstructed.add(cell);
-                continue;
+                if (obstructed != null) obstructed.add(cell);
+                return true;
             }
             if (!preview && !level.mayInteract(player, cell)) {
                 claimDenied = true;
-                obstructed.add(cell);
-                continue;
+                return true;
             }
             if (block_buffer.get_length() == capacity) {
-                deferred++;
-                continue;
+                deferred[0]++;
+                return preview;
             }
             block_buffer.add(x, y, z, state, get_item(state));
-        }
-        limit_reached = deferred > 0;
+            return true;
+        });
+        limit_reached = deferred[0] > 0;
         validate_buffer();
         if (preview) {
             preparePlacementMaterials(capacity);
@@ -913,7 +913,7 @@ public class Wand {
             });
             materials.sort(Comparator.comparing(material -> material.item().getDescriptionId()));
             extrudePreview = new ExtrudePreview(List.copyOf(satisfied), List.copyOf(obstructed),
-                    deferred, List.copyOf(materials));
+                    deferred[0], List.copyOf(materials));
         }
     }
 

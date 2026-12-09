@@ -62,7 +62,8 @@ final class ChalkRender {
                     for (int edge = 0; edge < drawing.edgeCount(); edge++) {
                         boolean erasing = erase != null && erase.drawing() == i && erase.edge() == edge;
                         boolean building = build != null && build.drawing() == drawing && (build.fill() || build.edge() == edge);
-                        boolean extruding = extrude != null && extrude.drawing() == i && extrude.edge() == edge;
+                        boolean extruding = extrude != null && extrude.drawing() == i
+                                && (extrude.edge() == -1 || extrude.edge() == edge);
                         Vec3 a = ChalkGeometry.surface(drawing.points().get(edge), face);
                         Vec3 b = ChalkGeometry.surface(drawing.edgeEnd(edge), face);
                         int tint = 0xCE000000 | drawing.edgeColor(edge).pigment();
