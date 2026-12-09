@@ -37,6 +37,7 @@ import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.paint.ArchitecturalEffects;
 import net.nicguzzo.wands.paint.OrganicBlendGameTests;
 import net.nicguzzo.wands.paint.PaintMaterials;
+import net.nicguzzo.wands.paint.PaintMemory;
 import net.nicguzzo.wands.paint.PaintSelection;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.PaintStyle;
@@ -46,6 +47,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public class PaintbrushSelectionGameTests implements FabricGameTest {
@@ -961,6 +963,278 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
                 for (int y = 0; y < 6; y++) level.setBlockAndUpdate(first.east(x).above(y), Blocks.AIR.defaultBlockState());
             }
             level.setBlockAndUpdate(older, Blocks.AIR.defaultBlockState());
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void paintHistoryRecallsWallABAMixedBlocksShiftFreshAndMultiWallUndo(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = painter(test);
+        var wand = PlayerWand.get(player);
+        BlockPos wallABase = test.absolutePos(new BlockPos(1, 190, 4));
+        BlockPos wallBBase = wallABase.east(6);
+        BlockPos floorCBase = wallABase.south(4);
+        BlockPos wallANeighbor = wallABase.east(4);
+        var wallA = new ArrayList<BlockPos>();
+        var wallB = new ArrayList<BlockPos>();
+        var floorC = new ArrayList<BlockPos>();
+        for (int x = 0; x < 4; x++) {
+            for (int y = 0; y < 2; y++) {
+                wallA.add(wallABase.east(x).above(y));
+                wallB.add(wallBBase.east(x).above(y));
+            }
+        }
+        for (int x = 0; x < 2; x++) {
+            for (int z = 0; z < 2; z++) {
+                floorC.add(floorCBase.east(x).south(z));
+            }
+        }
+        try {
+            wallA.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.STONE_BRICKS.defaultBlockState()));
+            wallB.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.COBBLESTONE.defaultBlockState()));
+            floorC.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.OAK_PLANKS.defaultBlockState()));
+
+            var paletteA = item("palette");
+            var swatchesA = new SimpleContainer(54);
+            swatchesA.setItem(0, new ItemStack(Items.OAK_LOG));
+            swatchesA.setItem(1, new ItemStack(Items.SPRUCE_LOG));
+            PaletteItem.setInventory(paletteA, swatchesA, level);
+            PaintMaterials.setDistribution(player.getMainHandItem(), PaintMaterials.Distribution.RANDOM);
+            for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+
+            // Paint Wall A into mixed oak and spruce logs.
+            player.setItemInHand(InteractionHand.OFF_HAND, paletteA);
+            aim(player, wallABase);
+            press(player, WandsMod.WandKeys.PAINT_RECALL);
+            test.assertTrue(wand.paintLock != null && Set.copyOf(wand.paintLock.cells()).equals(Set.copyOf(wallA)),
+                    "Plain right-click on an unremembered Wall A should fall back to a fresh scan");
+            var planA = PaintService.plan(player, wand.paintLock);
+            test.assertTrue(planA.size() == wallA.size()
+                            && planA.values().stream().anyMatch(s -> s.is(Blocks.OAK_LOG))
+                            && planA.values().stream().anyMatch(s -> s.is(Blocks.SPRUCE_LOG)),
+                    "Wall A should paint into mixed log blocks");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(PaintService.memory(wand).size() == 1, "Wall A should occupy one history slot");
+
+            // Paint Wall B into mixed andesite and diorite.
+            var paletteB = item("palette");
+            var swatchesB = new SimpleContainer(54);
+            swatchesB.setItem(0, new ItemStack(Items.ANDESITE));
+            swatchesB.setItem(1, new ItemStack(Items.DIORITE));
+            PaletteItem.setInventory(paletteB, swatchesB, level);
+            player.setItemInHand(InteractionHand.OFF_HAND, paletteB);
+            aim(player, wallBBase);
+            press(player, WandsMod.WandKeys.PAINT_RECALL);
+            test.assertTrue(wand.paintLock != null && Set.copyOf(wand.paintLock.cells()).equals(Set.copyOf(wallB)),
+                    "Wall B should lock via plain right-click");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(PaintService.memory(wand).size() == 2, "Wall B should add a second history slot");
+
+            // Paint Floor C (UP face) to cover other supported planes.
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.BIRCH_PLANKS));
+            player.setPos(floorCBase.getX() + 0.5, floorCBase.getY() + 3.0, floorCBase.getZ() + 0.5);
+            player.setXRot(90);
+            player.setYRot(0);
+            press(player, WandsMod.WandKeys.PAINT_RECALL);
+            test.assertTrue(wand.paintLock != null && wand.paintLock.face() == Direction.UP
+                            && Set.copyOf(wand.paintLock.cells()).equals(Set.copyOf(floorC)),
+                    "Floor C should lock on the UP plane");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(PaintService.memory(wand).size() == 3, "Floor C should add a third history slot");
+
+            // Return to Wall A (mixed blocks) and plain right-click: must recall all 8 cells and promote Wall A to index 0.
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.DEEPSLATE_BRICKS));
+            aim(player, wallA.get(wallA.size() - 1));
+            press(player, WandsMod.WandKeys.PAINT_RECALL);
+            test.assertTrue(wand.paintLock != null && Set.copyOf(wand.paintLock.cells()).equals(Set.copyOf(wallA)),
+                    "Returning to mixed Wall A should recall all 8 remembered cells");
+            test.assertTrue(Set.copyOf(PaintService.memory(wand).entries().get(0).selection().cells()).equals(Set.copyOf(wallA)),
+                    "Recalling Wall A must promote it to most recent");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(wallA.stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.DEEPSLATE_BRICKS))
+                            && PaintService.memory(wand).size() == 3,
+                    "Retouching Wall A must paint all 8 cells and update the existing slot without consuming another");
+
+            // Undo Wall A's repaint, Floor C, and Wall B; verify non-most-recent Wall B was reconciled by undo.
+            press(player, WandsMod.WandKeys.UNDO);
+            press(player, WandsMod.WandKeys.UNDO);
+            press(player, WandsMod.WandKeys.UNDO);
+            test.assertTrue(wallB.stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.COBBLESTONE))
+                            && floorC.stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.OAK_PLANKS)),
+                    "Three undos should restore Wall A's repaint, Floor C, and Wall B");
+            aim(player, wallBBase);
+            press(player, WandsMod.WandKeys.PAINT_RECALL);
+            test.assertTrue(wand.paintLock != null && Set.copyOf(wand.paintLock.cells()).equals(Set.copyOf(wallB))
+                            && PaintService.plan(player, wand.paintLock).size() == wallB.size(),
+                    "Undo reconciliation must update non-most-recent Wall B so all 8 restored cells are eligible again");
+            press(player, WandsMod.WandKeys.PAINT_CANCEL);
+
+            // Shift+right-click (PAINT_SELECT) always does a fresh scan and does not auto-merge with old Wall A.
+            level.setBlockAndUpdate(wallABase, Blocks.MOSSY_STONE_BRICKS.defaultBlockState());
+            level.setBlockAndUpdate(wallABase.east(), Blocks.DEEPSLATE_BRICKS.defaultBlockState());
+            level.setBlockAndUpdate(wallABase.east(2), Blocks.DEEPSLATE_BRICKS.defaultBlockState());
+            level.setBlockAndUpdate(wallABase.east(3), Blocks.DEEPSLATE_BRICKS.defaultBlockState());
+            level.setBlockAndUpdate(wallANeighbor, Blocks.DEEPSLATE_BRICKS.defaultBlockState());
+            aim(player, wallABase.east(3));
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var freshCells = Set.of(wallABase.east(), wallABase.east(2), wallABase.east(3), wallANeighbor);
+            test.assertTrue(wand.paintLock != null && Set.copyOf(wand.paintLock.cells()).equals(freshCells)
+                            && PaintService.memory(wand).size() == 4,
+                    "Fresh scan should capture only the connected deepslate bricks without auto-merging old Wall A");
+            press(player, WandsMod.WandKeys.PAINT_CANCEL);
+
+            // Overlapping ownership: newest matching footprint wins at shared cell, older footprint wins at exclusive cell.
+            aim(player, wallABase.east(2));
+            press(player, WandsMod.WandKeys.PAINT_RECALL);
+            test.assertTrue(wand.paintLock != null && Set.copyOf(wand.paintLock.cells()).equals(freshCells),
+                    "Newest matching footprint must win overlapping cell ownership");
+            press(player, WandsMod.WandKeys.PAINT_CANCEL);
+            aim(player, wallABase);
+            press(player, WandsMod.WandKeys.PAINT_RECALL);
+            test.assertTrue(wand.paintLock != null && Set.copyOf(wand.paintLock.cells()).equals(Set.copyOf(wallA)),
+                    "Exclusive cell of older Wall A must still recall old Wall A");
+            press(player, WandsMod.WandKeys.PAINT_CANCEL);
+            test.succeed();
+        } finally {
+            wallA.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState()));
+            wallB.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState()));
+            floorC.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState()));
+            level.setBlockAndUpdate(wallANeighbor, Blocks.AIR.defaultBlockState());
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void paintHistoryEnforces100CapDeduplicationDimensionsAndPersistenceMigration(GameTestHelper test) {
+        var player = painter(test);
+        var wand = PlayerWand.get(player);
+        try {
+            // 1. Legacy LastPaintArea migration.
+            BlockPos legacyPos = new BlockPos(10, 70, 10);
+            var legacySelection = new PaintSelection(legacyPos, legacyPos.east(), Direction.NORTH,
+                    Blocks.STONE_BRICKS, List.of(legacyPos, legacyPos.east()), false,
+                    Set.of(Blocks.STONE_BRICKS), Map.of(), true, Blocks.STONE_BRICKS.defaultBlockState(), Map.of());
+            CompoundTag legacyWrapper = new CompoundTag();
+            legacyWrapper.putString("Dimension", "minecraft:overworld");
+            legacyWrapper.put("Selection", legacySelection.encode());
+            CompoundTag playerData = new CompoundTag();
+            playerData.put(PaintService.MEMORY_DATA_KEY, legacyWrapper);
+            wand.player_data = playerData;
+            wand.paintMemory = null;
+
+            PaintMemory migrated = PaintService.memory(wand);
+            test.assertTrue(migrated.size() == 1
+                            && migrated.find("minecraft:overworld", Direction.NORTH, legacyPos, null, true, Integer.MAX_VALUE) != null
+                            && playerData.contains(PaintService.MEMORY_HISTORY_KEY)
+                            && !playerData.contains(PaintService.MEMORY_DATA_KEY),
+                    "Legacy LastPaintArea must migrate cleanly to PaintAreaHistory and remove the old key");
+
+            // 2. 100-cap eviction, LRU promotion, deduplication, and dimension/plane scoping.
+            PaintMemory memory = new PaintMemory();
+            List<BlockPos> anchors = new ArrayList<>();
+            for (int i = 0; i < PaintMemory.MAX_ENTRIES; i++) {
+                BlockPos pos = new BlockPos(i * 4, 80, 0);
+                anchors.add(pos);
+                String dim = (i % 2 == 0) ? "minecraft:overworld" : "minecraft:the_nether";
+                Direction face = (i % 3 == 0) ? Direction.UP : Direction.NORTH;
+                var sel = new PaintSelection(pos, pos, face, Blocks.STONE, List.of(pos), false,
+                        Set.of(Blocks.STONE), Map.of(), true, Blocks.STONE.defaultBlockState(), Map.of());
+                memory.record(dim, sel);
+            }
+            test.assertTrue(memory.size() == PaintMemory.MAX_ENTRIES, "History should hold 100 distinct entries");
+
+            // Retouch entry 50 (same footprint): must update and promote to index 0 without consuming another slot.
+            BlockPos pos50 = anchors.get(50);
+            var updated50 = new PaintSelection(pos50, pos50, Direction.NORTH, Blocks.STONE, List.of(pos50), false,
+                    Set.of(Blocks.STONE, Blocks.ANDESITE), Map.of(pos50, Blocks.ANDESITE), true,
+                    Blocks.STONE.defaultBlockState(), Map.of());
+            memory.record("minecraft:overworld", updated50);
+            test.assertTrue(memory.size() == PaintMemory.MAX_ENTRIES
+                            && memory.entries().get(0).selection().anchor().equals(pos50)
+                            && memory.entries().get(0).selection().original(pos50) == Blocks.ANDESITE,
+                    "Retouching the same footprint must update in place and move it to index 0");
+
+            // Recall oldest entry 0 (overworld, UP): promotes it to index 0 so entry 1 (nether, NORTH) becomes oldest.
+            BlockPos pos0 = anchors.get(0);
+            var recall0 = memory.recall("minecraft:overworld", Direction.UP, pos0, null, true, Integer.MAX_VALUE);
+            test.assertTrue(recall0 != null && recall0.promoted()
+                            && memory.entries().get(0).selection().anchor().equals(pos0),
+                    "Recalling the oldest entry must promote it to most recent");
+
+            // Dimension isolation: overworld lookup must not match nether entry 1.
+            BlockPos pos1 = anchors.get(1);
+            test.assertTrue(memory.find("minecraft:overworld", Direction.NORTH, pos1, null, true, Integer.MAX_VALUE) == null
+                            && memory.find("minecraft:the_nether", Direction.NORTH, pos1, null, true, Integer.MAX_VALUE) != null,
+                    "Dimension lookup must remain strictly scoped to the entry's dimension");
+
+            // Adding a 101st distinct entry evicts entry 1 (least recently used), retaining recalled entry 0.
+            BlockPos pos100 = new BlockPos(999, 80, 0);
+            var sel100 = new PaintSelection(pos100, pos100, Direction.NORTH, Blocks.BRICKS, List.of(pos100), false,
+                    Set.of(Blocks.BRICKS), Map.of(), true, Blocks.BRICKS.defaultBlockState(), Map.of());
+            memory.record("minecraft:overworld", sel100);
+            test.assertTrue(memory.size() == PaintMemory.MAX_ENTRIES
+                            && memory.find("minecraft:the_nether", Direction.NORTH, pos1, null, true, Integer.MAX_VALUE) == null
+                            && memory.find("minecraft:overworld", Direction.UP, pos0, null, true, Integer.MAX_VALUE) != null
+                            && memory.find("minecraft:overworld", Direction.NORTH, pos100, null, true, Integer.MAX_VALUE) != null,
+                    "101st distinct entry must evict the least recently used slot while retaining recalled entries");
+
+            // 3. Persistence round-trip across reconnect/world reload.
+            CompoundTag saved = new CompoundTag();
+            memory.save(saved);
+            PaintMemory reloaded = PaintMemory.load(saved);
+            test.assertTrue(reloaded.size() == PaintMemory.MAX_ENTRIES
+                            && reloaded.entries().get(0).selection().anchor().equals(pos100)
+                            && reloaded.find("minecraft:overworld", Direction.UP, pos0, null, true, Integer.MAX_VALUE) != null
+                            && reloaded.find("minecraft:the_nether", Direction.NORTH, pos1, null, true, Integer.MAX_VALUE) == null
+                            && reloaded.find("minecraft:the_nether", Direction.UP, anchors.get(3), null, true, Integer.MAX_VALUE) != null,
+                    "Persisted 100-entry history must survive save/load with order and dimensions intact");
+
+            // 4. Per-wall oversized guard preserves ordinary surfaces on save without persisting huge walls.
+            PaintMemory guarded = new PaintMemory();
+            BlockPos ordinaryPos = new BlockPos(5, 65, 5);
+            var ordinary = new PaintSelection(ordinaryPos, ordinaryPos, Direction.NORTH, Blocks.STONE, List.of(ordinaryPos), false,
+                    Set.of(Blocks.STONE), Map.of(), true, Blocks.STONE.defaultBlockState(), Map.of());
+            guarded.record("minecraft:overworld", ordinary);
+            var hugeCells = new ArrayList<BlockPos>(PaintMemory.MAX_SAVED_WALL_CELLS + 1);
+            for (int i = 0; i <= PaintMemory.MAX_SAVED_WALL_CELLS; i++) {
+                hugeCells.add(new BlockPos(i & 255, 64 + (i >> 8), 20));
+            }
+            var huge = new PaintSelection(hugeCells.get(0), hugeCells.get(hugeCells.size() - 1), Direction.NORTH,
+                    Blocks.STONE, hugeCells, false, Set.of(Blocks.STONE), Map.of(), true,
+                    Blocks.STONE.defaultBlockState(), Map.of());
+            guarded.record("minecraft:overworld", huge);
+            test.assertTrue(guarded.size() == 2, "Huge Creative selection must remain usable in-session alongside ordinary walls");
+            CompoundTag guardedTag = new CompoundTag();
+            guarded.save(guardedTag);
+            PaintMemory reloadedGuarded = PaintMemory.load(guardedTag);
+            test.assertTrue(reloadedGuarded.size() == 1
+                            && reloadedGuarded.find("minecraft:overworld", Direction.NORTH, ordinaryPos, null, true, Integer.MAX_VALUE) != null,
+                    "Per-wall persistence guard must skip oversized walls while preserving ordinary remembered surfaces");
+
+            // 5. Multi-entry undo reconciliation updates all overlapping remembered entries without scrambling order.
+            PaintMemory overlap = new PaintMemory();
+            BlockPos p0 = new BlockPos(0, 64, 0), p1 = new BlockPos(1, 64, 0), p2 = new BlockPos(2, 64, 0);
+            var entryA = new PaintSelection(p0, p1, Direction.NORTH, Blocks.STONE, List.of(p0, p1), false,
+                    Set.of(Blocks.STONE), Map.of(), true, Blocks.STONE.defaultBlockState(), Map.of());
+            var entryB = new PaintSelection(p1, p2, Direction.NORTH, Blocks.STONE, List.of(p1, p2), false,
+                    Set.of(Blocks.STONE), Map.of(), true, Blocks.STONE.defaultBlockState(), Map.of());
+            overlap.record("minecraft:overworld", entryA);
+            overlap.record("minecraft:overworld", entryB);
+            boolean reconciled = overlap.reconcile("minecraft:overworld", Map.of(
+                    p0, Blocks.GRANITE.defaultBlockState(),
+                    p1, Blocks.DIORITE.defaultBlockState(),
+                    p2, Blocks.ANDESITE.defaultBlockState()));
+            test.assertTrue(reconciled
+                            && overlap.entries().get(0).selection().anchor().equals(p1)
+                            && overlap.entries().get(0).selection().original(p1) == Blocks.DIORITE
+                            && overlap.entries().get(0).selection().original(p2) == Blocks.ANDESITE
+                            && overlap.entries().get(1).selection().anchor().equals(p0)
+                            && overlap.entries().get(1).selection().original(p0) == Blocks.GRANITE
+                            && overlap.entries().get(1).selection().original(p1) == Blocks.DIORITE,
+                    "History reconciliation must update all affected remembered footprints while preserving recency order");
+            test.succeed();
+        } finally {
             PlayerWand.remove_player(player);
         }
     }
