@@ -30,6 +30,7 @@ import net.nicguzzo.wands.wand.WandMode;
 import net.nicguzzo.wands.wand.WandProps;
 import net.nicguzzo.wands.wand.WandProps.Value;
 import net.nicguzzo.wands.compat.Compat;
+import net.nicguzzo.wands.utils.WandUtils;
 
 import org.jetbrains.annotations.NotNull;
 //?if < 26.3 {
@@ -104,7 +105,12 @@ public class WandScreen extends Screen {
     Btn pickToolsButton;
     Btn blueprintsButton;
     Btn modeBlueprintsButton;
+    Btn handbookButton;
+    Btn modeHelpButton;
     Btn configButton;
+    Btn backpackButton;
+    CycleToggle<Boolean> backpackMagicBagsToggle;
+    boolean backpackExpanded = false;
 
     // Mode Options Section
     CycleToggle<WandProps.Action> actionCycle;
@@ -251,16 +257,17 @@ public class WandScreen extends Screen {
             .withOnChange(value -> syncWandValue(val, value));
     }
 
+    private boolean isHoldingMainHandWand() {
+        return Minecraft.getInstance().player != null
+            && WandUtils.is_wand(Minecraft.getInstance().player.getMainHandItem());
+    }
+
     /** Get the player's actual held wand item (not the menu's copy) */
     private ItemStack getPlayerHeldWand() {
         if (Minecraft.getInstance().player != null) {
             ItemStack mainHand = Minecraft.getInstance().player.getMainHandItem();
-            if (mainHand.getItem() instanceof WandItem) {
+            if (WandUtils.is_wand(mainHand)) {
                 return mainHand;
-            }
-            ItemStack offHand = Minecraft.getInstance().player.getOffhandItem();
-            if (offHand.getItem() instanceof WandItem) {
-                return offHand;
             }
         }
         return wandStack;  // Fallback to menu's copy
@@ -285,7 +292,9 @@ public class WandScreen extends Screen {
 
     /** Sync wand to server and force client redraw */
     private void syncWand(ItemStack wand) {
-        ClientNetworking.SendWand(wand);
+        if (isHoldingMainHandWand() && WandUtils.is_wand(wand)) {
+            ClientNetworking.SendWand(wand);
+        }
         forceClientRedraw();
     }
 
@@ -368,8 +377,10 @@ public class WandScreen extends Screen {
         Btn btn = new Btn(0, 0, Tabs.TAB_SIZE, Tabs.TAB_SIZE, label, (mouseX, mouseY) -> {
             isToolsTabSelected = false;
             ItemStack actualWand = getPlayerHeldWand();
-            WandProps.switchMode(actualWand, mode);
-            ClientNetworking.SendWand(actualWand);
+            if (isHoldingMainHandWand() && WandUtils.is_wand(actualWand)) {
+                WandProps.switchMode(actualWand, mode);
+                ClientNetworking.SendWand(actualWand);
+            }
         });
         btn.withTooltip(Compat.translatable(titleKey), Compat.translatable(descKey));
         return btn;
@@ -483,6 +494,36 @@ public class WandScreen extends Screen {
         blueprintsButton.withTooltip(Compat.translatable("screen.wands.blueprints"), Compat.translatable("tooltip.wands.blueprints"));
         section.add(blueprintsButton);
 
+        // Handbook button - opens in-game guide book
+        Screen handbookParent = this;
+        handbookButton = new Btn(0, 0, CONTENT_WIDTH, 14, Compat.translatable("screen.wands.handbook").copy().append("..."), (mouseX, mouseY) -> {
+            HandbookScreen.openLast(handbookParent);
+        });
+        handbookButton.withTooltip(Compat.translatable("screen.wands.handbook"), Compat.translatable("tooltip.wands.handbook"));
+        section.add(handbookButton);
+
+        // Backpack entry (Sophisticated Backpacks): expands to show its settings
+        if (WandsMod.has_sophisticated_backpacks) {
+            backpackButton = new Btn(0, 0, CONTENT_WIDTH, 14, backpackLabel(), (mouseX, mouseY) -> {
+                backpackExpanded = !backpackExpanded;
+                updateBackpackWidgets();
+            });
+            backpackButton.withTooltip(Compat.translatable("screen.wands.backpack"), Compat.translatable("tooltip.wands.backpack"));
+            section.add(backpackButton);
+
+            backpackMagicBagsToggle = CycleToggle.ofBoolean(Compat.translatable("screen.wands.access_magic_bags"),
+                () -> WandProps.getFlag(getPlayerHeldWand(), WandProps.Flag.BACKPACK_MAGIC_BAGS),
+                value -> {
+                    ItemStack actualWand = getPlayerHeldWand();
+                    WandProps.setFlag(actualWand, WandProps.Flag.BACKPACK_MAGIC_BAGS, value);
+                    syncWand(actualWand);
+                });
+            backpackMagicBagsToggle.width = CONTENT_WIDTH;
+            backpackMagicBagsToggle.withTooltip(Compat.translatable("screen.wands.access_magic_bags"), Compat.translatable("tooltip.wands.access_magic_bags"));
+            section.add(backpackMagicBagsToggle);
+            updateBackpackWidgets();
+        }
+
         // Config button - text button with "..."
         if (WandsMod.platform != 2) {
             Screen parent = this;
@@ -498,6 +539,16 @@ public class WandScreen extends Screen {
         }
 
         return section;
+    }
+
+    private Component backpackLabel() {
+        return Compat.translatable("screen.wands.backpack").copy().append(backpackExpanded ? " ▾" : " ▸");
+    }
+
+    private void updateBackpackWidgets() {
+        backpackButton.labelText = backpackLabel();
+        backpackButton.selected = backpackExpanded;
+        backpackMagicBagsToggle.visible = backpackExpanded;
     }
 
     private Section createModeOptionsSection(int layoutColWidth, int spinnerHeight) {
@@ -913,27 +964,16 @@ public class WandScreen extends Screen {
         // This ensures we read the current values, not stale ones
         if (Minecraft.getInstance().player != null) {
             ItemStack mainHand = Minecraft.getInstance().player.getMainHandItem();
-            if (mainHand.getItem() instanceof WandItem) {
+            if (WandUtils.is_wand(mainHand)) {
                 wandStack = mainHand;
-            } else {
-                ItemStack offHand = Minecraft.getInstance().player.getOffhandItem();
-                if (offHand.getItem() instanceof WandItem) {
-                    wandStack = offHand;
-                }
             }
         }
 
-        if(wandStack==null){
+        if (!WandUtils.is_wand(wandStack)) {
+            onClose();
             return;
         }
-        if(wandStack.getItem() instanceof WandItem){
-            wandItem =(WandItem)wandStack.getItem();
-        }else{
-            return;
-        }
-        if(wandItem ==null){
-            return;
-        }
+        wandItem = (WandItem) wandStack.getItem();
         screenXOffset = WandsMod.config.wand_screen_x_offset;
         screenYOffset = WandsMod.config.wand_screen_y_offset;
 
@@ -976,6 +1016,15 @@ public class WandScreen extends Screen {
         toolsSection.layout();
         toolsSection.recalculateBounds();
         wdgets.add(toolsSection);
+
+        // Compact '?' button to jump directly to the active mode's handbook entry
+        Screen helpParent = this;
+        modeHelpButton = new Btn(0, 0, 16, 14, Compat.literal("?"), (mouseX, mouseY) -> {
+            WandProps.Mode activeMode = WandProps.getMode(getPlayerHeldWand());
+            HandbookScreen.openForMode(helpParent, activeMode);
+        });
+        modeHelpButton.centerText = true;
+        wdgets.add(modeHelpButton);
 
         // Add tabs LAST so section widgets get click priority over tabs
         wdgets.add(modeTabs);
@@ -1020,6 +1069,15 @@ public class WandScreen extends Screen {
                 modeTabs.selected = modeIndex;
                 modeOptionsSection.visible = true;
                 toolsSection.visible = false;
+            }
+
+            if (modeHelpButton != null) {
+                modeHelpButton.visible = !isToolsTabSelected;
+                Component modeTitle = Compat.translatable(currentMode.toString());
+                modeHelpButton.withTooltip(
+                    Compat.translatable("tooltip.wands.handbook_mode_title", modeTitle),
+                    Compat.translatable("tooltip.wands.handbook_mode")
+                );
             }
 
             // Update mode-specific widget visibility using the map
@@ -1080,6 +1138,14 @@ public class WandScreen extends Screen {
         }
     }
     @Override
+    public void tick() {
+        super.tick();
+        if (!isHoldingMainHandWand()) {
+            onClose();
+        }
+    }
+
+    @Override
     //?if >=26.1 {
     //?if >= 26.4-pre-2 {
     /*public void extractBackground(GuiGraphicsExtractor gui) {
@@ -1094,6 +1160,9 @@ public class WandScreen extends Screen {
     /*public void render(GuiGraphicsExtractor gui, int mouseX, int mouseY, float delta){
         super.render(gui, mouseX, mouseY, delta);
     *///?}
+        if (wandItem == null || modeTabs == null) {
+            return;
+        }
         // Draw semi-transparent background panel (extends to bottom with same margin as top/sides)
         // Tabs have no left/right inner padding, section has INNER_PADDING
         Section visibleContent = isToolsTabSelected ? toolsSection : modeOptionsSection;
@@ -1116,6 +1185,10 @@ public class WandScreen extends Screen {
         }
 
         update_selections();
+        if (modeHelpButton != null) {
+            modeHelpButton.x = panelRight - INNER_PADDING - modeHelpButton.width;
+            modeHelpButton.y = panelBottom - INNER_PADDING - modeHelpButton.height;
+        }
         for (Wdgt wdget : wdgets) {
             if (wdget.visible) {
                     wdget.render(gui, this.font, mouseX, mouseY);

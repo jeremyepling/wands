@@ -1,10 +1,14 @@
 package net.nicguzzo.wands.wand;
 
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.*;
 import net.nicguzzo.wands.compat.Compat;
+import net.nicguzzo.wands.compat.LinkedMaterialStorage;
+import net.nicguzzo.wands.compat.MaterialSource;
+import net.nicguzzo.wands.compat.SophisticatedBackpacks;
 import net.nicguzzo.wands.items.BlueprintItem;
 import net.nicguzzo.wands.items.MagicBagItem;
 import net.nicguzzo.wands.items.PaletteItem;
@@ -19,6 +23,7 @@ public class InventoryManager {
     private int[] inv_aux = new int[36];
     private int inv_aux_last = 0;
     private int blocks_sent_to_inv = 0;
+    private List<SophisticatedBackpacks.Source> backpacks;
     public int n_water_buckets_in_inventory = 0;
     public InventoryManager(Inventory playerInv) {
         this.player_inv = playerInv;
@@ -78,6 +83,18 @@ public class InventoryManager {
     }
 
     boolean place_into(Wand wand, ItemStack item_to_place) {
+        if (placeInExistingContainers(wand, item_to_place) || item_to_place.isEmpty()) return true;
+        if (wand.stop) return false;
+        for (var backpack : backpacks(wand)) {
+            int inserted = backpack.deposit(item_to_place, item_to_place.getCount());
+            item_to_place.shrink(inserted);
+            blocks_sent_to_inv += inserted;
+            if (item_to_place.isEmpty()) return true;
+        }
+        return false;
+    }
+
+    private boolean placeInExistingContainers(Wand wand, ItemStack item_to_place) {
         ItemStack oh = wand.player.getOffhandItem();
         if (!oh.isEmpty()) {
             if (WandUtils.is_shulker(oh)) {
@@ -198,39 +215,109 @@ public class InventoryManager {
         }
         return false;
     }
-    void detect_water_bucket(Wand wand){
-        n_water_buckets_in_inventory = 0;
-        if ( wand.has_water_bucket && (!wand.creative || wand.mode == Mode.BLAST) && !wand.destroy && !wand.use && wand.mode != Mode.COPY) {
-            ItemStack stack;
-            for (int i = 0; i < 36; ++i) {
-                stack = player_inv.getItem(i);
-                if (stack.getItem() == Items.WATER_BUCKET) {
-                    n_water_buckets_in_inventory++;
-                    if (n_water_buckets_in_inventory>=2) {
-                        break;
-                    }
-                }
+    int countWaterBuckets() {
+        int count = 0;
+        for (int i = 0; i < 36 && count < 2; i++) {
+            if (player_inv.getItem(i).is(Items.WATER_BUCKET)) {
+                count++;
             }
         }
+        return count;
     }
-    // Counting and consuming walk the same slots, starting with the offhand.
+    // Counting and consuming walk the same slots, ending with the offhand: the offhand is spent
+    // only after the inventory and external storage, so the selected block stays in hand.
     void accountMaterials(Wand wand, boolean consume) {
-        visitStorage(wand, wand.player.getOffhandItem(), consume,
-                replacement -> wand.player.setItemInHand(InteractionHand.OFF_HAND, replacement));
         for (int i = 0; i < 36; i++) {
             int slot = i;
-            visitStorage(wand, player_inv.getItem(slot), consume,
+            visitStorage(wand, player_inv.getItem(slot), consume, false,
                     replacement -> player_inv.setItem(slot, replacement));
+        }
+        visitStorage(wand, wand.player.getOffhandItem(), consume, true,
+                replacement -> wand.player.setItemInHand(InteractionHand.OFF_HAND, replacement));
+    }
+
+    private List<SophisticatedBackpacks.Source> backpacks(Wand wand) {
+        if (backpacks == null) {
+            backpacks = SophisticatedBackpacks.open(wand.player,
+                    WandProps.getFlag(wand.wand_stack, WandProps.Flag.BACKPACK_MAGIC_BAGS));
+        }
+        return backpacks;
+    }
+
+    void countExternalMaterials(Wand wand) {
+        MaterialSource linkedStorage = null;
+        for (var entry : wand.block_accounting.entrySet()) {
+            var count = entry.getValue();
+            // The offhand is spent last, so external storage covers what the rest of the inventory cannot.
+            long inventory = count.in_player - count.in_offhand;
+            if (count.needed <= inventory) continue;
+            var material = entry.getKey().getDefaultInstance();
+            int shortfall = (int) (count.needed - inventory);
+            for (var backpack : backpacks(wand)) {
+                shortfall -= countSource(count, backpack, material, shortfall);
+                if (shortfall == 0) break;
+            }
+            if (shortfall == 0) continue;
+            if (linkedStorage == null) {
+                linkedStorage = LinkedMaterialStorage.open(wand.player, wand.wand_stack);
+            }
+            countSource(count, linkedStorage, material, shortfall);
         }
     }
 
-    private void visitStorage(Wand wand, ItemStack stack, boolean consume,
+    private int countSource(BlockAccounting count, MaterialSource source, ItemStack material, int limit) {
+        int available = source.extract(material, limit, true);
+        if (available > 0) {
+            count.sources.add(new BlockAccounting.SourceBalance(source, available));
+            count.in_external += available;
+        }
+        return available;
+    }
+
+    record Withdrawal(BlockAccounting.SourceBalance balance, int amount) {}
+
+    List<Withdrawal> reserveExternalMaterials(Item item, BlockAccounting count, int needed) {
+        var material = item.getDefaultInstance();
+        List<Withdrawal> withdrawals = new ArrayList<>();
+        for (var balance : count.sources) {
+            int request = Math.min(needed, balance.remaining);
+            if (request == 0) continue;
+            int extracted = balance.source.extract(material, request, false);
+            int remaining = extracted < request ? 0 : balance.remaining - extracted;
+            count.in_external -= balance.remaining - remaining;
+            balance.remaining = remaining;
+            if (extracted > 0) withdrawals.add(new Withdrawal(balance, extracted));
+            needed -= extracted;
+            if (needed == 0) return withdrawals;
+        }
+        returnExternalMaterials(item, count, withdrawals);
+        return null;
+    }
+
+    void returnExternalMaterials(Item item, BlockAccounting count, List<Withdrawal> withdrawals) {
+        for (var withdrawal : withdrawals) {
+            var material = item.getDefaultInstance();
+            var balance = withdrawal.balance();
+            int returned = balance.source.restore(material, withdrawal.amount());
+            balance.remaining += returned;
+            count.in_external += returned;
+            if (returned == withdrawal.amount()) continue;
+            material.setCount(withdrawal.amount() - returned);
+            //? if >=26.3 {
+            /*player_inv.placeItemBackInInventory(material, net.minecraft.util.Prediction.SERVER_ONLY);
+            *///? } else {
+            player_inv.placeItemBackInInventory(material);
+            //? }
+        }
+    }
+
+    private void visitStorage(Wand wand, ItemStack stack, boolean consume, boolean offhand,
                               java.util.function.Consumer<ItemStack> replace) {
         if (WandUtils.is_shulker(stack)) {
             List<ItemStack> slots = Compat.get_shulker_contents(stack);
             boolean changed = false;
             for (int i = 0; i < slots.size(); i++) {
-                ItemStack result = accountStack(wand, slots.get(i), consume);
+                ItemStack result = accountStack(wand, slots.get(i), consume, offhand);
                 if (result != null) {
                     slots.set(i, result);
                     changed = true;
@@ -238,12 +325,12 @@ public class InventoryManager {
             }
             if (changed) Compat.set_shulker_contents(stack, slots);
         } else {
-            ItemStack result = accountStack(wand, stack, consume);
+            ItemStack result = accountStack(wand, stack, consume, offhand);
             if (result != null && result != stack) replace.accept(result);
         }
     }
 
-    private ItemStack accountStack(Wand wand, ItemStack stack, boolean consume) {
+    private ItemStack accountStack(Wand wand, ItemStack stack, boolean consume, boolean offhand) {
         if (stack.isEmpty()) return null;
         boolean bag = WandUtils.is_magicbag(stack);
         if (!bag && !Compat.has_no_custom_data(stack)) return null;
@@ -251,7 +338,9 @@ public class InventoryManager {
         BlockAccounting count = wand.block_accounting.get(item);
         if (count == null) return null;
         if (!consume) {
-            count.in_player += bag ? MagicBagItem.getTotal(stack) : stack.getCount();
+            long amount = bag ? MagicBagItem.getTotal(stack) : stack.getCount();
+            count.in_player += amount;
+            if (offhand) count.in_offhand += amount;
             return null;
         }
         ItemStack replacement = consume_item(count, stack);
@@ -330,9 +419,16 @@ public class InventoryManager {
 
     /**
      * Scans player inventory (0..35), shulker boxes in inventory, and offhand for BlueprintItem stacks.
-     * Ensures every BlueprintItem has a UUID id.
      */
     public static List<BlueprintEntry> findBlueprints(Player player) {
+        return scanBlueprints(player, false);
+    }
+
+    public static void initializeBlueprintIds(ServerPlayer player) {
+        scanBlueprints(player, true);
+    }
+
+    private static List<BlueprintEntry> scanBlueprints(Player player, boolean initializeIds) {
         List<BlueprintEntry> result = new ArrayList<>();
         if (player == null) return result;
         Inventory inv = Compat.get_inventory(player);
@@ -341,14 +437,14 @@ public class InventoryManager {
         for (int s = 0; s < 36; s++) {
             ItemStack stack = inv.getItem(s);
             if (stack.getItem() instanceof BlueprintItem) {
-                String id = BlueprintItem.getOrCreateId(stack);
+                String id = initializeIds ? BlueprintItem.getOrCreateId(stack) : BlueprintItem.getId(stack);
                 result.add(new BlueprintEntry(id, stack, s, false, -1));
             }
         }
         // Offhand
         ItemStack offhand = player.getOffhandItem();
         if (offhand.getItem() instanceof BlueprintItem) {
-            String id = BlueprintItem.getOrCreateId(offhand);
+            String id = initializeIds ? BlueprintItem.getOrCreateId(offhand) : BlueprintItem.getId(offhand);
             result.add(new BlueprintEntry(id, offhand, -1, false, -1));
         }
         // Shulker boxes in inventory
@@ -360,9 +456,9 @@ public class InventoryManager {
                 for (int i = 0; i < contents.size(); i++) {
                     ItemStack item = contents.get(i);
                     if (item.getItem() instanceof BlueprintItem) {
-                        String oldId = BlueprintItem.getId(item);
-                        String id = BlueprintItem.getOrCreateId(item);
-                        if (!id.equals(oldId)) {
+                        String id = BlueprintItem.getId(item);
+                        if (initializeIds && id.isEmpty()) {
+                            id = BlueprintItem.getOrCreateId(item);
                             modified = true;
                         }
                         result.add(new BlueprintEntry(id, item, s, true, i));
@@ -387,11 +483,11 @@ public class InventoryManager {
     }
 
     public static boolean updateBlueprintEntry(Player player, BlueprintEntry entry, java.util.function.Consumer<ItemStack> mutator) {
-        if (player == null || entry == null) return false;
+        if (player == null || entry == null || entry.id.isEmpty()) return false;
         Inventory inv = Compat.get_inventory(player);
         if (!entry.inShulker) {
             ItemStack target = entry.invSlot == -1 ? player.getOffhandItem() : inv.getItem(entry.invSlot);
-            if (target.getItem() instanceof BlueprintItem) {
+            if (entry.id.equals(BlueprintItem.getId(target))) {
                 mutator.accept(target);
                 return true;
             }
@@ -401,7 +497,7 @@ public class InventoryManager {
                 List<ItemStack> contents = Compat.get_shulker_contents(shulker);
                 if (entry.shulkerIndex >= 0 && entry.shulkerIndex < contents.size()) {
                     ItemStack target = contents.get(entry.shulkerIndex);
-                    if (target.getItem() instanceof BlueprintItem) {
+                    if (entry.id.equals(BlueprintItem.getId(target))) {
                         mutator.accept(target);
                         Compat.set_shulker_contents(shulker, contents);
                         return true;

@@ -12,6 +12,7 @@ import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.phys.HitResult;
 import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.compat.RcId;
+import net.nicguzzo.wands.config.WandsConfig;
 import net.nicguzzo.wands.config.WandsConfig.HudMode;
 import net.nicguzzo.wands.client.render.ClientRender;
 import net.nicguzzo.wands.items.BlueprintItem;
@@ -25,6 +26,7 @@ import net.nicguzzo.wands.wand.InventoryManager;
 import net.nicguzzo.wands.wand.Wand;
 import net.nicguzzo.wands.wand.WandProps;
 import net.nicguzzo.wands.client.gui.Section;
+import net.nicguzzo.wands.client.screens.HandbookScreen;
 import net.nicguzzo.wands.client.screens.WandScreen;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -49,6 +51,10 @@ public class WandsModClient {
     public static boolean has_optifine = false;
     public static boolean has_opac = false;
     public static KeyMapping wand_menu_km;
+    public static KeyMapping handbook_km;
+    //?if >= 26.3 {
+    /*private static boolean keyMappingsSanitized = false;
+    *///?}
     // Palette cycle pop animation: wait for server sync before applying popTime
     // Snapshots: [0-8] = hotbar, [9] = offhand
     private static boolean paletteCyclePending = false;
@@ -91,7 +97,7 @@ public class WandsModClient {
     static final public int wand_rotate = InputConstants.KEY_R;
     static final public int palette_mode_key = InputConstants.KEY_P;
     static final public int palette_menu_key = InputConstants.KEY_J;
-    static final public int wand_conf_key = -1;
+    static final public int wand_conf_key = InputConstants.UNKNOWN.getValue();
     static final public int wand_m_inc_key = InputConstants.KEY_RIGHT;
     static final public int wand_m_dec_key = InputConstants.KEY_LEFT;
     static final public int wand_n_inc_key = InputConstants.KEY_UP;
@@ -139,11 +145,19 @@ public class WandsModClient {
         keys.put(Compat.newKeyMapping(k + "pin", pin_key, tab), WandsMod.WandKeys.PIN);
         keys.put(Compat.newKeyMapping(k + "cycle_palette", cycle_palette_key, tab), WandsMod.WandKeys.CYCLE_PALETTE);
         keys.put(Compat.newKeyMapping(k + "blueprint", blueprint_key, tab), WandsMod.WandKeys.BLUEPRINT);
+        //?if < 26.3 {
+        handbook_km = Compat.newKeyMapping(k + "handbook", -1, tab);
+        //?} else {
+        /*handbook_km = Compat.newKeyMapping(k + "handbook", InputConstants.UNKNOWN.getValue(), tab);
+        *///?}
+        keys.put(handbook_km, WandsMod.WandKeys.HANDBOOK);
 
         keys.forEach((km, v) -> Compat.register_key((KeyMapping) km));
 
         // Build reverse lookup: WandKeys -> KeyMapping
         keys.forEach((km, v) -> reverseKeys.put((WandsMod.WandKeys) v, (KeyMapping) km));
+
+        WandsMod.menuKeyNameSupplier = () -> getKeyName(WandsMod.WandKeys.MENU);
 
     }
 
@@ -152,8 +166,60 @@ public class WandsModClient {
         ModeInstructionOverlay.render(gui);
     }
 
+    //?if >= 26.3 {
+    /*private static void sanitizeLegacyUnboundKeys(Minecraft client) {
+        boolean changed = false;
+        java.nio.ByteBuffer keyboardState = org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyboardState();
+        for (KeyMapping km : keys.keySet()) {
+            InputConstants.Key key = ((net.nicguzzo.wands.mixin.KeyMappingAccessor) km).wands_getKey();
+            if (key.getType() == InputConstants.Type.KEYBOARD) {
+                int code = key.getValue();
+                if (code < 0 || (keyboardState != null && code >= keyboardState.limit())) {
+                    km.setKey(InputConstants.UNKNOWN);
+                    changed = true;
+                }
+            }
+        }
+        if (changed) {
+            KeyMapping.resetMapping();
+            if (client.options != null) {
+                client.options.save();
+            }
+        }
+    }
+    *///?}
+
     public static void client_tick(Minecraft client) {
-        if (client.player == null) return;
+        //?if >= 26.3 {
+        /*if (!keyMappingsSanitized) {
+            keyMappingsSanitized = true;
+            sanitizeLegacyUnboundKeys(client);
+        }
+        *///?}
+        if (client.player == null || client.level == null) {
+            ClientRender.resetOnLevelChange(null);
+            WandsConfig.clearServerOverrides();
+            return;
+        }
+        if (client.getCurrentServer() == null && WandsConfig.hasServerOverrides()) {
+            WandsConfig.clearServerOverrides();
+        }
+        ClientRender.resetOnLevelChange(client.level);
+
+        // Handbook keybind works anytime (even without holding a wand)
+        if (handbook_km != null) {
+            boolean noScreen =
+                //?if >=26.2 {
+                /*client.gui.screen() == null;
+                *///?}else{
+                client.screen == null;
+                //?}
+            while (handbook_km.consumeClick()) {
+                if (noScreen) {
+                    HandbookScreen.openLast(null);
+                }
+            }
+        }
 
         ItemStack mainHand = client.player.getMainHandItem();
         boolean holdingWand =  !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem;
@@ -217,14 +283,14 @@ public class WandsModClient {
                 boolean wasPressed = prevKeyState.contains(keyCode);
 
                 if (pressed && !wasPressed) {
-                    // Skip keys consumed by ModeSelector or BlueprintCarousel
-                    if (ModeSelectorScreen.consumesKey(key) || BlueprintCarouselScreen.consumesKey(key)) continue;
+                    // Skip keys consumed by ModeSelector, BlueprintCarousel, or client-only Handbook
+                    if (key == WandsMod.WandKeys.HANDBOOK || ModeSelectorScreen.consumesKey(key) || BlueprintCarouselScreen.consumesKey(key)) continue;
 
                     // New press detected
                     if (!any) any = true;
 
                     // MENU without shift: open wand settings client-side
-                    if (key == WandsMod.WandKeys.MENU && !Compat.hasShiftDown()) {
+                    if (key == WandsMod.WandKeys.MENU && !Compat.hasShiftDown() && holdingWand) {
                         //?if >=26.2 {
                         /*client.gui.setScreen(new WandScreen(mainHand));
                         *///?}else{
@@ -280,8 +346,8 @@ public class WandsModClient {
                 KeyMapping km = me.getKey();
                 WandsMod.WandKeys key = me.getValue();
                 if (km.consumeClick()) {
-                    // Skip keys consumed by ModeSelector or BlueprintCarousel
-                    if (ModeSelectorScreen.consumesKey(key) || BlueprintCarouselScreen.consumesKey(key)) continue;
+                    // Skip keys consumed by ModeSelector, BlueprintCarousel, or client-only Handbook
+                    if (key == WandsMod.WandKeys.HANDBOOK || ModeSelectorScreen.consumesKey(key) || BlueprintCarouselScreen.consumesKey(key)) continue;
                     if (!any) any = true;
                     // MENU without shift: open wand settings client-side
                     if (key == WandsMod.WandKeys.MENU && !Compat.hasShiftDown() && holdingWand) {

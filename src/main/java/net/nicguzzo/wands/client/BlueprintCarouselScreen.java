@@ -15,6 +15,7 @@ import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.BlueprintItem;
 import net.nicguzzo.wands.items.WandItem;
 import net.nicguzzo.wands.networking.ClientNetworking;
+import net.nicguzzo.wands.utils.WandUtils;
 import net.nicguzzo.wands.wand.InventoryManager;
 import net.nicguzzo.wands.wand.InventoryManager.BlueprintEntry;
 import net.nicguzzo.wands.wand.WandProps;
@@ -89,6 +90,7 @@ public class BlueprintCarouselScreen extends Screen {
         if (client.player != null) {
             List<BlueprintEntry> bpList = InventoryManager.findBlueprints(client.player);
             for (BlueprintEntry bp : bpList) {
+                if (bp.id.isEmpty()) continue;
                 String name = BlueprintItem.getBlueprintName(bp.stack);
                 if (name.isEmpty()) {
                     name = bp.stack.getHoverName().getString();
@@ -216,6 +218,7 @@ public class BlueprintCarouselScreen extends Screen {
             list.add(new CarouselEntry("", "Copied Buffer (" + copyCount + " blocks)", "", new ItemStack(Items.PAPER)));
         }
         for (BlueprintEntry bp : InventoryManager.findBlueprints(client.player)) {
+            if (bp.id.isEmpty()) continue;
             list.add(new CarouselEntry(bp.id, BlueprintItem.getDisplayLabel(bp.stack), "", bp.stack));
         }
         if (list.isEmpty()) {
@@ -239,7 +242,7 @@ public class BlueprintCarouselScreen extends Screen {
         if (ClientRender.wand == null || chosen == null) return;
         ClientRender.wand.setActiveBlueprintId(chosen.id);
         ClientNetworking.SendBlueprintAction(3, chosen.id, "");
-        if (WandProps.getMode(wandStack) != WandProps.Mode.PASTE) {
+        if (WandUtils.is_wand(wandStack) && WandProps.getMode(wandStack) != WandProps.Mode.PASTE) {
             WandProps.switchMode(wandStack, WandProps.Mode.PASTE);
             ClientNetworking.SendWand(wandStack);
         }

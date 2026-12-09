@@ -345,6 +345,24 @@ public class Compat {
         //?}
     }
 
+    /**
+     * Normalizes a raw mouse button id to the legacy GLFW numbering
+     * (0 = left, 1 = right, 2 = middle, 3/4 = side buttons).
+     * Since 26.3 Minecraft uses SDL numbering (1 = left, 2 = middle, 3 = right, 4/5 = side).
+     */
+    static public int mouseButton(int raw){
+        //? if >= 26.3 {
+        /*return switch (raw) {
+            case 1 -> 0;
+            case 2 -> 2;
+            case 3 -> 1;
+            default -> raw >= 4 ? raw - 1 : raw;
+        };
+        *///?} else {
+        return raw;
+        //?}
+    }
+
     static public void set_carried(Player player, AbstractContainerMenu menu, ItemStack itemStack){
             menu.setCarried(itemStack);
     }
@@ -410,6 +428,16 @@ public class Compat {
         }else{
             return new CompoundTag();
         }
+        //? }
+    }
+    static public CompoundTag getExistingTags(ItemStack stack){
+        //? if < 1.20.5 {
+
+            /*return stack.getTag();
+
+        *///? } else {
+        var data = stack.get(DataComponents.CUSTOM_DATA);
+        return data != null ? data.copyTag() : null;
         //? }
     }
     static public void toast(Toast toast){
@@ -661,17 +689,43 @@ public class Compat {
         if (block == null || block == Blocks.AIR) return "";
         return BuiltInRegistries.BLOCK.getKey(block).toString();
     }
+    static public net.minecraft.world.item.Item getItemById(String idStr) {
+        if (idStr == null || idStr.isEmpty()) return net.minecraft.world.item.Items.AIR;
+        RcId rcid = RcId.tryParse(idStr);
+        if (rcid == null || rcid.id() == null) return net.minecraft.world.item.Items.AIR;
+        //? if >= 1.21.11 {
+        return BuiltInRegistries.ITEM.get(rcid.id()).map(ref -> ref.value()).orElse(net.minecraft.world.item.Items.AIR);
+        //? } else {
+        /*net.minecraft.world.item.Item item = BuiltInRegistries.ITEM.get(rcid.id());
+        return item != null ? item : net.minecraft.world.item.Items.AIR;
+        *///? }
+    }
     static public CompoundTag writeBlockState(BlockState state) {
         if (state == null) return new CompoundTag();
         return NbtUtils.writeBlockState(state);
     }
     static public BlockState readBlockState(CompoundTag tag) {
         if (tag == null || tag.isEmpty()) return Blocks.AIR.defaultBlockState();
+        // Blueprint palettes live in custom item data, so vanilla's 26.3 field rename
+        // does not migrate them. Adapt a foreign palette entry without modifying the item.
+        //? if >= 26.3 {
+        /*tag = adaptBlockStateTag(tag, "Name", "Properties", "id", "properties");
+        *///? } else {
+        tag = adaptBlockStateTag(tag, "id", "properties", "Name", "Properties");
+        //? }
         //? if >= 1.21.11 {
         return NbtUtils.readBlockState(BuiltInRegistries.BLOCK, tag);
         //? } else {
         /*return NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), tag);
         *///? }
+    }
+    private static CompoundTag adaptBlockStateTag(CompoundTag tag, String fromId, String fromProperties,
+                                                  String toId, String toProperties) {
+        if (tag.contains(toId) || !tag.contains(fromId)) return tag;
+        CompoundTag adapted = new CompoundTag();
+        adapted.put(toId, tag.get(fromId));
+        if (tag.contains(fromProperties)) adapted.put(toProperties, tag.get(fromProperties));
+        return adapted;
     }
     static public long getWindow() {
         //? if >= 1.21.11 {
@@ -698,7 +752,11 @@ public class Compat {
         *///? }
     }
     static public int getKeyCode(KeyMapping km) {
-        return ((net.nicguzzo.wands.mixin.KeyMappingAccessor) km).wands_getKey().getValue();
+        com.mojang.blaze3d.platform.InputConstants.Key key = ((net.nicguzzo.wands.mixin.KeyMappingAccessor) km).wands_getKey();
+        if (key.getType() == com.mojang.blaze3d.platform.InputConstants.Type.MOUSE) {
+            return -1;
+        }
+        return key.getValue();
     }
 //? if >= 1.21.11 {
     static public KeyMapping newKeyMapping(String name,int key,KeyMapping.Category tab) {
@@ -945,7 +1003,8 @@ public class Compat {
         //?if < 26.3 {
         return org.lwjgl.glfw.GLFW.glfwGetKey(window, keyCode) == org.lwjgl.glfw.GLFW.GLFW_PRESS;
         //?} else {
-        /*return com.mojang.blaze3d.platform.InputConstants.isKeyDown(keyCode);
+        /*java.nio.ByteBuffer state = org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyboardState();
+        return state != null && keyCode > 0 && keyCode < state.limit() && state.get(keyCode) != 0;
         *///?}
     }
 }

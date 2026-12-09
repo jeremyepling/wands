@@ -115,7 +115,7 @@ public class BlueprintScreen extends AbstractContainerScreen<BlueprintMenu> {
         if (mc.player != null) {
             ItemStack mainHand = mc.player.getMainHandItem();
             if (mainHand.getItem() instanceof BlueprintItem) {
-                CompoundTag bpTag = BlueprintItem.getBlueprintTag(this.menu.blueprint);
+                CompoundTag bpTag = BlueprintItem.getBlueprintTag(this.menu.blueprint).copy();
                 BlueprintItem.saveBlueprintTag(mainHand, bpTag);
             }
         }
@@ -339,7 +339,7 @@ public class BlueprintScreen extends AbstractContainerScreen<BlueprintMenu> {
     public boolean mouseClicked(MouseButtonEvent mouseButtonEvent, boolean bl) {
         int mouseX = (int) mouseButtonEvent.x();
         int mouseY = (int) mouseButtonEvent.y();
-        int button = mouseButtonEvent.button();
+        int button = Compat.mouseButton(mouseButtonEvent.button());
         boolean hasShiftDown = mouseButtonEvent.hasShiftDown();
     //?} else {
     /*public boolean mouseClicked(double dMouseX, double dMouseY, int button) {
@@ -407,7 +407,7 @@ public class BlueprintScreen extends AbstractContainerScreen<BlueprintMenu> {
     public boolean mouseReleased(MouseButtonEvent mouseButtonEvent) {
         int mouseX = (int) mouseButtonEvent.x();
         int mouseY = (int) mouseButtonEvent.y();
-        int button = mouseButtonEvent.button();
+        int button = Compat.mouseButton(mouseButtonEvent.button());
     //?} else {
     /*public boolean mouseReleased(double dMouseX, double dMouseY, int button) {
         int mouseX = (int) dMouseX;
@@ -432,7 +432,7 @@ public class BlueprintScreen extends AbstractContainerScreen<BlueprintMenu> {
     public boolean mouseDragged(MouseButtonEvent mouseButtonEvent, double d, double e) {
         int mouseX = (int) mouseButtonEvent.x();
         int mouseY = (int) mouseButtonEvent.y();
-        int button = mouseButtonEvent.button();
+        int button = Compat.mouseButton(mouseButtonEvent.button());
     //?} else {
     /*public boolean mouseDragged(double dMouseX, double dMouseY, int button, double deltaX, double deltaY) {
         int mouseX = (int) dMouseX;

@@ -1,9 +1,5 @@
 package net.nicguzzo.wands.client.screens;
-//? if >=26.4 {
-/*import net.nicguzzo.wands.client.screens.NativeConfigScreen.ConfigBuilder;
-*///?} else {
 import me.shedaniel.clothconfig2.api.ConfigBuilder;
-//?}
 import me.shedaniel.math.Color;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -171,6 +167,18 @@ public class WandConfigScreen {
             general.addEntry(entryBuilder.startBooleanToggle(Compat.translatable("option.wands.allow_netherite_tools_to_break"), conf.allow_netherite_tools_to_break)
                     .setDefaultValue(false)
                     .setSaveConsumer(newValue -> conf.allow_netherite_tools_to_break = newValue)
+                    .build());
+
+            general.addEntry(entryBuilder.startBooleanToggle(Compat.translatable("option.wands.enable_powered_tools"), conf.enable_powered_tools)
+                    .setDefaultValue(true)
+                    .setTooltip(Compat.translatable("option.wands.enable_powered_tools_tt"))
+                    .setSaveConsumer(newValue -> conf.enable_powered_tools = newValue)
+                    .build());
+            general.addEntry(entryBuilder.startIntField(Compat.translatable("option.wands.powered_tool_energy_per_block"), conf.powered_tool_energy_per_block)
+                    .setDefaultValue(400)
+                    .setMin(0)
+                    .setTooltip(Compat.translatable("option.wands.powered_tool_energy_per_block_tt"))
+                    .setSaveConsumer(newValue -> conf.powered_tool_energy_per_block = newValue)
                     .build());
 
     //check_advancements

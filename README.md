@@ -8,7 +8,7 @@ Powerful building, mining, and terraforming tools for Minecraft.
 
 **Supported platforms:** Forge (1.20.1) · Fabric (1.20.1, 1.21.1, 1.21.11, 26.1.2, 26.2, 26.3) · NeoForge (1.21.1, 1.21.11, 26.1.2, 26.2, 26.3) · Quilt (via Fabric)
 
-**26.4 preview:** This branch targets Minecraft Java Edition `26.4-pre-2` with Fabric Loader `0.20.1` and Fabric API `0.167.1+26.4`. Build it with `./gradlew :26.4-pre-2-fabric:build`. Open settings from the wand screen. This preview uses vanilla config widgets and runs without Cloth Config. NeoForge support awaits a 26.4 loader release.
+**Minecraft 26.4:** Build the Fabric and NeoForge targets with `./gradlew :26.4-fabric:build :26.4-neoforge:build`. Fabric uses Loader 0.20.1 and Fabric API 0.169.2+26.4. NeoForge uses 26.4.0.0-beta. Both targets use Cloth Config 26.4.162.
 
 ## Shader Note
 
@@ -131,6 +131,20 @@ Shulker boxes and magic bags work seamlessly with both building and mining:
 - **Placement:** When placing blocks, the wand pulls from shulker boxes and magic bags in your inventory automatically
 - **Mining:** When destroying blocks, mined items are routed into shulker boxes and magic bags instead of cluttering your inventory
 - **Offhand priority:** A shulker box or magic bag in your offhand is checked first for both pulling and storing
+
+### Applied Energistics 2
+
+Available on Minecraft 1.20.1 (Fabric and Forge) and 1.21.1, 26.1.2, 26.2, and 26.3 (NeoForge).
+
+To link a building wand, open an ME Wireless Access Point connected to your network, put the wand in the linking slot, then take it out. In Survival, the wand uses blocks from your inventory, shulker boxes, and magic bags first. Within wireless range, it takes any remaining blocks it needs from the linked network. You can also build with blocks stored entirely in ME storage.
+
+### Refined Storage
+
+On Minecraft 1.21.1 NeoForge with Refined Storage 2, crouch and right-click the Controller with the wand in your main hand. Build within range of a powered Wireless Transmitter. The wand uses carried blocks first and draws the shortfall from the linked network. See [storage and modpack integrations](INTEGRATIONS.md) for compatibility and source selection.
+
+### Sophisticated Backpacks
+
+On Minecraft 1.21.1 NeoForge, carry a Sophisticated Backpack, equip it in the chest slot, or equip it through Curios. Survival building uses backpack materials after the usual carried storage and before a linked network. Backpack storage can also collect eligible drops when mine-to-inventory is enabled.
 
 ### Pin
 
