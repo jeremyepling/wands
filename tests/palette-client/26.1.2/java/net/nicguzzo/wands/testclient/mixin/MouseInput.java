@@ -12,4 +12,7 @@ public interface MouseInput {
 
     @Invoker("onButton")
     void paletteTest$button(long handle, MouseButtonInfo button, int action);
+
+    @Invoker("onScroll")
+    void paletteTest$scroll(long handle, double horizontal, double vertical);
 }

@@ -263,7 +263,8 @@ public final class PaintClient {
                 else send(Compat.hasShiftDown() ? WandKeys.PAINT_MATCH : WandKeys.PAINT_MODE);
             }
             case PALETTE_MENU -> ChalkClient.sendAim(mc.player, key, Compat.hasShiftDown(), false);
-            case MENU, CYCLE_PALETTE, PALETTE_MODE, UNDO -> send(key);
+            case UNDO -> ClientNetworking.SendKbPacket(key.ordinal(), Compat.hasShiftDown(), Compat.hasAltDown());
+            case MENU, CYCLE_PALETTE, PALETTE_MODE -> send(key);
             default -> {}
         }
         return true;
@@ -339,13 +340,48 @@ public final class PaintClient {
         return true;
     }
 
-    private static void simpleHud(GuiGraphicsExtractor gui, Minecraft mc, ItemStack brush, boolean rectangle, int y) {
+    public record HudSnapshot(List<String> center, List<String> controls) {}
+
+    private record SimpleHudLine(Component text, int yOffset, int color) {}
+
+    private record SimpleHudPlan(List<SimpleHudLine> center, String action) {}
+
+    public static HudSnapshot hudSnapshot(Minecraft mc) {
+        if (!equipped(mc) || WandsMod.config.hud_mode == HudMode.OFF) return new HudSnapshot(List.of(), List.of());
+        ItemStack brush = mc.player.getMainHandItem();
+        if (material == null) update(mc, true);
+        if (material == null) return new HudSnapshot(List.of(), List.of());
+        if (locked() && !wallDraft.isEmpty()) {
+            return new HudSnapshot(List.of(), controlLabels(controlRows(mc, null)));
+        }
+        if (style.simple(brush)) {
+            SimpleHudPlan plan = planSimpleHud(brush, PaintService.rectangle(brush));
+            List<String> center = plan.center().stream().map(line -> line.text().getString()).toList();
+            return new HudSnapshot(center, controlLabels(controlRows(mc, plan.action())));
+        }
+        String hint;
+        if (locked()) {
+            if (style == PaintStyle.ORGANIC_BLEND) hint = "apply_blend";
+            else hint = style.architectural() ? "apply_effect" : "apply";
+        } else hint = onRemembered ? "reuse" : corner != null ? "opposite" : PaintService.rectangle(brush) ? "corner" : "select";
+        return new HudSnapshot(List.of(), controlLabels(controlRows(mc, hint)));
+    }
+
+    private static List<String> controlLabels(List<WandsModClient.HudHint> rows) {
+        return rows.stream().map(WandsModClient.HudHint::label).toList();
+    }
+
+    private static SimpleHudPlan planSimpleHud(ItemStack brush, boolean rectangle) {
         String mode = style.name().toLowerCase(Locale.ROOT);
         Component name = Compat.translatable("paint.wands.mode." + mode);
         PaintSelection selected = selection();
         boolean ground = style == PaintStyle.GROUND;
-        Component amount = Compat.translatable("paint.wands.amount", name, style.amount(brush, selected));
-        draw(gui, mc, amount, y - 11, 0xFFFFFFFF);
+        boolean texture = style == PaintStyle.TEXTURE;
+        List<SimpleHudLine> lines = new ArrayList<>();
+        if (!texture) {
+            Component amount = Compat.translatable("paint.wands.amount", name, style.amount(brush, selected));
+            lines.add(new SimpleHudLine(amount, -11, 0xFFFFFFFF));
+        }
         String warning = null;
         String hint;
         if (!locked() && onRemembered) {
@@ -356,7 +392,7 @@ public final class PaintClient {
         } else if (!ground && material.isEmpty() && !automatic) {
             hint = "choose";
         } else if (selected == null && corner == null) {
-            hint = style.requiresWall() ? "effect_wall" : "aim";
+            hint = style.requiresWall() ? "effect_wall" : null;
         } else if (style.architectural() && geometry != null && !geometry.hasInfluence()) {
             warning = "no_feature." + mode;
             hint = null;
@@ -365,17 +401,28 @@ public final class PaintClient {
             if (locked()) hint = ground ? "apply_ground" : "apply_amount";
             else hint = corner != null ? "opposite" : rectangle ? "corner" : "select";
         }
-        if ("choose".equals(hint) || "aim".equals(hint) || "effect_wall".equals(hint)) {
-            draw(gui, mc, Compat.translatable("paint.wands." + hint), y, TEXT);
-            controls(gui, mc, null);
-        } else {
-            controls(gui, mc, hint);
+        boolean centeredHint = "choose".equals(hint) || "effect_wall".equals(hint);
+        if (centeredHint) {
+            lines.add(new SimpleHudLine(Compat.translatable("paint.wands." + hint), 0, TEXT));
         }
-        if (warning != null) draw(gui, mc, Compat.translatable("paint.wands." + warning), hint == null ? y : y - 22, WARNING);
-        if (shortage != null) draw(gui, mc, shortage, warning == null ? y - 22 : y - 33, WARNING);
+        int warningOffset = texture ? (centeredHint ? -11 : 0) : (hint == null ? 0 : -22);
+        if (warning != null) {
+            lines.add(new SimpleHudLine(Compat.translatable("paint.wands." + warning), warningOffset, WARNING));
+        }
+        if (shortage != null) {
+            int shortageOffset = warning != null ? warningOffset - 11 : (texture ? (centeredHint ? -11 : 0) : -22);
+            lines.add(new SimpleHudLine(shortage, shortageOffset, WARNING));
+        }
+        return new SimpleHudPlan(lines, centeredHint ? null : hint);
     }
 
-    private static void controls(GuiGraphicsExtractor gui, Minecraft mc, String action) {
+    private static void simpleHud(GuiGraphicsExtractor gui, Minecraft mc, ItemStack brush, boolean rectangle, int y) {
+        SimpleHudPlan plan = planSimpleHud(brush, rectangle);
+        for (SimpleHudLine line : plan.center()) draw(gui, mc, line.text(), y + line.yOffset(), line.color());
+        controls(gui, mc, plan.action());
+    }
+
+    private static List<WandsModClient.HudHint> controlRows(Minecraft mc, String action) {
         List<WandsModClient.HudHint> rows = new ArrayList<>();
         if (action != null) {
             switch (action) {
@@ -384,7 +431,11 @@ public final class PaintClient {
                     boolean effect = action.equals("apply_effect");
                     String adjustment = blend ? "size" : effect ? "reach" : action.equals("apply") ? "intensity" : "amount";
                     String scroll = Compat.translatable("paint.wands.controls.scroll").getString();
-                    rows.add(control(adjustment, scroll));
+                    String label = Compat.translatable("paint.wands.controls." + adjustment).getString();
+                    if (action.equals("apply_amount") && style == PaintStyle.TEXTURE) {
+                        label += " " + style.amount(mc.player.getMainHandItem(), selection()) + "%";
+                    }
+                    rows.add(new WandsModClient.HudHint(label, scroll, null, ""));
                     if (blend || effect) rows.add(control(blend ? "blend" : "strength", "Shift+" + scroll));
                     rows.add(mouseControl(action.equals("apply_ground") ? "weather" : "paint", mc.options.keyUse, "", ""));
                 }
@@ -399,6 +450,11 @@ public final class PaintClient {
         rows.add(mouseControl("palette", mc.options.keyPickItem, "", paletteShortcut));
         if (locked() || corner != null) rows.add(new WandsModClient.HudHint(Compat.translatable("wands.hud.clear").getString(),
                 WandsModClient.getKeyName(WandKeys.CLEAR), null, ""));
+        return rows;
+    }
+
+    private static void controls(GuiGraphicsExtractor gui, Minecraft mc, String action) {
+        List<WandsModClient.HudHint> rows = controlRows(mc, action);
         int width = 0;
         for (var row : rows) width = Math.max(width, row.width(mc.font));
         var layout = WandsModClient.hudLayout(mc.font, mc.getWindow().getGuiScaledWidth(),

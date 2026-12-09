@@ -548,6 +548,26 @@ public final class PaintService {
                 ? plan(player, wand.paintLock) : null;
     }
 
+    public static void onHistoryReplay(ServerPlayer player, Wand wand, Map<BlockPos, BlockState> changed) {
+        if (wand == null || changed == null || changed.isEmpty()) return;
+        String dimension = ChalkService.dimension(Compat.player_level(player));
+        Remembered memory = wand.paintMemory;
+        if (memory != null && memory.dimension().equals(dimension)) {
+            PaintSelection selection = memory.selection();
+            Map<BlockPos, BlockState> updated = new HashMap<>();
+            for (BlockPos cell : selection.cells()) {
+                BlockState state = changed.get(cell);
+                if (state != null) updated.put(cell, state);
+            }
+            if (!updated.isEmpty()) remember(player, wand, selection.afterPaint(updated));
+        }
+        if (wand.paintLock != null || wand.paintCorner != null || wand.paintDraft != null
+                || wand.paintExpected != null || wand.paintBrush != null) {
+            clear(wand);
+            sync(player, wand);
+        }
+    }
+
     public static void cancelIfChanged(ServerPlayer player) {
         Wand wand = PlayerWand.get(player);
         if (wand != null && wand.paintBrush != null && (player.getMainHandItem() != wand.paintBrush

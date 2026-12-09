@@ -386,6 +386,17 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
                             && level.getBlockState(occupied).is(Blocks.GLASS) && level.getBlockState(lateGlass).is(Blocks.GLASS)
                             && level.getBlockState(alreadyGrowing) == existingLichen,
                     "One Creative undo should restore the original pigment and remove only the newly attached plants");
+            press(player, WandKeys.PAINT_RECALL);
+            var recalled = wand.paintLock;
+            test.assertTrue(recalled != null && PaintService.plan(player, recalled).equals(creative),
+                    "Recalling after Ground Weathering undo should restore the full mixed preview including plants");
+            press(player, WandKeys.PAINT_CONFIRM);
+            test.assertTrue(creative.entrySet().stream().allMatch(entry -> level.getBlockState(entry.getKey()) == entry.getValue()),
+                    "Repainting Ground Weathering after undo should reapply both pigment and plants");
+            press(player, WandKeys.UNDO);
+            test.assertTrue(creative.entrySet().stream().allMatch(entry -> wallGrowth(entry.getValue())
+                            ? level.getBlockState(entry.getKey()).isAir() : level.getBlockState(entry.getKey()) == brick),
+                    "Undoing the repainted Ground Weathering stroke should restore the wall and remove plants again");
             test.succeed();
         } finally {
             eraseWall(level, first, width, height);
