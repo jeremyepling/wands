@@ -98,6 +98,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         exerciseScale(3);
         exerciseLockedPalette();
         exerciseHudAndUndo();
+        exerciseWallHistory();
         step("close and save the disposable world", client -> client.disconnectWithSavingScreen());
         waitFor("the world to close", client -> client.player == null && client.getSingleplayerServer() == null);
         step("reopen the saved world", client -> client.createWorldOpenFlows().openWorld(world, () -> ClientInput.setScreen(client, new TitleScreen())));
@@ -118,6 +119,7 @@ public final class PaletteClientTest implements ClientModInitializer {
                     "Explicit Automatic was lost on rejoin despite a matching saved oak palette");
             unchangedInventory(player.getOffhandItem(), player.inventoryMenu.getCarried());
         });
+        exerciseWallHistoryAfterReload();
         step("pass", client -> complete(client, "PASS"));
         ClientTickEvents.END_CLIENT_TICK.register(this::advance);
     }
@@ -514,6 +516,115 @@ public final class PaletteClientTest implements ClientModInitializer {
                 require(player.level().getBlockState(cell).is(Blocks.OAK_PLANKS), "Second undo did not restore " + cell);
             }
         });
+    }
+
+    private void moveToWall(String label, int offset) {
+        var sample = SAMPLE.east(offset);
+        var camera = CAMERA.add(offset, 0, 0);
+        server("move player in front of " + label, player -> player.teleportTo(camera.x, camera.y, camera.z));
+        waitFor("the client to arrive at " + label, client -> client.player.position().distanceToSqr(camera) < .04);
+        step("aim at " + label, client -> {
+            Vec3 aim = Vec3.atCenterOf(sample).add(0, 0, -.498).subtract(client.player.getEyePosition());
+            client.player.setYRot((float) Math.toDegrees(Math.atan2(-aim.x, aim.z)));
+            client.player.setXRot((float) -Math.toDegrees(Math.atan2(aim.y, aim.horizontalDistance())));
+            client.player.yRotO = client.player.getYRot();
+            client.player.xRotO = client.player.getXRot();
+        });
+    }
+
+    private void exerciseWallHistory() {
+        // Paint Wall 2 (oak) into mixed blocks.
+        waitFor("remembered oak hover before painting Wall 2", client -> PaintClient.showingRemembered()
+                && PaintClient.selection() != null && PaintClient.selection().cells().size() == 384);
+        step("right press to recall Wall 2", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release Wall 2 recall", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+        waitFor("Wall 2 lock", client -> PaintClient.locked() && PaintClient.selection().cells().size() == 384);
+        step("right press to paint Wall 2", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release Wall 2 paint", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+        waitFor("Wall 2 paint to finish", client -> !PaintClient.locked());
+
+        // Move back to Wall 1 (stone), verify on-demand hover recall, and paint Wall 1 into mixed blocks.
+        moveToWall("Wall 1 (stone)", 0);
+        waitFor("on-demand remembered hover on Wall 1", client -> PaintClient.showingRemembered()
+                && PaintClient.selection() != null && PaintClient.selection().cells().size() == 384);
+        step("right press to recall Wall 1", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release Wall 1 recall", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+        waitFor("Wall 1 recall lock", client -> PaintClient.locked() && PaintClient.selection().cells().size() == 384);
+        step("right press to paint Wall 1", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release Wall 1 paint", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+        waitFor("Wall 1 paint to finish", client -> !PaintClient.locked());
+
+        // Return to mixed Wall 2 and verify A/B/A recall recovers all 384 cells.
+        moveToWall("Wall 2 (oak)", 40);
+        waitFor("on-demand remembered hover on mixed Wall 2", client -> PaintClient.showingRemembered()
+                && PaintClient.selection() != null && PaintClient.selection().cells().size() == 384);
+        step("right press to recall mixed Wall 2", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release mixed Wall 2 recall", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+        waitFor("mixed Wall 2 recall lock", client -> PaintClient.locked() && PaintClient.selection().cells().size() == 384);
+        step("press Clear after mixed Wall 2 recall", client -> ClientInput.key(client, InputConstants.KEY_C, 'c', InputConstants.PRESS, 0));
+        step("release Clear after mixed Wall 2 recall", client -> ClientInput.key(client, InputConstants.KEY_C, 'c', InputConstants.RELEASE, 0));
+        waitFor("mixed Wall 2 lock to clear", client -> !PaintClient.locked());
+
+        // Return to Wall 1 so the player saves standing in front of Wall 1.
+        moveToWall("Wall 1 (stone)", 0);
+        waitFor("remembered hover on mixed Wall 1 before world save", client -> PaintClient.showingRemembered()
+                && PaintClient.selection() != null && PaintClient.selection().cells().size() == 384);
+    }
+
+    private void exerciseWallHistoryAfterReload() {
+        step("aim at mixed Wall 1 after reload", client -> {
+            Vec3 aim = Vec3.atCenterOf(SAMPLE).add(0, 0, -.498).subtract(client.player.getEyePosition());
+            client.player.setYRot((float) Math.toDegrees(Math.atan2(-aim.x, aim.z)));
+            client.player.setXRot((float) -Math.toDegrees(Math.atan2(aim.y, aim.horizontalDistance())));
+            client.player.yRotO = client.player.getYRot();
+            client.player.xRotO = client.player.getXRot();
+        });
+        waitFor("persisted remembered hover on mixed Wall 1 after reload", client -> PaintClient.showingRemembered()
+                && PaintClient.selection() != null && PaintClient.selection().cells().size() == 384);
+        step("right press to recall persisted Wall 1", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release persisted Wall 1 recall", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+        waitFor("persisted Wall 1 lock", client -> PaintClient.locked() && PaintClient.selection().cells().size() == 384);
+        step("press Clear on persisted Wall 1", client -> ClientInput.key(client, InputConstants.KEY_C, 'c', InputConstants.PRESS, 0));
+        step("release Clear on persisted Wall 1", client -> ClientInput.key(client, InputConstants.KEY_C, 'c', InputConstants.RELEASE, 0));
+        waitFor("persisted Wall 1 lock to clear", client -> !PaintClient.locked());
+
+        // Shift+right-click on mixed Wall 1 must perform a fresh scan (fewer than 384 cells due to mixed painted blocks).
+        // Aim at a neighboring block on Wall 1 to clear Clear's hover suppression before sampling Shift hover.
+        step("hold Shift and shift aim on mixed Wall 1", client -> {
+            shift = true;
+            client.options.keyShift.setDown(true);
+            client.player.setShiftKeyDown(true);
+            Vec3 aim = Vec3.atCenterOf(SAMPLE.east()).add(0, 0, -.498).subtract(client.player.getEyePosition());
+            client.player.setYRot((float) Math.toDegrees(Math.atan2(-aim.x, aim.z)));
+            client.player.setXRot((float) -Math.toDegrees(Math.atan2(aim.y, aim.horizontalDistance())));
+            client.player.yRotO = client.player.getYRot();
+            client.player.xRotO = client.player.getXRot();
+        });
+        waitFor("Shift hover to switch to fresh scan", client -> !PaintClient.showingRemembered()
+                && PaintClient.selection() != null && PaintClient.selection().cells().size() < 384);
+        step("Shift+right press for fresh scan", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release Shift+right press", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+        waitFor("Shift fresh scan lock with fewer than 384 cells", client -> PaintClient.locked()
+                && PaintClient.selection() != null && PaintClient.selection().cells().size() < 384);
+        step("release Shift and Clear fresh lock", client -> {
+            shift = false;
+            client.options.keyShift.setDown(false);
+            client.player.setShiftKeyDown(false);
+            ClientInput.key(client, InputConstants.KEY_C, 'c', InputConstants.PRESS, 0);
+        });
+        step("release Clear after fresh lock", client -> ClientInput.key(client, InputConstants.KEY_C, 'c', InputConstants.RELEASE, 0));
+        waitFor("fresh lock to clear", client -> !PaintClient.locked());
+
+        // Also verify Wall 2 persisted across the world reload.
+        moveToWall("Wall 2 (oak) after reload", 40);
+        waitFor("persisted remembered hover on mixed Wall 2 after reload", client -> PaintClient.showingRemembered()
+                && PaintClient.selection() != null && PaintClient.selection().cells().size() == 384);
+        step("right press to recall persisted Wall 2", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release persisted Wall 2 recall", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+        waitFor("persisted Wall 2 lock", client -> PaintClient.locked() && PaintClient.selection().cells().size() == 384);
+        step("press Clear on persisted Wall 2", client -> ClientInput.key(client, InputConstants.KEY_C, 'c', InputConstants.PRESS, 0));
+        step("release Clear on persisted Wall 2", client -> ClientInput.key(client, InputConstants.KEY_C, 'c', InputConstants.RELEASE, 0));
+        waitFor("persisted Wall 2 lock to clear", client -> !PaintClient.locked());
     }
 
     private void reorderMiddleSwatch() {

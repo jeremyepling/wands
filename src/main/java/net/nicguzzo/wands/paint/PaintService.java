@@ -45,8 +45,10 @@ public final class PaintService {
     public static final String SYNC_KEY = "PaintSelection";
     public static final String MEMORY_SYNC_KEY = "PaintMemory";
     public static final String MEMORY_DIMENSION_KEY = "PaintMemoryDimension";
+    public static final String MEMORY_VERSION_KEY = "PaintMemoryVersion";
+    public static final String MEMORY_ANY_KEY = "PaintMemoryAny";
     public static final String MEMORY_DATA_KEY = "LastPaintArea";
-    private static final int MAX_SAVED_MEMORY_CELLS = 65_536;
+    public static final String MEMORY_HISTORY_KEY = "PaintAreaHistory";
     private static final String CORNER = "PaintCorner";
     private static final String RECTANGLE = "paint_rectangle";
     private static final String MATCH_PALETTE = "PaintMatch";
@@ -162,35 +164,50 @@ public final class PaintService {
         return creative ? PaintSelection.UNLIMITED : Math.min(item.limit, WandsConfig.max_limit);
     }
 
-    private static PaintSelection remembered(ServerPlayer player, Wand wand, PaintbrushItem item) {
-        String dimension = ChalkService.dimension(Compat.player_level(player));
-        if (wand.paintMemory == null && wand.player_data != null
-                && wand.player_data.get(MEMORY_DATA_KEY) instanceof CompoundTag data
-                && data.get("Selection") instanceof CompoundTag selectionTag
-                && Compat.getIntArray(selectionTag, "Cells").filter(cells -> cells.length <= 3 * MAX_SAVED_MEMORY_CELLS).isPresent()) {
-            PaintSelection selection = PaintSelection.decode(selectionTag);
-            if (selection != null && !selection.cells().isEmpty())
-                wand.paintMemory = new Remembered(Compat.getString(data, "Dimension").orElse(""), selection);
+    public static PaintMemory memory(Wand wand) {
+        if (wand.paintMemory == null) {
+            wand.paintMemory = PaintMemory.load(wand.player_data);
+            if (wand.player_data != null && wand.player_data.contains(MEMORY_DATA_KEY)) {
+                wand.paintMemory.save(wand.player_data);
+            }
         }
-        Remembered memory = wand.paintMemory;
+        return wand.paintMemory;
+    }
+
+    private static PaintSelection findRemembered(ServerPlayer player, Wand wand, PaintbrushItem item, BlockHitResult hit) {
+        if (hit == null) return null;
+        Level level = Compat.player_level(player);
+        String dimension = ChalkService.dimension(level);
         boolean creative = Compat.is_creative(player);
-        return memory != null && memory.dimension().equals(dimension) && memory.selection().creative() == creative
-                && memory.selection().cells().size() <= selectionLimit(item, creative) ? memory.selection() : null;
+        BlockPos growthBacking = growthBackingHit(level, hit);
+        return memory(wand).find(dimension, hit.getDirection(), hit.getBlockPos(), growthBacking,
+                creative, selectionLimit(item, creative));
     }
 
     private static void remember(ServerPlayer player, Wand wand, PaintSelection selection) {
         String dimension = ChalkService.dimension(Compat.player_level(player));
-        wand.paintMemory = new Remembered(dimension, selection);
-        if (wand.player_data == null) return;
-        // Keep oversized Creative areas usable during the session without growing the player save without bound.
-        if (selection.cells().size() > MAX_SAVED_MEMORY_CELLS) {
-            wand.player_data.remove(MEMORY_DATA_KEY);
-            return;
+        PaintMemory history = memory(wand);
+        if (history.record(dimension, selection)) {
+            wand.paintMemoryVersion++;
         }
-        CompoundTag data = new CompoundTag();
-        data.putString("Dimension", dimension);
-        data.put("Selection", selection.encode());
-        wand.player_data.put(MEMORY_DATA_KEY, data);
+        history.save(wand.player_data);
+    }
+
+    private static void selectFresh(ServerPlayer player, Wand wand, ItemStack brush, PaintbrushItem item, BlockHitResult hit) {
+        PaintMaterials.rememberOffhand(player, brush);
+        PaintSelection selection = target(player, wand.paintCorner, hit);
+        if (selection != null && !selection.cells().isEmpty()) {
+            wand.paintBrush = brush;
+            wand.paintLevel = Compat.player_level(player);
+            if (rectangle(brush) && wand.paintCorner == null) {
+                wand.paintCorner = selection;
+            } else {
+                wand.paintCorner = null;
+                wand.paintLock = selection;
+                remember(player, wand, selection);
+                syncMemory(player, wand, item, selection);
+            }
+        }
     }
 
     /** Recompute desired states from the frozen geometry and current material settings on both sides. */
@@ -425,40 +442,37 @@ public final class PaintService {
         switch (key) {
             case PAINT_SELECT -> {
                 if (wand.paintLock != null) return;
-                PaintMaterials.rememberOffhand(player, brush);
-                PaintSelection selection = target(player, wand.paintCorner);
-                if (selection != null && !selection.cells().isEmpty()) {
-                    wand.paintBrush = brush;
-                    wand.paintLevel = Compat.player_level(player);
-                    if (rectangle(brush) && wand.paintCorner == null) {
-                        wand.paintCorner = selection;
-                    } else {
-                        wand.paintCorner = null;
-                        wand.paintLock = selection;
-                        remember(player, wand, selection);
-                        syncMemory(player, selection);
-                    }
-                }
+                selectFresh(player, wand, brush, item, targetHit(player, ChalkService.range()));
             }
             case PAINT_RECALL -> {
                 if (wand.paintLock != null) return;
-                PaintSelection selection = remembered(player, wand, item);
                 BlockHitResult hit = targetHit(player, ChalkService.range());
-                BlockPos growthBacking = growthBackingHit(Compat.player_level(player), hit);
-                if (wand.paintCorner == null && player.getAbilities().mayBuild && !WandsMod.config.disable_destroy_replace
-                        && selection != null && hit != null && hit.getDirection() == selection.face()
-                        && (selection.cells().contains(hit.getBlockPos())
-                        || growthBacking != null && selection.cells().contains(growthBacking))) {
+                Level level = Compat.player_level(player);
+                boolean creative = Compat.is_creative(player);
+                int limit = selectionLimit(item, creative);
+                String dimension = ChalkService.dimension(level);
+                BlockPos growthBacking = growthBackingHit(level, hit);
+                PaintMemory.RecallResult recalled = wand.paintCorner == null && hit != null
+                        && player.getAbilities().mayBuild && !WandsMod.config.disable_destroy_replace
+                        ? memory(wand).recall(dimension, hit.getDirection(), hit.getBlockPos(), growthBacking, creative, limit)
+                        : null;
+                if (recalled != null) {
+                    if (recalled.promoted()) {
+                        wand.paintMemoryVersion++;
+                        memory(wand).save(wand.player_data);
+                    }
                     PaintMaterials.rememberOffhand(player, brush);
                     wand.paintBrush = brush;
-                    wand.paintLevel = Compat.player_level(player);
-                    wand.paintLock = selection;
+                    wand.paintLevel = level;
+                    wand.paintLock = recalled.selection();
+                    syncMemory(player, wand, item, recalled.selection());
                 } else {
-                    syncMemory(player, selection);
+                    selectFresh(player, wand, brush, item, hit);
                 }
             }
             case PAINT_REQUEST_MEMORY -> {
-                syncMemory(player, remembered(player, wand, item));
+                BlockHitResult hit = targetHit(player, ChalkService.range());
+                syncMemory(player, wand, item, findRemembered(player, wand, item, hit));
                 return;
             }
             case PAINT_CONFIRM -> {
@@ -551,15 +565,9 @@ public final class PaintService {
     public static void onHistoryReplay(ServerPlayer player, Wand wand, Map<BlockPos, BlockState> changed) {
         if (wand == null || changed == null || changed.isEmpty()) return;
         String dimension = ChalkService.dimension(Compat.player_level(player));
-        Remembered memory = wand.paintMemory;
-        if (memory != null && memory.dimension().equals(dimension)) {
-            PaintSelection selection = memory.selection();
-            Map<BlockPos, BlockState> updated = new HashMap<>();
-            for (BlockPos cell : selection.cells()) {
-                BlockState state = changed.get(cell);
-                if (state != null) updated.put(cell, state);
-            }
-            if (!updated.isEmpty()) remember(player, wand, selection.afterPaint(updated));
+        PaintMemory history = memory(wand);
+        if (history.reconcile(dimension, changed)) {
+            history.save(wand.player_data);
         }
         if (wand.paintLock != null || wand.paintCorner != null || wand.paintDraft != null
                 || wand.paintExpected != null || wand.paintBrush != null) {
@@ -600,10 +608,15 @@ public final class PaintService {
         });
     }
 
-    private static void syncMemory(ServerPlayer player, PaintSelection selection) {
+    private static void syncMemory(ServerPlayer player, Wand wand, PaintbrushItem item, PaintSelection selection) {
         String dimension = ChalkService.dimension(Compat.player_level(player));
+        boolean creative = Compat.is_creative(player);
+        boolean hasAny = selection != null || memory(wand).hasAny(dimension, creative, selectionLimit(item, creative));
+        int version = wand.paintMemoryVersion;
         SelectionSync.send(MEMORY_SYNC_KEY, selection == null ? null : selection.footprint(), null, packet -> {
             packet.putString(MEMORY_DIMENSION_KEY, dimension);
+            packet.putInt(MEMORY_VERSION_KEY, version);
+            packet.putBoolean(MEMORY_ANY_KEY, hasAny);
             Networking.SendPlayerData(player, packet);
         });
     }

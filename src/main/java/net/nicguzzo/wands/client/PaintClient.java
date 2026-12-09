@@ -33,12 +33,20 @@ import java.util.Objects;
 import java.util.Set;
 
 public final class PaintClient {
+    private static final int MAX_CACHED_FOOTPRINTS = 16;
+    private static final int MAX_CACHED_CELLS = 65_536;
+    private static final int QUERY_TIMEOUT_TICKS = 20;
     private static PaintSelection hover, corner, lock;
     private static final PaintService.SelectionSync SELECTION_SYNC = new PaintService.SelectionSync();
     private static final PaintService.SelectionSync MEMORY_SYNC = new PaintService.SelectionSync(PaintService.MEMORY_SYNC_KEY);
-    private static PaintSelection remembered;
-    private static Set<BlockPos> rememberedCells = Set.of();
-    private static boolean memoryReady, onRemembered, usingRemembered;
+    private static final List<CachedFootprint> memoryCache = new ArrayList<>();
+    private static int cachedMemoryCells;
+    private static int memoryVersion = -1;
+    private static boolean hasAnyMemory, memoryQueryInFlight, lastCreative;
+    private static long memoryQueryTimeout;
+    private static BlockPos pendingQueryPos, queriedMissPos;
+    private static Direction pendingQueryFace, queriedMissFace;
+    private static boolean onRemembered, usingRemembered;
     private static ItemStack previewBrush = ItemStack.EMPTY, previewOffhand = ItemStack.EMPTY, previewPalette = ItemStack.EMPTY;
     private static ItemStack lastDraft = ItemStack.EMPTY, wallDraft = ItemStack.EMPTY;
     private static Map<BlockPos, BlockState> changes = Map.of();
@@ -77,15 +85,52 @@ public final class PaintClient {
     public static boolean locked() { return lock != null; }
     public static Map<BlockPos, BlockState> changes() { return changes; }
 
+    private static final class CachedFootprint {
+        final PaintSelection selection;
+        final Set<BlockPos> cells;
+        final int minX, minY, minZ, maxX, maxY, maxZ;
+
+        CachedFootprint(PaintSelection selection) {
+            this.selection = selection;
+            this.cells = Set.copyOf(selection.cells());
+            int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, z0 = Integer.MAX_VALUE;
+            int x1 = Integer.MIN_VALUE, y1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE;
+            for (BlockPos pos : selection.cells()) {
+                int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+                if (x < x0) x0 = x;
+                if (y < y0) y0 = y;
+                if (z < z0) z0 = z;
+                if (x > x1) x1 = x;
+                if (y > y1) y1 = y;
+                if (z > z1) z1 = z;
+            }
+            this.minX = x0;
+            this.minY = y0;
+            this.minZ = z0;
+            this.maxX = x1;
+            this.maxY = y1;
+            this.maxZ = z1;
+        }
+
+        boolean contains(BlockPos pos) {
+            if (pos == null) return false;
+            int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+            return x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ
+                    && cells.contains(pos);
+        }
+    }
+
     public static void tick(Minecraft mc) {
         if (!mc.options.keyUse.isDown()) used = false;
-        if (!equipped(mc) || level != mc.level || slot != slot(mc)) {
+        boolean creative = mc.player != null && Compat.is_creative(mc.player);
+        if (!equipped(mc) || level != mc.level || slot != slot(mc) || creative != lastCreative) {
             if (level != null && mc.getConnection() != null && (corner != null || lock != null || pending)) send(WandKeys.PAINT_CANCEL);
             reset();
             if (!equipped(mc)) return;
             level = mc.level;
             slot = slot(mc);
-            send(WandKeys.PAINT_REQUEST_MEMORY);
+            lastCreative = creative;
+            requestMemory(mc, PaintService.targetHit(mc.player, ChalkClient.targetingRange()));
         }
         update(mc, false);
     }
@@ -93,20 +138,68 @@ public final class PaintClient {
     private static void reset() {
         SELECTION_SYNC.reset();
         MEMORY_SYNC.reset();
-        memoryReady = onRemembered = usingRemembered = false;
-        remembered = null;
-        rememberedCells = Set.of();
+        memoryCache.clear();
+        cachedMemoryCells = 0;
+        memoryVersion = -1;
+        hasAnyMemory = memoryQueryInFlight = onRemembered = usingRemembered = lastCreative = false;
+        memoryQueryTimeout = 0;
+        pendingQueryPos = queriedMissPos = null;
+        pendingQueryFace = queriedMissFace = null;
         previewBrush = previewOffhand = previewPalette = lastDraft = wallDraft = ItemStack.EMPTY;
         level = null;
         material = null;
         geometry = null;
         slot = -1;
         lastHit = null;
+        lastFace = null;
         hover = corner = lock = null;
         changes = Map.of();
         shortage = null;
         refresh = 0;
         pending = suppressHover = used = false;
+    }
+
+    private static void requestMemory(Minecraft mc, BlockHitResult hit) {
+        if (mc.getConnection() == null || mc.player == null || mc.level == null) return;
+        pendingQueryPos = hit == null ? null : hit.getBlockPos();
+        pendingQueryFace = hit == null ? null : hit.getDirection();
+        memoryQueryInFlight = true;
+        memoryQueryTimeout = mc.level.getGameTime() + QUERY_TIMEOUT_TICKS;
+        ChalkClient.sendAim(mc.player, WandKeys.PAINT_REQUEST_MEMORY, false, false);
+    }
+
+    private static PaintSelection findCachedRemembered(Minecraft mc, BlockHitResult hit, BlockPos point, Direction face) {
+        if (corner != null || point == null || face == null || memoryCache.isEmpty()) return null;
+        BlockPos growthBacking = PaintService.growthBackingHit(mc.level, hit);
+        for (int i = 0; i < memoryCache.size(); i++) {
+            CachedFootprint entry = memoryCache.get(i);
+            if (entry.selection.face() != face) continue;
+            if (entry.contains(point) || (growthBacking != null && entry.contains(growthBacking))) {
+                return entry.selection;
+            }
+        }
+        return null;
+    }
+
+    private static void cacheRemembered(PaintSelection fp) {
+        CachedFootprint entry = new CachedFootprint(fp);
+        for (int i = 0; i < memoryCache.size(); i++) {
+            CachedFootprint existing = memoryCache.get(i);
+            if (existing.selection.face() == fp.face()
+                    && existing.cells.size() == entry.cells.size()
+                    && existing.cells.equals(entry.cells)) {
+                cachedMemoryCells -= existing.cells.size();
+                memoryCache.remove(i);
+                break;
+            }
+        }
+        memoryCache.add(0, entry);
+        cachedMemoryCells += entry.cells.size();
+        while (memoryCache.size() > MAX_CACHED_FOOTPRINTS
+                || (memoryCache.size() > 1 && cachedMemoryCells > MAX_CACHED_CELLS)) {
+            CachedFootprint removed = memoryCache.remove(memoryCache.size() - 1);
+            cachedMemoryCells -= removed.cells.size();
+        }
     }
 
     private static void update(Minecraft mc, boolean force) {
@@ -119,16 +212,22 @@ public final class PaintClient {
             Direction face = hit == null ? null : hit.getDirection();
             boolean moved = !Objects.equals(point, lastHit) || face != lastFace;
             if (moved) suppressHover = false;
-            onRemembered = false;
-            if (corner == null && remembered != null && remembered.face() == face && point != null) {
-                BlockPos growthBacking = PaintService.growthBackingHit(mc.level, hit);
-                onRemembered = rememberedCells.contains(point)
-                        || growthBacking != null && rememberedCells.contains(growthBacking);
+            PaintSelection matched = findCachedRemembered(mc, hit, point, face);
+            onRemembered = matched != null;
+            if (corner == null && !onRemembered && hasAnyMemory && point != null && face != null
+                    && !mc.player.isShiftKeyDown()) {
+                boolean alreadyMissed = point.equals(queriedMissPos) && face == queriedMissFace;
+                if (memoryQueryInFlight && mc.level.getGameTime() >= memoryQueryTimeout) {
+                    memoryQueryInFlight = false;
+                }
+                if (!alreadyMissed && !memoryQueryInFlight) {
+                    requestMemory(mc, hit);
+                }
             }
             boolean reuse = onRemembered && !mc.player.isShiftKeyDown();
             if (!moved && !force && reuse == usingRemembered && mc.level.getGameTime() < refresh) return;
-            if (!memoryReady || suppressHover) hover = null;
-            else if (reuse) hover = remembered;
+            if (suppressHover) hover = null;
+            else if (reuse) hover = matched;
             else hover = PaintService.target(mc.player, corner, hit);
             usingRemembered = reuse;
             lastHit = point;
@@ -180,11 +279,34 @@ public final class PaintClient {
         if (data.contains(PaintService.MEMORY_SYNC_KEY)) {
             if (!Compat.getString(data, PaintService.MEMORY_DIMENSION_KEY).orElse("")
                     .equals(net.nicguzzo.wands.chalk.ChalkService.dimension(mc.level))) return;
+            int version = Compat.getInt(data, PaintService.MEMORY_VERSION_KEY).orElse(0);
+            if (version < memoryVersion) return;
             var memory = MEMORY_SYNC.receive(data);
             if (memory != null) {
-                remembered = memory.lock();
-                rememberedCells = remembered == null ? Set.of() : Set.copyOf(remembered.cells());
-                memoryReady = true;
+                boolean hasAny = Compat.getBoolean(data, PaintService.MEMORY_ANY_KEY).orElse(memory.lock() != null);
+                if (version > memoryVersion) {
+                    memoryVersion = version;
+                    memoryCache.clear();
+                    cachedMemoryCells = 0;
+                    queriedMissPos = null;
+                    queriedMissFace = null;
+                }
+                hasAnyMemory = hasAny;
+                memoryQueryInFlight = false;
+                PaintSelection fp = memory.lock();
+                if (fp != null && !fp.cells().isEmpty()) {
+                    cacheRemembered(fp);
+                    if (pendingQueryPos != null && pendingQueryPos.equals(queriedMissPos)
+                            && pendingQueryFace == queriedMissFace) {
+                        queriedMissPos = null;
+                        queriedMissFace = null;
+                    }
+                } else {
+                    queriedMissPos = pendingQueryPos;
+                    queriedMissFace = pendingQueryFace;
+                }
+                pendingQueryPos = null;
+                pendingQueryFace = null;
                 refresh = 0;
             }
             return;
@@ -201,19 +323,26 @@ public final class PaintClient {
 
     public static boolean use(Minecraft mc) {
         if (!equipped(mc)) return false;
-        if (level != mc.level || slot != slot(mc)) tick(mc);
+        if (level != mc.level || slot != slot(mc) || Compat.is_creative(mc.player) != lastCreative) tick(mc);
         if (!locked() && !onRemembered && mc.player.isShiftKeyDown() && mc.hitResult instanceof BlockHitResult hit
                 && net.nicguzzo.wands.compat.RefinedStorage.bind(new net.minecraft.world.item.context.UseOnContext(
                         mc.player, net.minecraft.world.InteractionHand.MAIN_HAND, hit))) return false;
-        if (!wallDraft.isEmpty() || !memoryReady || pending || (used && mc.options.keyUse.isDown())) return true;
+        if (!wallDraft.isEmpty() || pending || (used && mc.options.keyUse.isDown())) return true;
         used = mc.options.keyUse.isDown();
         if (suppressHover) refresh = 0;
         suppressHover = false;
         if (!locked()) update(mc, false);
-        if (selection() != null) {
+        if (locked()) {
             pending = true;
-            WandKeys action = locked() ? WandKeys.PAINT_CONFIRM : usingRemembered ? WandKeys.PAINT_RECALL : WandKeys.PAINT_SELECT;
-            ChalkClient.sendAim(mc.player, action, false, false);
+            ChalkClient.sendAim(mc.player, WandKeys.PAINT_CONFIRM, false, false);
+        } else if (corner != null || mc.player.isShiftKeyDown()) {
+            if (selection() != null) {
+                pending = true;
+                ChalkClient.sendAim(mc.player, WandKeys.PAINT_SELECT, false, false);
+            }
+        } else if (selection() != null || PaintService.targetHit(mc.player, ChalkClient.targetingRange()) != null) {
+            pending = true;
+            ChalkClient.sendAim(mc.player, WandKeys.PAINT_RECALL, false, false);
         }
         return true;
     }

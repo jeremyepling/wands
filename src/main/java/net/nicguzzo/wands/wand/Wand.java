@@ -65,6 +65,7 @@ import net.nicguzzo.wands.extrude.ExtrudeGeometry;
 import net.nicguzzo.wands.extrude.ExtrudePreview;
 import net.nicguzzo.wands.extrude.ExtrudeSelection;
 import net.nicguzzo.wands.extrude.ExtrudeService;
+import net.nicguzzo.wands.paint.PaintMemory;
 import net.nicguzzo.wands.paint.PaintSelection;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.compat.PoweredMining;
@@ -402,7 +403,8 @@ public class Wand {
     public ItemStack paintBrush;
     public Level paintLevel;
     public Map<BlockPos, BlockState> paintExpected;
-    public PaintService.Remembered paintMemory;
+    public PaintMemory paintMemory;
+    public int paintMemoryVersion;
 
     public Wand() {
         modes = new WandMode[WandProps.modes.length];
