@@ -359,6 +359,12 @@ public final class PaletteClientTest implements ClientModInitializer {
         step("close the editor without saving", client -> client.player.closeContainer());
         server("read the unedited personal palette plan", player -> expectedPlan = PaintService.plan(player, PlayerWand.get(player).paintLock));
         awaitChangedPlan("discarded edit");
+        step("verify ordinary editor close keeps live Texture Amount and Paint controls", client -> {
+            var hud = PaintClient.hudSnapshot(client);
+            require(hud.center().isEmpty(), "Ordinary editor close must not add centered HUD text: " + hud.center());
+            require(hud.controls().equals(List.of("Amount 100%", "Paint", "Edit palette", "Clear")),
+                    "Unexpected Texture HUD after ordinary editor close: " + hud.controls());
+        });
         openInspector();
         step("verify the discarded order was not saved", client -> require(menu(client).pigments.swatches().equals(saved.get(0).tones()),
                 "Reopening the personal palette retained an unsaved move"));
@@ -382,6 +388,12 @@ public final class PaletteClientTest implements ClientModInitializer {
             saved.set(0, new SavedPalette(PaletteItem.getId(active), expected, saved.get(0).source()));
         });
         waitFor("the same preview after closing the editor", client -> sameLock() && PaintClient.changes().equals(expectedPlan));
+        step("verify saving restores normal locked Texture HUD controls including Paint", client -> {
+            var hud = PaintClient.hudSnapshot(client);
+            require(hud.center().isEmpty(), "Saving the palette must not add centered HUD text: " + hud.center());
+            require(hud.controls().equals(List.of("Amount 100%", "Paint", "Edit palette", "Clear")),
+                    "Unexpected Texture HUD after saving palette: " + hud.controls());
+        });
         server("equip the saved oak palette temporarily", player -> {
             for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
                 if (!saved.get(1).id().equals(PaletteItem.getId(player.getInventory().getItem(slot)))) continue;
@@ -535,6 +547,26 @@ public final class PaletteClientTest implements ClientModInitializer {
         waitFor("the editor to close with the edited wall still visible", client -> ClientInput.screen(client) == null
                 && sameLock() && PaintClient.changes().equals(expectedPlan));
         frame("preview-on-wall-" + surface.getDescriptionId(), image -> {});
+        step("verify Preview on Wall keeps live Texture Amount without Paint", client -> {
+            var hud = PaintClient.hudSnapshot(client);
+            require(hud.center().isEmpty(), "Unsaved preview HUD must not show centered Amount or Aim text: " + hud.center());
+            require(hud.controls().equals(List.of("Amount 100%", "Edit palette", "Clear")),
+                    "Unexpected unsaved preview Texture HUD controls: " + hud.controls());
+        });
+        step("scroll down to adjust Texture amount on the unsaved wall preview", client -> ClientInput.scroll(client, -1));
+        step("verify scrolling down updates the unsaved preview HUD in place without Paint", client -> {
+            var hud = PaintClient.hudSnapshot(client);
+            require(hud.center().isEmpty(), "Scrolling on unsaved preview must not add centered HUD text: " + hud.center());
+            require(hud.controls().equals(List.of("Amount 95%", "Edit palette", "Clear")),
+                    "Scrolling down did not update unsaved preview Amount in place: " + hud.controls());
+        });
+        step("scroll back up to restore Texture amount on the unsaved wall preview", client -> ClientInput.scroll(client, 1));
+        step("verify scrolling up restores the unsaved preview HUD in place", client -> {
+            var hud = PaintClient.hudSnapshot(client);
+            require(hud.center().isEmpty(), "Restoring scroll on unsaved preview must not add centered HUD text: " + hud.center());
+            require(hud.controls().equals(List.of("Amount 100%", "Edit palette", "Clear")),
+                    "Scrolling up did not restore unsaved preview Amount in place: " + hud.controls());
+        });
         server("confirm cannot paint the preview-only wall", player -> {
             PaintService.handle(player, WandKeys.PAINT_CONFIRM);
             require(PlayerWand.get(player).paintLock != null, "Confirm released the preview-only lock");
@@ -558,6 +590,12 @@ public final class PaletteClientTest implements ClientModInitializer {
         step("close without accepting the further edit", client -> client.player.closeContainer());
         waitFor("the previous preview to return outside the editor", client -> ClientInput.screen(client) == null
                 && sameLock() && PaintClient.changes().equals(expectedPlan));
+        step("verify closing a later edit still shows live Texture Amount without Paint", client -> {
+            var hud = PaintClient.hudSnapshot(client);
+            require(hud.center().isEmpty(), "Closing editor onto retained draft must not show centered HUD text: " + hud.center());
+            require(hud.controls().equals(List.of("Amount 100%", "Edit palette", "Clear")),
+                    "Unexpected Texture HUD after closing editor onto retained draft: " + hud.controls());
+        });
         openInspector();
         step("verify the previewed draft survived closing the later edit", client -> require(
                 menu(client).pigments.swatches().equals(expected), "Closing the editor changed the retained draft"));

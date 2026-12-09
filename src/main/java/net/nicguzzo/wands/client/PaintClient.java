@@ -280,18 +280,15 @@ public final class PaintClient {
         boolean rectangle = PaintService.rectangle(brush);
         int y = mc.getWindow().getGuiScaledHeight() - 71;
         if (locked() && !wallDraft.isEmpty()) {
-            controls(gui, mc, null);
+            controls(gui, mc, lockedAction(brush));
             return true;
         }
         if (style.simple(brush)) {
             simpleHud(gui, mc, brush, rectangle, y);
             return true;
         }
-        String hint;
-        if (locked()) {
-            if (style == PaintStyle.ORGANIC_BLEND) hint = "apply_blend";
-            else hint = style.architectural() ? "apply_effect" : "apply";
-        } else hint = onRemembered ? "reuse" : corner != null ? "opposite" : rectangle ? "corner" : "select";
+        String hint = locked() ? lockedAction(brush)
+                : onRemembered ? "reuse" : corner != null ? "opposite" : rectangle ? "corner" : "select";
         controls(gui, mc, hint);
         if (shortage != null) { y -= 11; draw(gui, mc, shortage, y, WARNING); }
         if (material.isEmpty() && automaticName.isEmpty()) {
@@ -352,19 +349,22 @@ public final class PaintClient {
         if (material == null) update(mc, true);
         if (material == null) return new HudSnapshot(List.of(), List.of());
         if (locked() && !wallDraft.isEmpty()) {
-            return new HudSnapshot(List.of(), controlLabels(controlRows(mc, null)));
+            return new HudSnapshot(List.of(), controlLabels(controlRows(mc, lockedAction(brush))));
         }
         if (style.simple(brush)) {
             SimpleHudPlan plan = planSimpleHud(brush, PaintService.rectangle(brush));
             List<String> center = plan.center().stream().map(line -> line.text().getString()).toList();
             return new HudSnapshot(center, controlLabels(controlRows(mc, plan.action())));
         }
-        String hint;
-        if (locked()) {
-            if (style == PaintStyle.ORGANIC_BLEND) hint = "apply_blend";
-            else hint = style.architectural() ? "apply_effect" : "apply";
-        } else hint = onRemembered ? "reuse" : corner != null ? "opposite" : PaintService.rectangle(brush) ? "corner" : "select";
+        String hint = locked() ? lockedAction(brush)
+                : onRemembered ? "reuse" : corner != null ? "opposite" : PaintService.rectangle(brush) ? "corner" : "select";
         return new HudSnapshot(List.of(), controlLabels(controlRows(mc, hint)));
+    }
+
+    private static String lockedAction(ItemStack brush) {
+        if (style.simple(brush)) return style == PaintStyle.GROUND ? "apply_ground" : "apply_amount";
+        if (style == PaintStyle.ORGANIC_BLEND) return "apply_blend";
+        return style.architectural() ? "apply_effect" : "apply";
     }
 
     private static List<String> controlLabels(List<WandsModClient.HudHint> rows) {
@@ -437,7 +437,9 @@ public final class PaintClient {
                     }
                     rows.add(new WandsModClient.HudHint(label, scroll, null, ""));
                     if (blend || effect) rows.add(control(blend ? "blend" : "strength", "Shift+" + scroll));
-                    rows.add(mouseControl(action.equals("apply_ground") ? "weather" : "paint", mc.options.keyUse, "", ""));
+                    if (wallDraft.isEmpty()) {
+                        rows.add(mouseControl(action.equals("apply_ground") ? "weather" : "paint", mc.options.keyUse, "", ""));
+                    }
                 }
                 case "reuse" -> {
                     rows.add(mouseControl("reuse", mc.options.keyUse, "", ""));
