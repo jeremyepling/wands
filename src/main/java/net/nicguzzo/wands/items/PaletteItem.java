@@ -248,13 +248,18 @@ public class PaletteItem extends Item {
     }
 
     static public void nextMode(ItemStack stack) {
-        if (getMode(stack) == PaletteMode.GRADIENT) setFlag(stack, "PaletteHeightBands", true);
-        setMode(stack, switch (getMode(stack)) {
+        setPattern(stack, switch (getMode(stack)) {
             case RANDOM -> PaletteMode.ROUND_ROBIN;
-            case ROUND_ROBIN -> flag(stack, "PaletteHeightBands") ? PaletteMode.GRADIENT : PaletteMode.VERTICAL_GRADIENT;
+            case ROUND_ROBIN -> PaletteMode.VERTICAL_GRADIENT;
             case GRADIENT, VERTICAL_GRADIENT -> PaletteMode.ORGANIC_PATCHES;
             case ORGANIC_PATCHES -> PaletteMode.RANDOM;
         });
+    }
+
+    public static void setPattern(ItemStack stack, PaletteMode pattern) {
+        if (getMode(stack) == PaletteMode.GRADIENT) setFlag(stack, "PaletteHeightBands", true);
+        if (pattern == PaletteMode.VERTICAL_GRADIENT && flag(stack, "PaletteHeightBands")) pattern = PaletteMode.GRADIENT;
+        setMode(stack, pattern);
     }
 
     public static String getId(ItemStack stack) {

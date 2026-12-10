@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 //?if >= 1.21.11{
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 //?}
 import net.minecraft.nbt.CompoundTag;
@@ -139,7 +140,13 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     /*public void render(GuiGraphicsExtractor gui, int mouseX, int mouseY, float delta){
         super.render(gui, mouseX, mouseY, delta);
     *///?}
-        if (physical != null) { physical.draw(gui, mouseX, mouseY); return; }
+        if (physical != null) {
+            physical.draw(gui, mouseX, mouseY);
+            //?if <26.1 {
+            /*renderTooltip(gui, mouseX, mouseY);
+            *///?}
+            return;
+        }
         if (pigments != null) {
             pigments.draw(gui, mouseX, mouseY);
             return;
@@ -193,7 +200,11 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     /*@Override
     protected void renderBg(GuiGraphicsExtractor gui, float f, int i, int j) {
     *///?}
-        if (menu.physical != null || menu.isPigmentEditor()) return;
+        if (physical != null) {
+            physical.drawBackground(gui, TEXTURE);
+            return;
+        }
+        if (menu.isPigmentEditor()) return;
         int x = (width - imageWidth) / 2;
         int y = (height - imageHeight) / 2;
 
@@ -234,7 +245,15 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     /*public boolean mouseClicked(double mouseX, double mouseY, int button) {
         boolean hasShiftDown=hasShiftDown();
     *///?}
-        if (physical != null) return button == InputConstants.MOUSE_BUTTON_LEFT && physical.click((int)mouseX, (int)mouseY);
+        if (physical != null) {
+            if (button == InputConstants.MOUSE_BUTTON_LEFT && physical.click((int)mouseX, (int)mouseY)) return true;
+            if (button != InputConstants.MOUSE_BUTTON_LEFT && physical.dismissDropdown()) return true;
+            //?if >= 1.21.11 {
+            return super.mouseClicked(mouseButtonEvent, bl);
+            //?}else{
+            /*return super.mouseClicked(mouseX, mouseY, button);
+            *///?}
+        }
         if (pigments != null) return button == InputConstants.MOUSE_BUTTON_LEFT && pigments.click((int)mouseX, (int)mouseY);
         btn_rotate.click((int)mouseX, (int)mouseY);
         modeToggle.click((int)mouseX, (int)mouseY);
@@ -266,6 +285,19 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
         return true;
     }
 
+    @Override
+    //?if >= 1.21.11 {
+    public boolean keyPressed(KeyEvent event) {
+        if (event.key() == Compat.KEY_ESCAPE && physical != null && physical.dismissDropdown()) return true;
+        return super.keyPressed(event);
+    }
+    //?}else{
+    /*public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (key == Compat.KEY_ESCAPE && physical != null && physical.dismissDropdown()) return true;
+        return super.keyPressed(key, scanCode, modifiers);
+    }
+    *///?}
+
     // Inventory actions use the same IDs on GLFW and SDL, even though native mouse buttons differ.
     private static int containerButton(int mouseButton) {
         return switch (mouseButton) {
@@ -278,13 +310,19 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     @Override
     //?if >= 1.21.11{
     public boolean mouseReleased(MouseButtonEvent mouseButtonEvent){
-        if (physical != null && mouseButtonEvent.button() == InputConstants.MOUSE_BUTTON_LEFT)
-            physical.release((int)mouseButtonEvent.x(), (int)mouseButtonEvent.y());
+        if (physical != null) {
+            return mouseButtonEvent.button() == InputConstants.MOUSE_BUTTON_LEFT
+                    && physical.release((int)mouseButtonEvent.x(), (int)mouseButtonEvent.y())
+                    || super.mouseReleased(mouseButtonEvent);
+        }
         return true;
     }
     //?}else{
     /*public boolean mouseReleased(double mouseX, double mouseY, int button){
-        if (physical != null && button == InputConstants.MOUSE_BUTTON_LEFT) physical.release((int)mouseX, (int)mouseY);
+        if (physical != null) {
+            return button == InputConstants.MOUSE_BUTTON_LEFT && physical.release((int)mouseX, (int)mouseY)
+                    || super.mouseReleased(mouseX, mouseY, button);
+        }
         return true;
     }
     *///?}
@@ -297,8 +335,15 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     //?}else{
     /*public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY){
     *///?}
+        if (physical != null) {
+            //?if >= 1.21.11 {
+            return physical.controlsPointer() || super.mouseDragged(mouseButtonEvent, d, e);
+            //?}else{
+            /*return physical.controlsPointer() || super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+            *///?}
+        }
         int menuButton = containerButton(button);
-        if (physical != null || pigments != null || menuButton < 0) return true;
+        if (pigments != null || menuButton < 0) return true;
         Slot slot = this.find_slot(mouseX, mouseY);
         if(slot!=null){
             Minecraft client=Minecraft.getInstance();

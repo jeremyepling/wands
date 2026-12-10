@@ -43,7 +43,7 @@ title: Palette
 subtitle: Sample and save block combinations for building or painting.
 ```
 
-Hold a {item:wands:palette} in your main hand and right-click a block face to suggest swatches from its colors. Press {key:palette_menu} or right-click the air to open the current palette. Start with the suggestion or add your own swatches from the inventory shown in the editor. The stock indicators show which blocks you can use and how many are available.
+Hold a {item:wands:palette} in your main hand and right-click a block face to suggest swatches from its colors. Press {key:palette_menu} or right-click the air to open the current palette. You can move stacks between your inventory and hotbar in the editor. Pick up a block and click **+** to add a swatch, or click a swatch to replace it. Click an inventory slot to put the stack back. The stock indicators show which blocks you can use and how many are available.
 
 The sparkle identifies an **Automatic** Palette. It keeps the last sample you chose, and its history lets you return to a recent sample. **Save as New Palette** creates a separate item with the chosen swatches and placement settings. Saved items show their swatch colors in the hotbar. Hover over a Palette in your inventory to see its blocks. Edit a saved Palette and choose **Save** to update it, or save a separate copy. Swatches are material choices. The wand still draws blocks from your supplies when building.
 
@@ -52,7 +52,7 @@ Hold the Palette in your offhand while using a wand. Press {key:wand_palette_mod
 - **Random** picks a material for each block.
 - **Sequential** repeats the swatches in order.
 - **Organic Patches** groups materials in clusters that can continue across nearby builds.
-- **Gradient** blends neighboring swatches across the selected area. Choose **Vertical** for bottom to top or **Horizontal** to work across the surface. Horizontal follows the face where you start on a wall and runs west to east on a floor. **Reverse** swaps the ends. Older row-based Gradient palettes open with their saved height bands.
+- **Gradient** blends neighboring swatches across the selected area. Use the direction dropdown to choose **Vertical** or **Horizontal**. Horizontal follows the face where you start on a wall and runs west to east on a floor. Select **Reverse** in the order dropdown to swap the ends. Older row-based Gradient palettes open with their saved height bands.
 
 ```recipe
 id: wands:palette

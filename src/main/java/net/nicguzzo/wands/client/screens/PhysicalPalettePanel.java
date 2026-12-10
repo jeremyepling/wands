@@ -6,6 +6,7 @@ import java.util.function.IntConsumer;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.compat.RcId;
@@ -18,7 +19,23 @@ import static net.nicguzzo.wands.menues.PhysicalPaletteEditor.*;
 
 final class PhysicalPalettePanel {
     static final int WIDTH = 268, HEIGHT = 226;
+    private static final int SWATCHES_PER_PAGE = 10;
+    private static final int DROPDOWN_TOP = 23, DROPDOWN_HEIGHT = 16, OPTION_TOP = 41, OPTION_HEIGHT = 17;
     private record Hit(int x, int y, int w, int h, int action) {}
+    private record Option(Component label, int action, boolean selected) {}
+
+    private enum Dropdown {
+        PATTERN(7, 90, 112), DIRECTION(99, 79, 79), ORDER(180, 81, 81);
+
+        private final int left, width, listWidth;
+
+        Dropdown(int left, int width, int listWidth) {
+            this.left = left;
+            this.width = width;
+            this.listWidth = listWidth;
+        }
+    }
+
     private final List<Hit> hits = new ArrayList<>();
     private final PaletteMenu menu;
     private final PhysicalPaletteEditor editor;
@@ -28,6 +45,8 @@ final class PhysicalPalettePanel {
     private int mx, my;
     private Component tooltip;
     private int dragFrom = -1;
+    private boolean controlPressed;
+    private Dropdown openDropdown;
 
     PhysicalPalettePanel(PaletteMenu menu, Font font, int x, int y, IntConsumer send) {
         this.menu = menu; this.editor = menu.physical; this.font = font; this.x = x; this.y = y; this.send = send;
@@ -35,12 +54,36 @@ final class PhysicalPalettePanel {
 
     private Component label(String key, Object... args) { return Compat.translatable("palette.wands." + key, args); }
 
-    void draw(GuiGraphicsExtractor gui, int mouseX, int mouseY) {
-        mx = mouseX - x; my = mouseY - y; tooltip = null; hits.clear();
+    void drawBackground(GuiGraphicsExtractor gui, RcId containerTexture) {
         gui.fill(x, y, x + WIDTH, y + HEIGHT, 0xff33322f);
         gui.fill(x + 2, y + 2, x + WIDTH - 2, y + HEIGHT - 2, 0xff45433e);
-        if (editor.view == Page.EDIT) edit(gui);
-        else choices(gui);
+        if (editor.showsInventory()) {
+            Compat.blit(gui, containerTexture, x + INVENTORY_X, y + INVENTORY_Y,
+                    0, 126, 176, 96, 256, 256);
+            gui.text(font, Compat.translatable("container.inventory"), x + INVENTORY_X + 8,
+                    y + INVENTORY_Y + 3, 0xff404040, false);
+            for (int column = 0; column < 9; column++) {
+                if (!editor.protectsSlot(column)) continue;
+                int left = x + INVENTORY_X + 7 + column * 18;
+                int top = y + INVENTORY_Y + 70;
+                gui.fill(left, top, left + 18, top + 18, 0xffbc883c);
+                gui.fill(left + 1, top + 1, left + 17, top + 17, 0xff8b8b8b);
+                break;
+            }
+        }
+    }
+
+    void draw(GuiGraphicsExtractor gui, int mouseX, int mouseY) {
+        mx = mouseX - x; my = mouseY - y; tooltip = null; hits.clear();
+        if (editor.showsInventory()) {
+            edit(gui);
+            if (openDropdown != null) {
+                tooltip = null;
+                drawDropdownOptions(gui, openDropdown);
+            }
+        } else {
+            choices(gui);
+        }
         if (tooltip != null) Compat.renderComponentTooltip(gui, font, List.of(tooltip), mouseX, mouseY);
     }
 
@@ -51,10 +94,10 @@ final class PhysicalPalettePanel {
         text(gui, label(editor.automatic ? "automatic" : "saved"), 7, 6);
         button(gui, 157, 3, 51, label("sample"), SAMPLE);
         if (!editor.history().isEmpty()) button(gui, 210, 3, 51, label("history"), HISTORY);
-        button(gui, 7, 23, 90, mode.label(), MODE);
+        dropdown(gui, Dropdown.PATTERN, mode.label());
         if (mode == PaletteMode.VERTICAL_GRADIENT) {
-            button(gui, 99, 23, 79, label(PaletteItem.horizontal(editor.draft) ? "horizontal" : "vertical"), AXIS);
-            button(gui, 180, 23, 81, label(PaletteItem.reversed(editor.draft) ? "reversed" : "reverse"), REVERSE);
+            dropdown(gui, Dropdown.DIRECTION, label(PaletteItem.horizontal(editor.draft) ? "horizontal" : "vertical"));
+            dropdown(gui, Dropdown.ORDER, label(PaletteItem.reversed(editor.draft) ? "reverse" : "forward"));
         } else if (mode == PaletteMode.GRADIENT) {
             button(gui, 99, 23, 78, label("band", editor.targetBand + 1), BAND);
             button(gui, 179, 23, 82, label("convert"), CONVERT);
@@ -63,9 +106,9 @@ final class PhysicalPalettePanel {
             text(gui, label("share", entries.get(selected).getCount()), 122, 27);
             button(gui, 190, 23, 18, Compat.literal("+"), MORE);
         } else text(gui, label("order"), 103, 27);
-        int start = selected / 11 * 11;
+        int start = selected / SWATCHES_PER_PAGE * SWATCHES_PER_PAGE;
         if (start > 0) button(gui, 5, 47, 13, Compat.literal("‹"), start - 1);
-        for (int i = start; i < Math.min(n, start + 11); i++) {
+        for (int i = start; i < Math.min(n, start + SWATCHES_PER_PAGE); i++) {
             int px = 19 + 21 * (i-start);
             tile(gui, px, 44, entries.get(i), i == selected, i);
             face(gui, editor.face(i), px + 1, 45);
@@ -74,7 +117,10 @@ final class PhysicalPalettePanel {
             if (count >= 0 && inside(px, 44, 19, 21)) tooltip = entries.get(i).getHoverName().copy().append(" · ")
                     .append(label(count == 0 ? "missing" : "available", count));
         }
-        if (start + 11 < n) button(gui, 251, 47, 13, Compat.literal("›"), start + 11);
+        tile(gui, 231, 44, ItemStack.EMPTY, false, CARRIED_ADD);
+        text(gui, Compat.literal("+"), 237, 49);
+        if (inside(231, 44, 18, 18)) tooltip = label("sample_carried");
+        if (start + SWATCHES_PER_PAGE < n) button(gui, 251, 47, 13, Compat.literal("›"), start + SWATCHES_PER_PAGE);
         if (n == 0) text(gui, label("blank"), 8, 49);
         if (n > 0) {
             String detail = selected+1 + "/" + n + "  " + entries.get(selected).getHoverName().getString();
@@ -102,16 +148,64 @@ final class PhysicalPalettePanel {
         button(gui, 111, 88, 46, label("nearby"), SUGGEST);
         button(gui, 159, 88, 43, label("atlas"), ATLAS);
         button(gui, 204, 88, 57, label(PaletteItem.getRotate(editor.draft) ? "rotate_on" : "rotate_off"), ROTATE);
-        text(gui, label("inventory"), 8, 111);
-        button(gui, 165, 106, 96, label(editor.replace ? "replace" : "add"), REPLACE);
-        for (int row = 0; row < 4; row++) for (int col = 0; col < 9; col++) {
-            int slot = row == 3 ? col : (row+1)*9+col;
-            var stack = menu.playerInventory.getItem(slot);
-            tile(gui, 44+20*col, 125+18*row, stack, false, INVENTORY+slot);
-        }
         if (!editor.automatic || editor.source == null) button(gui, 8, 204, 74, label("save"), SAVE);
         button(gui, 85, 204, 174, label("save_new"), SAVE_NEW);
-        if (menu.saveFailed()) text(gui, label("full"), 8, 195);
+        if (menu.saveFailed()) {
+            gui.fill(x + 6, y + 194, x + WIDTH - 6, y + 203, 0xff45433e);
+            text(gui, label("full"), 8, 195);
+        }
+    }
+
+    private void dropdown(GuiGraphicsExtractor gui, Dropdown dropdown, Component value) {
+        int left = x + dropdown.left;
+        int top = y + DROPDOWN_TOP;
+        boolean hovered = inside(dropdown.left, DROPDOWN_TOP, dropdown.width, DROPDOWN_HEIGHT);
+        boolean open = dropdown == openDropdown;
+        gui.fill(left, top, left + dropdown.width, top + DROPDOWN_HEIGHT, 0xff2c2a25);
+        gui.fill(left + 1, top + 1, left + dropdown.width - 1, top + DROPDOWN_HEIGHT - 1,
+                hovered || open ? 0xff837456 : 0xff625e53);
+        String rendered = font.plainSubstrByWidth(value.getString(), dropdown.width - 16);
+        gui.text(font, rendered, left + 4, top + 4, 0xfff5f1ea, false);
+        int arrow = left + dropdown.width - 10;
+        for (int row = 0; row < 3; row++) {
+            int arrowY = top + 7 + (open ? 2 - row : row);
+            gui.fill(arrow + row, arrowY, arrow + 5 - row, arrowY + 1, 0xfff5f1ea);
+        }
+        if (hovered && !rendered.equals(value.getString())) tooltip = value;
+    }
+
+    private List<Option> options(Dropdown dropdown) {
+        var mode = PaletteItem.getMode(editor.draft);
+        boolean horizontal = PaletteItem.horizontal(editor.draft);
+        boolean reverse = PaletteItem.reversed(editor.draft);
+        return switch (dropdown) {
+            case PATTERN -> List.of(
+                    new Option(PaletteMode.RANDOM.label(), PATTERN_RANDOM, mode == PaletteMode.RANDOM),
+                    new Option(PaletteMode.ROUND_ROBIN.label(), PATTERN_SEQUENTIAL, mode == PaletteMode.ROUND_ROBIN),
+                    new Option(PaletteMode.VERTICAL_GRADIENT.label(), PATTERN_GRADIENT,
+                            mode == PaletteMode.GRADIENT || mode == PaletteMode.VERTICAL_GRADIENT),
+                    new Option(PaletteMode.ORGANIC_PATCHES.label(), PATTERN_ORGANIC, mode == PaletteMode.ORGANIC_PATCHES));
+            case DIRECTION -> List.of(new Option(label("vertical"), DIRECTION_VERTICAL, !horizontal),
+                    new Option(label("horizontal"), DIRECTION_HORIZONTAL, horizontal));
+            case ORDER -> List.of(new Option(label("forward"), ORDER_FORWARD, !reverse),
+                    new Option(label("reverse"), ORDER_REVERSE, reverse));
+        };
+    }
+
+    private void drawDropdownOptions(GuiGraphicsExtractor gui, Dropdown dropdown) {
+        var options = options(dropdown);
+        int left = x + dropdown.left;
+        int right = left + dropdown.listWidth;
+        gui.fill(left, y + OPTION_TOP - 1, right, y + OPTION_TOP + options.size() * OPTION_HEIGHT + 1, 0xff24231f);
+        for (int index = 0; index < options.size(); index++) {
+            Option option = options.get(index);
+            int row = OPTION_TOP + index * OPTION_HEIGHT;
+            boolean hovered = inside(dropdown.left, row, dropdown.listWidth, OPTION_HEIGHT);
+            gui.fill(left + 1, y + row, right - 1, y + row + OPTION_HEIGHT, hovered ? 0xff837456 : 0xff45433e);
+            if (option.selected) gui.fill(left + 2, y + row + 3, left + 4, y + row + OPTION_HEIGHT - 3, 0xffffcd76);
+            String value = font.plainSubstrByWidth(option.label.getString(), dropdown.listWidth - 11);
+            gui.text(font, value, left + 7, y + row + 4, 0xfff5f1ea, false);
+        }
     }
 
     private void choices(GuiGraphicsExtractor gui) {
@@ -134,6 +228,7 @@ final class PhysicalPalettePanel {
         button(gui, 8, 202, 62, label("back"), BACK);
         if (editor.page>0) button(gui, 103, 202, 35, Compat.literal("‹"), PREVIOUS);
         if ((editor.page+1)*12<options.size()) button(gui, 143, 202, 35, Compat.literal("›"), NEXT);
+        if (editor.view != Page.HISTORY) button(gui, 181, 202, 80, label(editor.replace ? "replace" : "add"), REPLACE);
     }
 
     private void face(GuiGraphicsExtractor gui, Pigments.Face face, int px, int py) {
@@ -165,25 +260,71 @@ final class PhysicalPalettePanel {
     boolean click(int mouseX, int mouseY) {
         mx=mouseX-x; my=mouseY-y;
         dragFrom = -1;
+        controlPressed = false;
+        if (editor.showsInventory() && clickDropdown()) {
+            controlPressed = true;
+            return true;
+        }
         for (Hit hit : hits) if (inside(hit.x, hit.y, hit.w, hit.h)) {
-            if (editor.view == Page.EDIT && hit.y == 44 && hit.action < INVENTORY) dragFrom = hit.action;
-            if (editor.action(menu, menu.playerInventory.player, hit.action)) send.accept(hit.action);
-            break;
+            controlPressed = true;
+            boolean swatch = editor.showsInventory() && hit.y == 44 && hit.action < editor.swatches().size();
+            action(hit.action);
+            if (swatch) {
+                if (Compat.get_carried(menu.playerInventory.player, menu).getItem() instanceof BlockItem) {
+                    action(CARRIED_REPLACE);
+                } else {
+                    dragFrom = hit.action;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private boolean clickDropdown() {
+        for (Dropdown dropdown : Dropdown.values()) {
+            if (dropdown != Dropdown.PATTERN && PaletteItem.getMode(editor.draft) != PaletteMode.VERTICAL_GRADIENT) continue;
+            if (inside(dropdown.left, DROPDOWN_TOP, dropdown.width, DROPDOWN_HEIGHT)) {
+                openDropdown = openDropdown == dropdown ? null : dropdown;
+                return true;
+            }
+        }
+        if (openDropdown == null) return false;
+        Dropdown dropdown = openDropdown;
+        openDropdown = null;
+        var options = options(dropdown);
+        if (inside(dropdown.left, OPTION_TOP, dropdown.listWidth, options.size() * OPTION_HEIGHT)) {
+            action(options.get((my - OPTION_TOP) / OPTION_HEIGHT).action);
         }
         return true;
     }
-    void release(int mouseX, int mouseY) {
-        if (dragFrom < 0 || editor.view != Page.EDIT) return;
+
+    boolean dismissDropdown() {
+        if (openDropdown == null) return false;
+        openDropdown = null;
+        return true;
+    }
+
+    boolean controlsPointer() { return controlPressed; }
+
+    boolean release(int mouseX, int mouseY) {
+        if (!controlPressed) return false;
+        controlPressed = false;
+        if (dragFrom < 0 || !editor.showsInventory()) return true;
         mx = mouseX-x;
         my = mouseY-y;
         for (Hit hit : hits) {
-            if (hit.y != 44 || hit.action >= INVENTORY || !inside(hit.x, hit.y, hit.w, hit.h)) continue;
+            if (hit.y != 44 || hit.action >= editor.swatches().size() || !inside(hit.x, hit.y, hit.w, hit.h)) continue;
             int move = hit.action < dragFrom ? LEFT : RIGHT;
-            for (int i=0; i < Math.abs(hit.action-dragFrom); i++)
-                if (editor.action(menu, menu.playerInventory.player, move)) send.accept(move);
+            for (int i=0; i < Math.abs(hit.action-dragFrom); i++) action(move);
             break;
         }
         dragFrom = -1;
+        return true;
+    }
+
+    private void action(int id) {
+        if (editor.action(menu, menu.playerInventory.player, id)) send.accept(id);
     }
 
 }

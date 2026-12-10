@@ -762,6 +762,9 @@ public final class PaletteClientTest implements ClientModInitializer {
         server("equip a standalone Palette opposite the cut end of an oak log", player -> {
             player.getInventory().clearContent();
             player.getInventory().setSelectedSlot(0);
+            var stock = new ItemStack(Items.EMERALD_BLOCK, 19);
+            stock.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("Studio reserve"));
+            player.getInventory().setItem(9, stock);
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Compat.getItemById("wands:palette")));
             player.connection.send(new ClientboundSetHeldSlotPacket(0));
             player.level().setBlockAndUpdate(sample, log);
@@ -815,8 +818,48 @@ public final class PaletteClientTest implements ClientModInitializer {
         waitFor("the recalled log suggestion", client -> ClientInput.screen(client) instanceof PaletteScreen
                 && menu(client).physical.view == net.nicguzzo.wands.menues.PhysicalPaletteEditor.Page.EDIT
                 && endGrain.equals(menu(client).physical.source));
-        clickControl("horizontal Gradient", 134, 30);
-        clickControl("reverse Gradient", 222, 30);
+        clickControl("pick up nineteen named emerald blocks from the backpack", 62, 127);
+        waitFor("the named stack on the cursor", client -> menu(client).getCarried().is(Items.EMERALD_BLOCK)
+                && menu(client).getCarried().getCount() == 19 && client.player.getInventory().getItem(9).isEmpty());
+        clickControl("add a sample of the carried stack", 240, 52);
+        waitFor("one new swatch and nineteen blocks still on the cursor", client -> {
+            var swatches = menu(client).physical.swatches();
+            var carried = menu(client).getCarried();
+            return swatches.size() == sampledBlocks.size() + 1 && swatches.getLast().getCount() == 1
+                    && ItemStack.isSameItemSameComponents(carried, swatches.getLast()) && carried.getCount() == 19
+                    && carried.getHoverName().getString().equals("Studio reserve");
+        });
+        frame("physical-palette-real-inventory-carried-sample", image -> {});
+        clickControl("place the named stack in the fourth hotbar slot", 116, 185);
+        waitFor("the sample material moved to the hotbar", client -> client.player.getInventory().getItem(3).is(Items.EMERALD_BLOCK)
+                && client.player.getInventory().getItem(3).getCount() == 19 && menu(client).getCarried().isEmpty());
+        server("verify the server draft and the named real stack after sampling", player -> {
+            var menu = (PaletteMenu) player.containerMenu;
+            var stock = player.getInventory().getItem(3);
+            var reference = menu.physical.swatches().getLast();
+            require(reference.is(Items.EMERALD_BLOCK) && reference.getCount() == 1 && stock.getCount() == 19
+                            && ItemStack.isSameItemSameComponents(stock, reference) && stock.getHoverName().getString().equals("Studio reserve")
+                            && player.getInventory().getItem(9).isEmpty() && menu.getCarried().isEmpty(),
+                    "The server must keep nineteen named emerald blocks in the hotbar and one draft reference");
+        });
+        step("include the new emerald swatch in the Saved tooltip check", client ->
+                sampledBlocks = menu(client).physical.swatches().stream().map(ItemStack::getItem).toList());
+        clickControl("open the Pattern dropdown", 52, 30);
+        step("verify opening the pattern list leaves Gradient selected", client -> require(
+                PaletteItem.getMode(menu(client).physical.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT,
+                "Opening the Pattern dropdown changed the draft before an option was selected"));
+        frame("physical-palette-pattern-dropdown", image -> {});
+        clickControl("select Random", 52, 49);
+        waitFor("the Random pattern", client -> PaletteItem.getMode(menu(client).physical.draft) == PaletteItem.PaletteMode.RANDOM);
+        clickControl("reopen the Pattern dropdown", 52, 30);
+        clickControl("select Gradient", 52, 83);
+        waitFor("the Gradient pattern", client -> PaletteItem.getMode(menu(client).physical.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT);
+        clickControl("open the Direction dropdown", 134, 30);
+        clickControl("select Horizontal", 134, 66);
+        waitFor("the horizontal direction", client -> PaletteItem.horizontal(menu(client).physical.draft));
+        clickControl("open the Order dropdown", 222, 30);
+        clickControl("select Reverse", 222, 66);
+        waitFor("the reverse order", client -> PaletteItem.reversed(menu(client).physical.draft));
         clickControl("save a separate physical Palette", 171, 212);
         waitFor("the separate Saved Palette in the adjacent hotbar slot", client -> ClientInput.screen(client) == null
                 && client.player.getInventory().getItem(1).getItem() instanceof PaletteItem);
@@ -825,7 +868,9 @@ public final class PaletteClientTest implements ClientModInitializer {
             var copy = client.player.getInventory().getItem(1);
             require(PaletteItem.isAutomatic(automatic) && automatic.hasFoil() && !PaletteItem.isAutomatic(copy) && !copy.hasFoil(),
                     "Sampled Automatic and Saved should have different item states and glint");
-            require(PaletteItem.horizontal(copy) && PaletteItem.reversed(copy), "Save lost the two visible Gradient settings");
+            require(PaletteItem.getMode(copy) == PaletteItem.PaletteMode.VERTICAL_GRADIENT
+                            && PaletteItem.horizontal(copy) && PaletteItem.reversed(copy),
+                    "Save must keep the selected Gradient pattern, horizontal direction and reverse order");
             checkTooltip(copy, sampledBlocks);
             var colors = copy.get(net.minecraft.core.component.DataComponents.CUSTOM_MODEL_DATA);
             var faces = PigmentPalette.tones(copy);

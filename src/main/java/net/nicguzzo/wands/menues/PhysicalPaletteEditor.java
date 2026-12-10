@@ -9,6 +9,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
@@ -16,6 +17,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.PaletteItem;
+import net.nicguzzo.wands.items.PaletteItem.PaletteMode;
 import net.nicguzzo.wands.paint.PigmentAtlas;
 import net.nicguzzo.wands.paint.PigmentPalette;
 import net.nicguzzo.wands.paint.Pigments;
@@ -24,11 +26,15 @@ import net.nicguzzo.wands.paint.Pigments.Face;
 /** The opening message carries a private draft. Only a successful save writes its contents to an owned item. */
 public final class PhysicalPaletteEditor {
     static final String HAND = "PaletteEditorHand";
+    public static final int INVENTORY_X = 46, INVENTORY_Y = 106;
     private static final String HISTORY_KEY = "PaletteSamples";
-    public static final int INVENTORY = 54, LEFT = 90, RIGHT = 91, REMOVE = 92, MODE = 93, AXIS = 94,
-            REVERSE = 95, ROTATE = 96, LESS = 97, MORE = 98, REPLACE = 99, SAVE = 100, SAVE_NEW = 101,
+    public static final int LEFT = 90, RIGHT = 91, REMOVE = 92,
+            ROTATE = 96, LESS = 97, MORE = 98, REPLACE = 99, SAVE = 100, SAVE_NEW = 101,
             HISTORY = 102, SUGGEST = 103, ATLAS = 104, PREVIOUS = 105, NEXT = 106, BACK = 107,
-            HUE = 108, CONVERT = 109, SAMPLE = 110, BAND = 111, HEIGHT_LESS = 112, HEIGHT_MORE = 113;
+            HUE = 108, CONVERT = 109, SAMPLE = 110, BAND = 111, HEIGHT_LESS = 112, HEIGHT_MORE = 113,
+            CARRIED_ADD = 114, CARRIED_REPLACE = 115, PATTERN_RANDOM = 116, PATTERN_SEQUENTIAL = 117,
+            PATTERN_GRADIENT = 118, PATTERN_ORGANIC = 119, DIRECTION_VERTICAL = 120, DIRECTION_HORIZONTAL = 121,
+            ORDER_FORWARD = 122, ORDER_REVERSE = 123;
     public enum Page { EDIT, HISTORY, NEARBY, ATLAS }
     public final ItemStack draft;
     public final boolean automatic;
@@ -39,6 +45,7 @@ public final class PhysicalPaletteEditor {
     public PigmentAtlas.Hue hue = PigmentAtlas.Hue.NEUTRAL;
     private final InteractionHand hand;
     private final ItemStack held;
+    private final int protectedInventorySlot;
     private final List<Integer> slots = new ArrayList<>();
     private final List<ItemStack> entries = new ArrayList<>();
     private final List<Face> faces = new ArrayList<>();
@@ -106,6 +113,12 @@ public final class PhysicalPaletteEditor {
         this.draft = draft;
         this.hand = Compat.getInt(Compat.getTags(draft), HAND).orElse(0) == 0 ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
         this.held = player.getItemInHand(hand);
+        //?if >=1.21.5 {
+        int selectedSlot = player.getInventory().getSelectedSlot();
+        //?}else{
+        /*int selectedSlot = player.getInventory().selected;
+        *///?}
+        this.protectedInventorySlot = hand == InteractionHand.MAIN_HAND ? selectedSlot : Inventory.SLOT_OFFHAND;
         this.automatic = PaletteItem.isAutomatic(held);
         reload(player.level());
     }
@@ -132,6 +145,8 @@ public final class PhysicalPaletteEditor {
     }
 
     public boolean valid(Player player) { return player.isAlive() && !player.isSpectator() && player.getItemInHand(hand) == held; }
+    public boolean showsInventory() { return view == Page.EDIT; }
+    public boolean protectsSlot(int inventoryIndex) { return inventoryIndex == protectedInventorySlot; }
     public List<ItemStack> swatches() { return Collections.unmodifiableList(entries); }
     public Face face(int index) { return faces.get(index); }
     public List<Face> history() { return recent; }
@@ -162,16 +177,18 @@ public final class PhysicalPaletteEditor {
                 if (view == Page.HISTORY) {
                     if (player instanceof ServerPlayer server) open(server, held, face);
                 } else {
-                    if (!put(new ItemStack(Pigments.state(face).getBlock()), face)) return false;
+                    if (!put(new ItemStack(Pigments.state(face).getBlock()), face, replace)) return false;
                     view = Page.EDIT;
                 }
             } else return false;
             return true;
         }
         if (id >= 0 && id < entries.size()) { selected = id; targetBand = band(id)-1; return true; }
-        if (id >= INVENTORY && id < INVENTORY + 36) {
-            var stack = player.getInventory().getItem(id - INVENTORY);
-            return stack.getItem() instanceof BlockItem && put(stack.copyWithCount(1), appearance(stack));
+        if (id == CARRIED_ADD || id == CARRIED_REPLACE) {
+            var stack = Compat.get_carried(player, menu);
+            if (id == CARRIED_REPLACE && entries.isEmpty()) return false;
+            return stack.getItem() instanceof BlockItem
+                    && put(stack.copyWithCount(1), appearance(stack), id == CARRIED_REPLACE);
         }
         switch (id) {
             case LEFT, RIGHT -> {
@@ -186,9 +203,18 @@ public final class PhysicalPaletteEditor {
                 entries.remove(selected); faces.remove(selected); slots.remove(selected);
                 selected = Math.max(0, Math.min(selected, entries.size() - 1));
             }
-            case MODE -> PaletteItem.nextMode(draft);
-            case AXIS -> PaletteItem.setHorizontal(draft, !PaletteItem.horizontal(draft));
-            case REVERSE -> PaletteItem.setReverse(draft, !PaletteItem.reversed(draft));
+            case PATTERN_RANDOM -> PaletteItem.setPattern(draft, PaletteMode.RANDOM);
+            case PATTERN_SEQUENTIAL -> PaletteItem.setPattern(draft, PaletteMode.ROUND_ROBIN);
+            case PATTERN_GRADIENT -> PaletteItem.setPattern(draft, PaletteMode.VERTICAL_GRADIENT);
+            case PATTERN_ORGANIC -> PaletteItem.setPattern(draft, PaletteMode.ORGANIC_PATCHES);
+            case DIRECTION_VERTICAL, DIRECTION_HORIZONTAL -> {
+                if (PaletteItem.getMode(draft) != PaletteMode.VERTICAL_GRADIENT) return false;
+                PaletteItem.setHorizontal(draft, id == DIRECTION_HORIZONTAL);
+            }
+            case ORDER_FORWARD, ORDER_REVERSE -> {
+                if (PaletteItem.getMode(draft) != PaletteMode.VERTICAL_GRADIENT) return false;
+                PaletteItem.setReverse(draft, id == ORDER_REVERSE);
+            }
             case ROTATE -> PaletteItem.toggleRotate(draft);
             case LESS, MORE -> {
                 if (entries.isEmpty()) return false;
@@ -238,8 +264,8 @@ public final class PhysicalPaletteEditor {
         return true;
     }
 
-    private boolean put(ItemStack sample, Face face) {
-        if (replace && !entries.isEmpty()) {
+    private boolean put(ItemStack sample, Face face, boolean replaceSelected) {
+        if (replaceSelected && !entries.isEmpty()) {
             int weight = entries.get(selected).getCount();
             entries.set(selected, sample.copyWithCount(weight)); faces.set(selected, face);
         } else {
