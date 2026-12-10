@@ -85,7 +85,7 @@ public final class PaintService {
     }
 
     public static boolean automatic(Player player, ItemStack brush, PaintSelection selection) {
-        return Compat.is_creative(player) && PaintMaterials.chosenSource(player, brush,
+        return isBrush(brush) && PaintMaterials.chosenSource(player, brush,
                 selection == null ? null : selection.anchorState()).isEmpty();
     }
 
@@ -147,7 +147,7 @@ public final class PaintService {
         if (matchPalette(brush)) {
             BlockState anchor = level.getBlockState(hit.getBlockPos());
             ItemStack source = PaintMaterials.chosenSource(player, brush, anchor);
-            var ramp = ramp(anchor, hit.getDirection(), PaintStyle.current(player, brush), source, creative && source.isEmpty());
+            var ramp = ramp(anchor, hit.getDirection(), PaintStyle.current(player, brush), source, source.isEmpty());
             if (ramp != null) {
                 for (BlockState state : ramp.states()) sources.add(state.getBlock());
             } else {
@@ -229,7 +229,7 @@ public final class PaintService {
         PaintStyle style = PaintStyle.current(player, brush);
         Level level = Compat.player_level(player);
         ItemStack source = draft.isEmpty() ? PaintMaterials.chosenSource(player, brush, selection.anchorState()) : draft;
-        boolean automatic = Compat.is_creative(player) && source.isEmpty();
+        boolean automatic = source.isEmpty();
         PaintRamp ramp = ramp(selection.anchorState(), selection.face(), style, source, automatic);
         if ((style == PaintStyle.SHADOW || style == PaintStyle.GRADIENT) && automatic) {
             ramp = ramp.forSurface(Pigments.appearance(selection.anchorState(), selection.face()), selection.cells().size());

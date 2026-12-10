@@ -104,6 +104,15 @@ final class PigmentEditor {
             button(gui, 211, 36, 26, Compat.literal(">"), start + ROW < draft.swatches().size(), mouseX, mouseY);
         }
         int hoverTone = drawRow(gui, draft.swatches(), start, draft.selected(), 55, mouseX, mouseY);
+        for (int i = start; i < Math.min(start + ROW, draft.swatches().size()); i++) {
+            int count = menu.availableCount(i);
+            if (count < 0) continue;
+            int left = x + MARGIN + (i - start) * STEP + TILE - 8;
+            int top = y + 55 + TILE - 8;
+            gui.fill(left, top, left + 8, top + 8, count > 0 ? 0xFF265B38 : 0xFF802D29);
+            gui.fill(left + 1, top + 3, left + 7, top + 5, PRIMARY);
+            if (count > 0) gui.fill(left + 3, top + 1, left + 5, top + 7, PRIMARY);
+        }
         if (menu.textureControls()) {
             for (int i = start; i < Math.min(start + ROW, draft.swatches().size()); i++) {
                 if (!menu.textureSwatches().contains(draft.swatches().get(i))) continue;
@@ -222,7 +231,12 @@ final class PigmentEditor {
     }
 
     private void indexedTooltip(GuiGraphicsExtractor gui, Face face, int index, String key, int mx, int my) {
-        tooltip(gui, face, Compat.translatable("paint.wands.pigment." + key, index + 1, blockName(face)), mx, my);
+        var title = Compat.translatable("paint.wands.pigment." + key, index + 1, blockName(face));
+        int count = key.equals("slot") ? menu.availableCount(index) : -1;
+        if (count == 0) title.append(" · ").append(label("missing_stock"));
+        if (count > 0) title.append(" · ").append(Compat.translatable("paint.wands.pigment.available_stock",
+                count == PaletteMenu.STOCK_LIMIT ? count + "+" : Integer.toString(count)));
+        tooltip(gui, face, title, mx, my);
     }
 
     private void tooltip(GuiGraphicsExtractor gui, Face face, Component title, int mx, int my) {

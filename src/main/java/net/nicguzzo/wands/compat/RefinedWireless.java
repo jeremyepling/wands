@@ -39,7 +39,7 @@ final class RefinedWireless {
         return true;
     }
 
-    static MaterialSource open(ServerPlayer player, ItemStack wand) {
+    static MaterialSource open(ServerPlayer player, ItemStack wand, Consumer<String> report) {
         var slot = API.createInventorySlotReference(player, InteractionHand.MAIN_HAND);
         var context = API.getNetworkItemHelper().createContext(wand, player, slot);
         var startingNetwork = context.resolveNetwork().orElse(null);
@@ -47,7 +47,6 @@ final class RefinedWireless {
         var permissions = API.getPermissionRegistry();
         var open = permissions.get(ResourceLocation.fromNamespaceAndPath("refinedstorage", "open"));
         var extract = permissions.get(ResourceLocation.fromNamespaceAndPath("refinedstorage", "extract"));
-        var notice = new WirelessNotice(player);
         return (material, limit, simulate) -> {
             if (limit <= 0 || material.isEmpty() || player.getMainHandItem() != wand) return 0;
             // RS snapshots the link and player position. Recheck the live wand because
@@ -55,12 +54,12 @@ final class RefinedWireless {
             var current = API.getNetworkItemHelper().createContext(wand, player, slot);
             if (startingNetwork == null || !current.isActive()
                     || current.resolveNetwork().orElse(null) != startingNetwork) {
-                notice.report("wands.message.rs_unavailable");
+                report.accept("wands.message.rs_unavailable");
                 return 0;
             }
             if (open.isEmpty() || extract.isEmpty() || !SecurityHelper.isAllowed(player, open.get(), startingNetwork)
                     || !SecurityHelper.isAllowed(player, extract.get(), startingNetwork)) {
-                notice.report("misc.refinedstorage.no_permission.extract");
+                report.accept("misc.refinedstorage.no_permission.extract");
                 return 0;
             }
             var resource = API.getItemResourceFactory().create(material);

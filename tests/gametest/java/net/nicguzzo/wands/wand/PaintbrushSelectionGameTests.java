@@ -504,8 +504,10 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
                     "Selecting an empty physical palette explicitly must suppress automatic fallback");
             player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
             player.setGameMode(GameType.SURVIVAL);
-            test.assertTrue(!PaintService.automatic(player, brush) && PaintService.plan(player, PaintService.target(player, null)).isEmpty(),
-                    "Survival should still require a selected material or palette");
+            var survivalSelection = PaintService.target(player, null);
+            test.assertTrue(PaintService.automatic(player, brush, survivalSelection)
+                            && !PaintService.plan(player, survivalSelection).isEmpty(),
+                    "Empty-handed Survival should preview the clicked face's Automatic palette before acquiring any stock");
             player.setGameMode(GameType.CREATIVE);
             PaintMaterials.setDistribution(brush, PaintMaterials.Distribution.RANDOM);
             var random = PaintService.plan(player, selection);

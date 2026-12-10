@@ -129,11 +129,13 @@ id: wands:paintbrush
 title: Paintbrush Recipe
 ```
 
-In Creative, equip a fresh brush and aim at a wall with your offhand empty. The brush builds a palette around the color of the face you see. Aim at the top of a block to use its floor color. For an explicit material or a Survival project, hold a replacement block or a Palette in your offhand.
+Equip a fresh brush and aim at a wall with your offhand empty. The brush builds a palette around the color of the face you see. Aim at the top of a block to use its floor color. For an explicit material, hold a replacement block or a Palette in your offhand.
 
 Press {key:palette_menu} to inspect the tones. Select a tone to see its ten closest face colors, or open the atlas to browse by hue, from dark to light. Suggestions include full blocks (including workstations), stairs, slabs and trapdoors. Click an atlas face to replace the selected tone, then save your palette.
 
 With the brush in hand, use Pick Block (middle-click by default) or Shift + {key:palette_menu} to open the brush editor. Choose Automatic for built-in colors matched to each surface, or choose a personal palette from your inventory. Equipping a palette in your offhand temporarily overrides the brush's choice. With the wall locked, editing a swatch updates the preview. Choose **Preview on Wall** to walk around and inspect your edits. Reopen the editor to adjust the tones or save them to a palette before painting. Escape discards edits made since your last preview. Press {key:clear_wand} outside the editor to clear the wall and its draft.
+
+In Survival, the Automatic editor marks each swatch with a plus when material is available and a minus when it is missing. Hover over a swatch to see its count. The brush checks your inventory, carried shulker boxes and magic bags, and supported storage such as a linked AE2 network in wireless range. Painting checks the supply again and skips changes you cannot pay for.
 
 Automatic Texture starts with up to three close colors. Expand the swatch window to allow more of the palette on the wall. Amount controls how much of the wall receives texture.
 

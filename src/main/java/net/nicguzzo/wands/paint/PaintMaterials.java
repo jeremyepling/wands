@@ -161,7 +161,7 @@ public final class PaintMaterials {
         }
         data.remove(OFFHAND_PALETTE);
         data.remove(OFFHAND_MATERIAL);
-        if (isBrushMaterial(offhand, brush)) {
+        if (isBrushMaterial(player, offhand, brush)) {
             CompoundTag material = Compat.ItemStack_save(offhand.copyWithCount(1), player.level());
             data.put(MATERIAL, material);
             data.put(OFFHAND_MATERIAL, material.copy());
@@ -209,7 +209,9 @@ public final class PaintMaterials {
         return !stack.isEmpty() && Block.byItem(stack.getItem()) != Blocks.AIR;
     }
 
-    private static boolean isBrushMaterial(ItemStack stack, ItemStack brush) {
+    private static boolean isBrushMaterial(Player player, ItemStack stack, ItemStack brush) {
+        // A carried shulker supplies its contents. Survival paint cannot replace a cell with a container.
+        if (!Compat.is_creative(player) && WandUtils.is_shulker(stack)) return false;
         return isMaterial(stack) && (!PaintStyle.GROUND.simple(brush)
                 || !stack.is(Blocks.GLOW_LICHEN.asItem()) && !stack.is(Blocks.VINE.asItem()));
     }
@@ -246,7 +248,7 @@ public final class PaintMaterials {
         ItemStack offhand = player.getOffhandItem();
         CompoundTag data = Compat.getTags(brush);
         boolean scopedOffhand = PaletteItem.scopedOffhand(offhand);
-        boolean usable = !scopedOffhand && (offhand.getItem() instanceof PaletteItem || isBrushMaterial(offhand, brush));
+        boolean usable = !scopedOffhand && (offhand.getItem() instanceof PaletteItem || isBrushMaterial(player, offhand, brush));
         if (usable && !matchesObservedOffhand(player, offhand, data)) return offhand;
         if (builtInOnly(brush)) return ItemStack.EMPTY;
         String id = Compat.getString(data, PALETTE).orElse("");
@@ -259,7 +261,7 @@ public final class PaintMaterials {
                 || Compat.getBoolean(data, EXPLICIT_PALETTE).orElse(false))) return location.stack();
         ItemStack remembered = readMaterial(player, data, MATERIAL);
         if (legacyOffhand && usable) return offhand;
-        return isBrushMaterial(remembered, brush) ? remembered : ItemStack.EMPTY;
+        return isBrushMaterial(player, remembered, brush) ? remembered : ItemStack.EMPTY;
     }
 
     private static boolean matchesObservedOffhand(Player player, ItemStack offhand, CompoundTag data) {
@@ -322,7 +324,7 @@ public final class PaintMaterials {
         ItemStack offhand = player.getOffhandItem();
         if (offhand.getItem() instanceof PaletteItem) {
             data.putString(OFFHAND_PALETTE, PaletteItem.getOrCreateId(offhand));
-        } else if (isBrushMaterial(offhand, brush)) {
+        } else if (isBrushMaterial(player, offhand, brush)) {
             data.put(OFFHAND_MATERIAL, Compat.ItemStack_save(offhand.copyWithCount(1), player.level()));
         }
         Compat.saveCustomData(brush, data);

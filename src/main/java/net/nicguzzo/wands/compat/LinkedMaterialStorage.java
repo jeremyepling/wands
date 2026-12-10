@@ -13,10 +13,15 @@ public final class LinkedMaterialStorage {
     }
 
     public static MaterialSource open(Player player, ItemStack wand) {
+        return open(player, wand, true);
+    }
+
+    public static MaterialSource open(Player player, ItemStack wand, boolean reportFailures) {
         if (!(player instanceof ServerPlayer serverPlayer)) return MaterialSource.UNAVAILABLE;
+        java.util.function.Consumer<String> report = reportFailures ? new WirelessNotice(serverPlayer)::report : key -> {};
         //?if has_refined_storage {
-        /*if (RefinedStorage.isBound(wand)) return RefinedStorage.open(serverPlayer, wand);
+        /*if (RefinedStorage.isBound(wand)) return RefinedStorage.open(serverPlayer, wand, report);
         *///?}
-        return Ae2Storage.open(serverPlayer, wand);
+        return Ae2Storage.open(serverPlayer, wand, report);
     }
 }

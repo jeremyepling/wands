@@ -35,9 +35,9 @@ public final class RefinedStorage {
         return false;
     }
 
-    static MaterialSource open(ServerPlayer player, ItemStack wand) {
+    static MaterialSource open(ServerPlayer player, ItemStack wand, Consumer<String> report) {
         //?if has_refined_storage {
-        /*if (isBound(wand)) return RefinedWireless.open(player, wand);
+        /*if (isBound(wand)) return RefinedWireless.open(player, wand, report);
         *///?}
         return MaterialSource.UNAVAILABLE;
     }

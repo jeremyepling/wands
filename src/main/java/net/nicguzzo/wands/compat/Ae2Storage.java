@@ -34,10 +34,10 @@ public final class Ae2Storage {
         return false;
     }
 
-    static MaterialSource open(ServerPlayer player, ItemStack wand) {
+    static MaterialSource open(ServerPlayer player, ItemStack wand, Consumer<String> report) {
         //?if has_ae2 {
         /*if (enabled) {
-            return Ae2Wireless.open(player, wand);
+            return Ae2Wireless.open(player, wand, report);
         }
         *///?}
         return MaterialSource.UNAVAILABLE;

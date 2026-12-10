@@ -439,6 +439,8 @@
   "paint.wands.pigment.choose_palette": "Choose a palette",
   "paint.wands.pigment.inspecting": "Inspecting surface",
   "paint.wands.pigment.unsaved": "Unsaved palette",
+  "paint.wands.pigment.missing_stock": "Missing",
+  "paint.wands.pigment.available_stock": "%s available",
   "paint.wands.pigment.texture_count": "Texture swatches · %s",
   "paint.wands.pigment.automatic": "Automatic palette",
   "paint.wands.pigment.personal": "Personal palette",

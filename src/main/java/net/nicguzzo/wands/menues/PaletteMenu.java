@@ -15,6 +15,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.DataSlot;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
@@ -32,6 +33,7 @@ import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.PaintSelection;
 import net.nicguzzo.wands.paint.PaintStyle;
 import net.nicguzzo.wands.wand.PlayerWand;
+import net.nicguzzo.wands.wand.InventoryManager;
 import net.minecraft.server.level.ServerPlayer;
 //?if fabric{
 import net.nicguzzo.wands.loaders.fabric.FabricEntrypoint;
@@ -54,6 +56,9 @@ public class PaletteMenu extends AbstractContainerMenu {
     public static final int PICKER_OPEN = 104, PICKER_BACK = 105, PICKER_PREV = 106, PICKER_NEXT = 107,
             WINDOW_LESS = 108, WINDOW_MORE = 109, PICKER_ROW = 110, PAGE_SIZE = 6, PREVIEW_WALL = 116;
     private static final String CHOICES = "BrushMenuChoices", WINDOW = "BrushMenuTextureWindow", INSPECT = "BrushMenuInspectOnly";
+    // Menu data values must fit in a signed short on older targets.
+    public static final int STOCK_LIMIT = Short.MAX_VALUE;
+    private static final String SHOW_STOCK = "BrushMenuShowStock";
     private static final String WALL_EDITOR = "BrushMenuWallEditor";
     public record Choice(String id, String name, List<String> textures) {}
     private final List<Choice> choices = new ArrayList<>();
@@ -66,6 +71,8 @@ public class PaletteMenu extends AbstractContainerMenu {
     private int page, textureWindow, textureCapacity;
     private List<Pigments.Face> textureSwatches = List.of();
     private ItemStack preview = ItemStack.EMPTY;
+    private final List<DataSlot> stock = new ArrayList<>();
+    private long nextStockCheck;
     private List<Pigments.Face> originalTones = List.of();
     private final int containerRows=6;
     public ItemStack palette;
@@ -147,6 +154,14 @@ public class PaletteMenu extends AbstractContainerMenu {
                 updateTextureSwatches();
             }
         }
+        if (brushEditor && Compat.getBoolean(tags, SHOW_STOCK).orElse(false)) {
+            for (int i = 0; i < originalTones.size(); i++) {
+                var slot = addDataSlot(DataSlot.standalone());
+                slot.set(-1);
+                stock.add(slot);
+            }
+            refreshStock();
+        }
         if (isPigmentEditor()) return;
         if (palette.getItem() instanceof PaletteItem) {
             int k = 18;
@@ -211,10 +226,34 @@ public class PaletteMenu extends AbstractContainerMenu {
         }
         if (!personal) {
             if (!PaintService.automatic(player, brush, selected)) data.putBoolean(INSPECT, true);
-            else if (style == PaintStyle.TEXTURE) data.putInt(WINDOW, PaintMaterials.textureWindow(brush));
+            else {
+                if (!Compat.is_creative(player)) data.putBoolean(SHOW_STOCK, true);
+                if (style == PaintStyle.TEXTURE) data.putInt(WINDOW, PaintMaterials.textureWindow(brush));
+            }
         }
         Compat.saveCustomData(draft, data);
         Compat.open_menu(player, draft, 1);
+    }
+
+    public int availableCount(int toneIndex) {
+        return dirty || toneIndex < 0 || toneIndex >= stock.size() ? -1 : stock.get(toneIndex).get();
+    }
+
+    private void refreshStock() {
+        if (stock.isEmpty() || dirty || picking || !(playerInventory.player instanceof ServerPlayer player)
+                || player.getMainHandItem() != openedBrush) return;
+        long now = player.level().getGameTime();
+        if (now < nextStockCheck) return;
+        nextStockCheck = now + 20;
+        var materials = originalTones.stream().map(face -> Pigments.state(face).getBlock().asItem()).toList();
+        var available = InventoryManager.availableMaterials(player, openedBrush, materials, STOCK_LIMIT);
+        for (int i = 0; i < stock.size(); i++) stock.get(i).set(available.getOrDefault(materials.get(i), 0));
+    }
+
+    @Override
+    public void broadcastChanges() {
+        refreshStock();
+        super.broadcastChanges();
     }
 
     public boolean isPigmentEditor() { return pigments != null || brushEditor; }
@@ -312,6 +351,7 @@ public class PaletteMenu extends AbstractContainerMenu {
                             data.remove(CHOICES);
                             data.remove(WINDOW);
                             data.remove(INSPECT);
+                            data.remove(SHOW_STOCK);
                             data.remove(WALL_EDITOR);
                             data.remove(PaintService.DRAFT_KEY);
                             Compat.saveCustomData(preview, data);

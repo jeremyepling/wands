@@ -89,7 +89,7 @@ public class InventoryManager {
     boolean place_into(Wand wand, ItemStack item_to_place) {
         if (placeInExistingContainers(wand, item_to_place) || item_to_place.isEmpty()) return true;
         if (wand.stop) return false;
-        for (var backpack : backpacks(wand)) {
+        for (var backpack : backpacks(wand.player)) {
             int inserted = backpack.deposit(item_to_place, item_to_place.getCount());
             item_to_place.shrink(inserted);
             blocks_sent_to_inv += inserted;
@@ -258,25 +258,43 @@ public class InventoryManager {
         }
     }
 
-    private List<SophisticatedBackpacks.Source> backpacks(Wand wand) {
-        if (backpacks == null) backpacks = SophisticatedBackpacks.open(wand.player);
+    private List<SophisticatedBackpacks.Source> backpacks(Player player) {
+        if (backpacks == null) backpacks = SophisticatedBackpacks.open(player);
         return backpacks;
     }
 
     void countExternalMaterials(Wand wand) {
+        countExternalMaterials(wand.player, wand.wand_stack, wand.block_accounting, true);
+    }
+
+    /** Simulate the same carried and linked withdrawals as placement without reserving any stock. */
+    public static Map<Item, Integer> availableMaterials(ServerPlayer player, ItemStack wand, Collection<Item> materials, int limit) {
+        Map<Item, BlockAccounting> counts = new LinkedHashMap<>();
+        for (Item item : materials) {
+            if (item != Items.AIR) counts.computeIfAbsent(item, ignored -> new BlockAccounting()).needed = limit;
+        }
+        var inventory = new InventoryManager(player.getInventory());
+        inventory.accountMaterials(player, counts, false);
+        inventory.countExternalMaterials(player, wand, counts, false);
+        Map<Item, Integer> available = new HashMap<>();
+        counts.forEach((item, count) -> available.put(item, (int) Math.min(limit, count.available())));
+        return available;
+    }
+
+    private void countExternalMaterials(Player player, ItemStack wand, Map<Item, BlockAccounting> counts, boolean reportFailures) {
         MaterialSource linkedStorage = null;
-        for (var entry : wand.block_accounting.entrySet()) {
+        for (var entry : counts.entrySet()) {
             var count = entry.getValue();
             if (count.needed <= count.in_player) continue;
             var material = entry.getKey().getDefaultInstance();
             int shortfall = (int) (count.needed - count.in_player);
-            for (var backpack : backpacks(wand)) {
+            for (var backpack : backpacks(player)) {
                 shortfall -= countSource(count, backpack, material, shortfall);
                 if (shortfall == 0) break;
             }
             if (shortfall == 0) continue;
             if (linkedStorage == null) {
-                linkedStorage = LinkedMaterialStorage.open(wand.player, wand.wand_stack);
+                linkedStorage = LinkedMaterialStorage.open(player, wand, reportFailures);
             }
             countSource(count, linkedStorage, material, shortfall);
         }

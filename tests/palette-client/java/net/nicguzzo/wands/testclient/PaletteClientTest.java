@@ -17,6 +17,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
@@ -31,9 +32,12 @@ import net.nicguzzo.wands.WandsMod.WandKeys;
 import net.nicguzzo.wands.client.PaintClient;
 import net.nicguzzo.wands.client.screens.PaletteScreen;
 import net.nicguzzo.wands.items.PaletteItem;
+import net.nicguzzo.wands.items.MagicBagItem;
+import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.paint.PaintMaterials;
 import net.nicguzzo.wands.paint.PaintService;
+import net.nicguzzo.wands.paint.PaintStyle;
 import net.nicguzzo.wands.wand.PlayerWand;
 import net.nicguzzo.wands.paint.PigmentAtlas;
 import net.nicguzzo.wands.paint.PigmentPalette;
@@ -81,6 +85,7 @@ public final class PaletteClientTest implements ClientModInitializer {
     private List<BlockPos> lockedCells;
     private Map<BlockPos, BlockState> expectedPlan, previousPlan, automaticPlan;
     private List<Pigments.Face> expected;
+    private Item stockedTone;
 
     private record Step(String name, Consumer<Minecraft> action) {}
     private record Capture(String name, Consumer<NativeImage> check, int deadline) {}
@@ -120,6 +125,7 @@ public final class PaletteClientTest implements ClientModInitializer {
             unchangedInventory(player.getOffhandItem(), player.inventoryMenu.getCarried());
         });
         exerciseWallHistoryAfterReload();
+        exerciseSurvivalAutomatic();
         step("pass", client -> complete(client, "PASS"));
         ClientTickEvents.END_CLIENT_TICK.register(this::advance);
     }
@@ -625,6 +631,126 @@ public final class PaletteClientTest implements ClientModInitializer {
         step("press Clear on persisted Wall 2", client -> ClientInput.key(client, InputConstants.KEY_C, 'c', InputConstants.PRESS, 0));
         step("release Clear on persisted Wall 2", client -> ClientInput.key(client, InputConstants.KEY_C, 'c', InputConstants.RELEASE, 0));
         waitFor("persisted Wall 2 lock to clear", client -> !PaintClient.locked());
+    }
+
+    private void exerciseSurvivalAutomatic() {
+        int offset = 80;
+        var sample = SAMPLE.east(offset);
+        var wall = Blocks.STONE.defaultBlockState();
+        server("stage a Survival wall with a fresh brush and empty offhand", player -> {
+            player.getInventory().clearContent();
+            player.setGameMode(GameType.SURVIVAL);
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Compat.getItemById("wands:paintbrush")));
+            player.getInventory().setItem(2, new ItemStack(Items.DIAMOND_PICKAXE));
+            PlayerWand.get(player).player_data.putIntArray("Tools", new int[]{2});
+            player.giveExperiencePoints(300);
+            for (int i = 0; i < 20; i++) PaintService.adjust(player, player.getMainHandItem(), WandKeys.PAINT_INTENSITY_UP);
+            player.level().setBlockAndUpdate(BlockPos.containing(CAMERA.add(offset, -1, 0)), Blocks.SMOOTH_STONE.defaultBlockState());
+            for (int x = -12; x < 20; x++) for (int y = -1; y < 11; y++)
+                player.level().setBlockAndUpdate(sample.offset(x, y, 0), wall);
+            player.inventoryMenu.broadcastChanges();
+        });
+        moveToWall("unpainted Survival stone", offset);
+        waitFor("the empty-handed Survival brush to target the north stone face", client -> !client.player.getAbilities().instabuild
+                && client.player.getOffhandItem().isEmpty() && PaintClient.selection() != null
+                && PaintClient.selection().anchor().equals(sample) && PaintClient.selection().face() == Direction.NORTH);
+        step("lock the Survival preview", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release the lock gesture", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+        waitFor("the server-confirmed Survival lock", client -> PaintClient.locked() && !PaintClient.changes().isEmpty());
+        step("record Survival preview before changing the Texture window", client -> {
+            lockedCells = List.copyOf(PaintClient.selection().cells());
+            previousPlan = Map.copyOf(PaintClient.changes());
+            expected = Pigments.ramp(wall, Direction.NORTH, PaintStyle.TEXTURE);
+        });
+        openInspector();
+        waitFor("the entire unfiltered, unavailable stone face ramp", client -> {
+            var menu = menu(client);
+            if (!menu.pigments.swatches().equals(expected)) return false;
+            for (int i = 0; i < expected.size(); i++) if (menu.availableCount(i) != 0) return false;
+            return true;
+        });
+        frame("survival-automatic-empty", image -> checkStockMarkers(image, null));
+        clickControl("expand the Survival working ramp", 169, 44);
+        waitFor("four working tones with the same locked Survival wall", client -> menu(client).textureSwatches().size() == 4
+                && sameLock() && !PaintClient.changes().equals(previousPlan));
+        server("stock a planned automatic tone across three material holders", player -> {
+            expectedPlan = PaintService.plan(player, PlayerWand.get(player).paintLock);
+            stockedTone = expectedPlan.values().stream().map(state -> state.getBlock().asItem())
+                    .filter(item -> item != Items.COBBLESTONE) // A plain pickaxe returns cobblestone from the original wall.
+                    .collect(java.util.stream.Collectors.groupingBy(item -> item, java.util.stream.Collectors.counting()))
+                    .entrySet().stream().max(Map.Entry.comparingByValue()).filter(entry -> entry.getValue() > 3)
+                    .orElseThrow(() -> new AssertionError("Need a planned swatch with a shortage")).getKey();
+            player.getInventory().setItem(3, new ItemStack(stockedTone));
+            var shulker = new ItemStack(Items.SHULKER_BOX);
+            var contents = Compat.get_shulker_contents(shulker);
+            contents.set(6, new ItemStack(stockedTone));
+            Compat.set_shulker_contents(shulker, contents);
+            player.setItemInHand(InteractionHand.OFF_HAND, shulker);
+            var bag = new ItemStack(Compat.getItemById("wands:magic_bag_1"));
+            MagicBagItem.setItem(bag, new ItemStack(stockedTone), player.level());
+            require(MagicBagItem.inc(bag, 1), "Could not stock the magic bag");
+            player.getInventory().setItem(5, bag);
+        });
+        waitFor("live stock with every missing tone still in order", client -> {
+            var menu = menu(client);
+            if (!sameLock() || !PaintClient.changes().equals(expectedPlan) || !menu.pigments.swatches().equals(expected)) return false;
+            int stocked = 0;
+            for (int i = 0; i < expected.size(); i++) {
+                boolean available = Pigments.state(expected.get(i)).getBlock().asItem() == stockedTone;
+                if (menu.availableCount(i) != (available ? 3 : 0)) return false;
+                if (available) stocked++;
+            }
+            return stocked > 0 && stocked < expected.size();
+        });
+        frame("survival-automatic-stock", image -> checkStockMarkers(image, stockedTone));
+        server("preview and stock readouts preserve every holder", player -> {
+            var inventory = player.getInventory();
+            require(inventory.getItem(3).getCount() == 1 && Compat.get_shulker_contents(player.getOffhandItem()).get(6).getCount() == 1
+                    && MagicBagItem.getTotal(inventory.getItem(5)) == 1 && player.getOffhandItem().is(Items.SHULKER_BOX)
+                    && PaintService.automatic(player, player.getMainHandItem(), PlayerWand.get(player).paintLock)
+                    && lockedCells.stream().allMatch(pos -> player.level().getBlockState(pos) == wall),
+                    "Automatic preview spent material or painted a block");
+        });
+        step("close Survival inspector", client -> client.player.closeContainer());
+        waitFor("the stocked wall preview", client -> ClientInput.screen(client) == null && sameLock()
+                && PaintClient.changes().equals(expectedPlan));
+        step("confirm the Survival wall", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release Survival confirmation", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+        waitFor("Survival confirmation to release the lock", client -> !PaintClient.locked());
+        server("only the three paid-for blocks were applied", player -> {
+            int painted = 0;
+            for (var cell : lockedCells) {
+                var actual = player.level().getBlockState(cell);
+                if (actual == wall) continue;
+                require(actual == expectedPlan.get(cell) && actual.getBlock().asItem() == stockedTone,
+                        "Paint supplied an unavailable or unplanned block at " + cell);
+                painted++;
+            }
+            var inventory = player.getInventory();
+            int loose = inventory.countItem(stockedTone);
+            int boxed = Compat.get_shulker_contents(player.getOffhandItem()).stream().filter(stack -> stack.is(stockedTone))
+                    .mapToInt(ItemStack::getCount).sum();
+            int bagged = MagicBagItem.getTotal(inventory.getItem(5));
+            require(painted == 3 && loose == 0
+                    && player.getOffhandItem().is(Items.SHULKER_BOX)
+                    && boxed == 0 && inventory.getItem(5).getItem() instanceof MagicBagItem && bagged == 0,
+                    "Survival should paint three blocks and spend one " + stockedTone + " per holder: painted=" + painted
+                            + ", loose=" + loose + ", shulker=" + boxed + ", bag=" + bagged);
+        });
+    }
+
+    private void checkStockMarkers(NativeImage image, Item inStock) {
+        panel = locatePanel(image);
+        int source = expected.indexOf(Pigments.appearance(Blocks.STONE.defaultBlockState(), Direction.NORTH));
+        int start = source / 10 * 10;
+        boolean foundStock = false;
+        for (int i = start; i < Math.min(start + 10, expected.size()); i++) {
+            boolean available = Pigments.state(expected.get(i)).getBlock().asItem() == inStock;
+            foundStock |= available;
+            require(tileBorder(image, 22 + 23 * (i - start), 67) == (available ? 0x265b38 : 0x802d29),
+                    "Wrong visible stock marker for " + expected.get(i).id());
+        }
+        require(inStock == null || foundStock, "The supplied swatch must be visible on the captured page");
     }
 
     private void reorderMiddleSwatch() {
