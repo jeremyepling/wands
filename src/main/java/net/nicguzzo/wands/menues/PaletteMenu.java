@@ -73,9 +73,13 @@ public class PaletteMenu extends AbstractContainerMenu {
     private ItemStack preview = ItemStack.EMPTY;
     private final List<DataSlot> stock = new ArrayList<>();
     private long nextStockCheck;
+    private DataSlot saveFailure;
+    void reportSaveFailure() { saveFailure.set(1); }
+    public boolean saveFailed() { return saveFailure != null && saveFailure.get() != 0; }
     private List<Pigments.Face> originalTones = List.of();
     private final int containerRows=6;
     public ItemStack palette;
+    public final PhysicalPaletteEditor physical;
     public final PigmentPalette pigments;
     private final SimpleContainer inventory;
     public final Inventory playerInventory;
@@ -122,13 +126,14 @@ public class PaletteMenu extends AbstractContainerMenu {
         this.playerInventory = playerInventory;
         this.inventory = PaletteItem.getInventory(palette,playerInventory.player.level());
         var tags = Compat.getTags(palette);
+        physical = tags.contains(PhysicalPaletteEditor.HAND) ? new PhysicalPaletteEditor(palette, playerInventory.player) : null;
         brushEditor = tags.contains(CHOICES);
         wallEditor = brushEditor && Compat.getBoolean(tags, WALL_EDITOR).orElse(false);
         var wand = wallEditor && playerInventory.player instanceof ServerPlayer server ? PlayerWand.get(server) : null;
         openedLock = wand == null ? null : wand.paintLock;
         openedSource = openedLock == null ? ItemStack.EMPTY : PaintMaterials.chosenSource(playerInventory.player,
                 playerInventory.player.getMainHandItem(), openedLock.anchorState()).copy();
-        var original = PigmentPalette.open(palette);
+        var original = physical == null ? PigmentPalette.open(palette) : null;
         if (original != null) originalTones = List.copyOf(original.swatches());
         preview = wallEditor ? Compat.getCompound(tags, PaintService.DRAFT_KEY)
                 .flatMap(tag -> Compat.ItemStack_read(tag, playerInventory.player.level())).orElse(ItemStack.EMPTY) : ItemStack.EMPTY;
@@ -153,6 +158,18 @@ public class PaletteMenu extends AbstractContainerMenu {
                 textureCapacity = PaintService.textureSwatches(pigments.swatches(), pigments.source(), PigmentPalette.MAX_TONES).size();
                 updateTextureSwatches();
             }
+        }
+        if (physical != null) {
+            // Vanilla keeps carried references synchronized while the panel draws its own read-only grid.
+            for (int i = 0; i < 36; i++) addSlot(new Slot(playerInventory, i, -10000, -10000));
+            saveFailure = addDataSlot(DataSlot.standalone());
+            for (int i = 0; i < 54; i++) {
+                var slot = addDataSlot(DataSlot.standalone());
+                slot.set(-1);
+                stock.add(slot);
+            }
+            refreshStock();
+            return;
         }
         if (brushEditor && Compat.getBoolean(tags, SHOW_STOCK).orElse(false)) {
             for (int i = 0; i < originalTones.size(); i++) {
@@ -240,6 +257,17 @@ public class PaletteMenu extends AbstractContainerMenu {
     }
 
     private void refreshStock() {
+        if (physical != null && playerInventory.player instanceof ServerPlayer server) {
+            long now = server.level().getGameTime();
+            if (now < nextStockCheck || !physical.valid(server)) return;
+            nextStockCheck = now + 20;
+            var items = physical.swatches().stream().map(ItemStack::getItem).toList();
+            var main = server.getMainHandItem();
+            var counts = InventoryManager.availableMaterials(server,
+                    main.getItem() instanceof net.nicguzzo.wands.items.WandItem ? main : ItemStack.EMPTY, items, STOCK_LIMIT);
+            for (int i = 0; i < stock.size(); i++) stock.get(i).set(i < items.size() ? counts.getOrDefault(items.get(i), 0) : -1);
+            return;
+        }
         if (stock.isEmpty() || dirty || picking || !(playerInventory.player instanceof ServerPlayer player)
                 || player.getMainHandItem() != openedBrush) return;
         long now = player.level().getGameTime();
@@ -372,6 +400,11 @@ public class PaletteMenu extends AbstractContainerMenu {
 
     @Override
     public boolean clickMenuButton(Player player, int id) {
+        if (physical != null) {
+            boolean changed = physical.action(this, player, id);
+            if (changed) nextStockCheck = 0;
+            return changed;
+        }
         if (isPigmentEditor()) return editorAction(player, id);
         if (!(palette.getItem() instanceof PaletteItem)) return false;
         PaletteMode[] modes = PaletteMode.values();
@@ -392,6 +425,7 @@ public class PaletteMenu extends AbstractContainerMenu {
 
     @Override
     public void removed(Player player) {
+        if (physical != null) return;
         if (isPigmentEditor()) {
             preview = ItemStack.EMPTY;
             refreshLock(player);
@@ -410,7 +444,7 @@ public class PaletteMenu extends AbstractContainerMenu {
 
     @Override
     public boolean stillValid(Player player) {
-        return this.inventory.stillValid(player);
+        return physical == null ? this.inventory.stillValid(player) : physical.valid(player);
     }
 
     boolean can_pickup(ItemStack itemStack) {
@@ -432,7 +466,7 @@ public class PaletteMenu extends AbstractContainerMenu {
 
     @Override
     public void clicked(int slotIndex, int button, ContainerInput actionType, Player player) {
-        if (isPigmentEditor()) return;
+        if (physical != null || isPigmentEditor()) return;
         //System.out.println("clicked "+button+" index "+slotIndex +" action: "+actionType);
         //return;
         try {

@@ -40,17 +40,19 @@ title: Chalk Recipe
 ```spotlight
 item: wands:palette
 title: Palette
-subtitle: Mix multiple blocks in Random, Sequential, or Gradient patterns.
+subtitle: Sample and save block combinations for building or painting.
 ```
 
-Hold a {item:wands:palette} in your **offhand** while building with a wand. Press {key:palette_menu} to open the Palette inventory and add blocks; press {key:wand_palette_mode} to switch modes.
+Hold a {item:wands:palette} in your main hand and right-click a block face to suggest swatches from its colors. Press {key:palette_menu} or right-click the air to open the current palette. Start with the suggestion or add your own swatches from the inventory shown in the editor. The stock indicators show which blocks you can use and how many are available.
 
-![Palette modes comparison](palette_modes.webp)
+The sparkle identifies an **Automatic** Palette. It keeps the last sample you chose, and its history lets you return to a recent sample. **Save as New Palette** creates a separate item with the chosen swatches and placement settings. Saved items show their swatch colors in the hotbar. Hover over a Palette in your inventory to see its blocks. Edit a saved Palette and choose **Save** to update it, or save a separate copy. Swatches are material choices. The wand still draws blocks from your supplies when building.
 
-- **Random:** Picks randomly (add duplicate stacks to increase weight).
-- **Sequential:** Cycles through slots in order.
-- **Gradient:** Maps rows vertically by height (great for Fill, Sphere, Box, Rock, and vertical Lines).
-- Press {key:cycle_palette} to quickly swap between palettes in your hotbar or shulker boxes!
+Hold the Palette in your offhand while using a wand. Press {key:wand_palette_mode} to cycle patterns or {key:cycle_palette} to swap between carried palettes.
+
+- **Random** picks a material for each block.
+- **Sequential** repeats the swatches in order.
+- **Organic Patches** groups materials in clusters that can continue across nearby builds.
+- **Gradient** blends neighboring swatches across the selected area. Choose **Vertical** for bottom to top or **Horizontal** to work across the surface. Horizontal follows the face where you start on a wall and runs west to east on a floor. **Reverse** swaps the ends. Older row-based Gradient palettes open with their saved height bands.
 
 ```recipe
 id: wands:palette
@@ -159,7 +161,7 @@ Press {key:cycle_palette} to choose a carried palette for this brush. Press {key
 
 Carry the appropriate mining tool in Survival or select specific tool slots with {key:wand_menu}.
 
-Hold Shift and Alt while scrolling to choose advanced modes, including Random speckles, Organic Patches, Vertical Gradient and Organic Blend. Alt-scroll returns to the standard modes. Vertical Gradient favors earlier palette slots near the bottom and later slots near the top. Neighboring tones reach into each other in irregular patches. Each wall uses its own height and can use just part of the palette. Larger stacks give a material a larger share.
+Hold Shift and Alt while scrolling to choose advanced modes, including Random speckles, Organic Patches, Gradient and Organic Blend. Alt-scroll returns to the standard modes. Gradient uses the full extent of the locked surface along the chosen direction. Neighboring tones overlap in irregular patches, and larger weights give a material more room. Set the direction and swatch order in the Palette editor. Amount controls how much of the surface the brush covers.
 
 Use Organic Blend for broad patches of related tones on walls, floors or ceilings. After locking the surface, scroll to change patch size from 6 to 18 blocks. Shift-scroll changes blend strength in steps of 5%. Each brush starts at 9 blocks and 35% and remembers both settings.
 

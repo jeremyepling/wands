@@ -471,6 +471,24 @@ public class Networking {
     }
 
     public static void ReceivePosPacket(ServerPlayer player, Direction side,boolean has_p1,boolean has_p2,BlockPos p1, BlockPos p2, Vec3 hit, long seed) {
+        receivePosition(player, side, side, has_p1, has_p2, p1, p2, hit, seed);
+    }
+
+    // The original six values specify just the placement face. Extra values pair it with the first click's face.
+    static int encodeFaces(Direction side, Direction first) {
+        return first == null || first == side ? side.ordinal() : side.ordinal() + 6 * (1 + first.ordinal());
+    }
+
+    private static void receivePosition(ServerPlayer player, int faces, boolean hasFirst, boolean hasSecond,
+                                        BlockPos p1, BlockPos p2, Vec3 hit, long seed) {
+        if (faces < 0 || faces >= 42) return;
+        Direction side = Direction.values()[faces % 6];
+        Direction first = faces < 6 ? side : Direction.values()[faces / 6 - 1];
+        receivePosition(player, side, first, hasFirst, hasSecond, p1, p2, hit, seed);
+    }
+
+    private static void receivePosition(ServerPlayer player, Direction side, Direction first, boolean has_p1, boolean has_p2,
+                                        BlockPos p1, BlockPos p2, Vec3 hit, long seed) {
 
         if (player == null) {
             WandsMod.LOGGER.error("player is null");
@@ -524,6 +542,7 @@ public class Networking {
             }
         }
         wand.setP1(p1);
+        wand.palette.firstFace = first;
         if(has_p2){
             wand.setP2(p2);
         }else{
@@ -721,12 +740,9 @@ public class Networking {
                 });
                 ServerPlayNetworking.registerGlobalReceiver(Networking.PosPacket.TYPE,(payload, context) -> {
                     context.server().execute(()->{
-                        Direction[] dirs = Direction.values();
-                        if (payload.dir() < 0 || payload.dir() >= dirs.length) return;
-                        Direction side = dirs[payload.dir()];
                         Vec3 hit = new Vec3(payload.hit().x, payload.hit().y, payload.hit().z);
 
-                        Networking.ReceivePosPacket(context.player(), side,payload.p1()!=null,payload.has_p2(),payload.p1(),payload.p2(),hit,payload.seed());
+                        Networking.receivePosition(context.player(), payload.dir(),payload.p1()!=null,payload.has_p2(),payload.p1(),payload.p2(),hit,payload.seed());
                     });
                 });
                 ServerPlayNetworking.registerGlobalReceiver(Networking.KbPacket.TYPE,(payload, context) -> {
@@ -786,11 +802,6 @@ public class Networking {
                 double hit_y = buf.readDouble();
                 double hit_z = buf.readDouble();
                 Vec3 hit = new Vec3(hit_x, hit_y, hit_z);
-                Direction[] dirs = Direction.values();
-                if (d < 0 || d >= dirs.length) {
-                    return;
-                }
-                Direction side = dirs[d];
                 long seed = buf.readLong();
 
                 if (!has_p1) {
@@ -798,7 +809,7 @@ public class Networking {
                     return;
                 }
                 server.execute(() -> {
-                    Networking.ReceivePosPacket(player,side,has_p1,has_p2,p1,p2,hit,seed);
+                    Networking.receivePosition(player,d,has_p1,has_p2,p1,p2,hit,seed);
                 });
             });
             ServerPlayNetworking.registerGlobalReceiver(Networking.KB_PACKET.id(), (server,player, handler, buf, responseSender) -> {
@@ -833,11 +844,8 @@ public class Networking {
             });
             registrar.playToServer(Networking.PosPacket.TYPE, Networking.PosPacket.STREAM_CODEC, (payload, context) -> {
                 context.enqueueWork(()->{
-                    Direction[] dirs = Direction.values();
-                    if (payload.dir() < 0 || payload.dir() >= dirs.length) return;
-                    Direction side = dirs[payload.dir()];
                     Vec3 hit = new Vec3(payload.hit().x, payload.hit().y, payload.hit().z);
-                    Networking.ReceivePosPacket((net.minecraft.server.level.ServerPlayer)context.player(), side,payload.p1()!=null,payload.has_p2(),payload.p1(),payload.p2(),hit,payload.seed());
+                    Networking.receivePosition((net.minecraft.server.level.ServerPlayer)context.player(), payload.dir(),payload.p1()!=null,payload.has_p2(),payload.p1(),payload.p2(),hit,payload.seed());
                 });
             });
             registrar.playToServer(Networking.KbPacket.TYPE, Networking.KbPacket.STREAM_CODEC, (payload, context) -> {
@@ -958,11 +966,8 @@ public class Networking {
                         double hit_y = buf.readDouble();
                         double hit_z = buf.readDouble();
                         Vec3 hit = new Vec3(hit_x, hit_y, hit_z);
-                        Direction[] dirs = Direction.values();
-                        if (d < 0 || d >= dirs.length) return;
-                        Direction side = dirs[d];
                         long seed = buf.readLong();
-                        Networking.ReceivePosPacket(player, side, has_p1, has_p2, p1, p2, hit, seed);
+                        Networking.receivePosition(player, d, has_p1, has_p2, p1, p2, hit, seed);
                     } else if (pid.equals(Networking.KB_PACKET.id())) {
                         int key = buf.readInt();
                         boolean shift = buf.readBoolean();

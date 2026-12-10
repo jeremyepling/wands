@@ -1,6 +1,7 @@
 package net.nicguzzo.wands.wand;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.world.item.Item;
@@ -34,6 +35,21 @@ public class Palette {
     public volatile long seed = System.currentTimeMillis();
     public Vector<PaletteSlot> palette_slots = new Vector<>();
     public Vector<Vector<PaletteSlot>> palette_grid= new Vector<>();
+    public Direction firstFace;
+    private Direction boundedAxis;
+    private int boundMin, boundMax;
+
+    public Direction gradientFace(Wand wand) { return firstFace == null ? wand.getSide() : firstFace; }
+
+    public void bounds(Wand wand, BlockPos from, BlockPos to, boolean line) {
+        if (!has_palette || PaletteItem.getMode(item) != PaletteMode.VERTICAL_GRADIENT) return;
+        boundedAxis = PaintMaterials.gradientAxis(wand.getSide(), PaletteItem.horizontal(item));
+        if (line && PaletteItem.horizontal(item) && from.getX() == to.getX() && from.getZ() != to.getZ())
+            boundedAxis = Direction.SOUTH;
+        int a = PaintMaterials.coordinate(from, boundedAxis), b = PaintMaterials.coordinate(to, boundedAxis);
+        boundMin = Math.min(a,b);
+        boundMax = Math.max(a,b);
+    }
     private int[] spatialWeights = new int[0];
     public static class PaletteSlot {
         public ItemStack stack;
@@ -58,6 +74,7 @@ public class Palette {
         //WandsMod.log("update_palette",true);
         //if(mode!= Mode.DIRECTION)
         slot=0;
+        boundedAxis = null;
         spatialWeights = new int[0];
         if(item!=null && item.getItem() instanceof PaletteItem) {
             PaletteMode palette_mode = PaletteItem.getMode(item);
@@ -107,7 +124,7 @@ public class Palette {
                     }
                 }
             }
-            if (spatialMode(palette_mode) != null) {
+            if (spatialMode(palette_mode) != null || palette_mode == PaletteMode.RANDOM && tag.contains("PaletteWeightedRandom")) {
                 palette_slots.sort(Comparator.comparingInt(entry -> entry.slot));
                 spatialWeights = new int[palette_slots.size()];
                 int total = 0;
@@ -159,7 +176,12 @@ public class Palette {
             case RANDOM: {
                 // Existing wands sample occupied slots and reroll with the wand operation seed.
                 if (!palette_slots.isEmpty()) {
-                    slot = random.nextInt(palette_slots.size());
+                    if (spatialWeights.length == 0) slot = random.nextInt(palette_slots.size());
+                    else {
+                        int draw = random.nextInt(spatialWeights[spatialWeights.length - 1]);
+                        slot = 0;
+                        while (draw >= spatialWeights[slot]) slot++;
+                    }
                     st = palette_slots.get(slot).state;
                     if (st.getBlock() instanceof SnowLayerBlock) {
                         st = st.setValue(SnowLayerBlock.LAYERS, random.nextInt(7) + 1);
@@ -167,11 +189,12 @@ public class Palette {
                 }
             } break;
             case ORGANIC_PATCHES, VERTICAL_GRADIENT: {
-                if (palette_mode == PaletteMode.VERTICAL_GRADIENT && min >= max && !wand.destroy && !wand.use) {
-                    return null;
-                }
+
                 BlockPos cell = bp == null ? new BlockPos(wand.pos.getX(), y, wand.pos.getZ()) : bp;
-                int index = PaintMaterials.materialIndex(spatialMode(palette_mode), spatialWeights, cell, min, max);
+                int index = palette_mode == PaletteMode.VERTICAL_GRADIENT
+                        ? PaintMaterials.gradientIndex(spatialWeights, cell, boundedAxis == null ? PaintMaterials.gradientAxis(gradientFace(wand), PaletteItem.horizontal(item)) : boundedAxis,
+                                boundedAxis == null ? min : boundMin, boundedAxis == null ? max : boundMax, PaletteItem.reversed(item))
+                        : PaintMaterials.materialIndex(spatialMode(palette_mode), spatialWeights, cell, min, max);
                 if (index >= 0) {
                     slot = index;
                     Palette.PaletteSlot ps = palette_slots.get(slot);
@@ -220,6 +243,27 @@ public class Palette {
 
         return st;
     }
+    /** Resolve the ramp once the mode has populated its ordinary validated shape. */
+    public void finishGradient(Wand wand) {
+        if (!has_palette || PaletteItem.getMode(item) != PaletteMode.VERTICAL_GRADIENT || wand.destroy || wand.use) return;
+        var buffer = wand.block_buffer;
+        var axis = PaintMaterials.gradientAxis(gradientFace(wand), PaletteItem.horizontal(item));
+        int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE;
+        for (int i = 0; i < buffer.get_length(); i++) {
+            int coordinate = PaintMaterials.coordinate(buffer.get(i), axis);
+            min = Math.min(min, coordinate);
+            max = Math.max(max, coordinate);
+        }
+        for (int i = 0; i < buffer.get_length(); i++) {
+            if (buffer.state[i] == null) continue;
+            BlockPos cell = buffer.get(i);
+            var state = get_state(wand, min, max, cell, cell.getY());
+            if (state != null && net.nicguzzo.wands.config.WandsConfig.denied.contains(state.getBlock())) state = null;
+            buffer.state[i] = state;
+            buffer.item[i] = wand.get_item(state);
+        }
+    }
+
     public boolean state_in_slot(BlockState bs){
         boolean cond=false;
         if(has_palette) {

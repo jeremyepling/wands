@@ -96,14 +96,14 @@ public final class PigmentPalette {
         return draft;
     }
 
-    private static Face read(CompoundTag data) {
+    public static Face read(CompoundTag data) {
         var state = Compat.getCompound(data, "State");
         int side = Compat.getInt(data, "Face").orElse(-1);
         if (state.isEmpty() || side < 0 || side >= Direction.values().length) return null;
         return Pigments.appearance(Compat.readBlockState(state.get()), Direction.values()[side]);
     }
 
-    private static CompoundTag write(Face face) {
+    public static CompoundTag write(Face face) {
         CompoundTag data = new CompoundTag();
         data.put("State", Compat.writeBlockState(Pigments.state(face)));
         data.putInt("Face", face.face().ordinal());
@@ -125,6 +125,7 @@ public final class PigmentPalette {
         else tag.remove(SOURCE_STYLE);
         tag.put(TONES, tones);
         Compat.saveCustomData(item, tag);
+        PaletteItem.updateAppearance(item, swatches.stream().map(face -> new ItemStack(Pigments.state(face).getBlock())).toList(), level);
     }
 
     public Face source() { return source; }

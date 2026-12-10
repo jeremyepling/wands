@@ -225,6 +225,7 @@ public class Wand {
 
     public void setP1(BlockPos p1) {
         this.p1 = p1;
+        if (p1 == null) palette.firstFace = null;
         //WandsMod.LOGGER.info("set p1 "+p1);
     }
 
@@ -741,6 +742,7 @@ public class Wand {
             prepareGuide(guide, guideHeight, guideRange);
         } else if (m < modes.length && modes[m] != null) {
             modes[m].place_in_buffer(this);
+            if (mode != Mode.COPY && mode != Mode.PASTE && mode != Mode.BLAST) palette.finishGradient(this);
         }
 
         // Set block_state to the fluid AFTER modes have used the original block_state
@@ -923,6 +925,7 @@ public class Wand {
         int deferred = 0;
         block_buffer.min_y = selection.from().getY();
         block_buffer.max_y = block_buffer.min_y + height - 1;
+        palette.bounds(this, selection.from(), selection.to().above(height-1), true);
         int capacity = Math.min(limit, block_buffer.max);
         for (BlockPos cell : ExtrudeGeometry.wall(selection.from(), selection.to(), height)) {
             int x = cell.getX(), y = cell.getY(), z = cell.getZ();
@@ -985,6 +988,11 @@ public class Wand {
         Vec3 eye = player.getEyePosition();
         block_buffer.min_y = floor;
         block_buffer.max_y = floor + (guide.fill() ? 0 : height - 1);
+        var drawingBounds = guide.drawing();
+        BlockPos from = guide.fill() ? new BlockPos(drawingBounds.minX, floor, drawingBounds.minZ) : points.get(guide.edge());
+        BlockPos to = guide.fill() ? new BlockPos(drawingBounds.maxX, floor, drawingBounds.maxZ)
+                : drawingBounds.edgeEnd(guide.edge()).above(height-1);
+        palette.bounds(this, from, to, true);
         if (guide.fill()) {
             int minX = (int) Math.floor(eye.x - range);
             int maxX = (int) Math.floor(eye.x + range);

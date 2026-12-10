@@ -86,12 +86,13 @@ public final class PaletteClientTest implements ClientModInitializer {
     private Map<BlockPos, BlockState> expectedPlan, previousPlan, automaticPlan;
     private List<Pigments.Face> expected;
     private Item stockedTone;
+    private List<Item> sampledBlocks;
 
     private record Step(String name, Consumer<Minecraft> action) {}
     private record Capture(String name, Consumer<NativeImage> check, int deadline) {}
     private record SavedPalette(String id, List<Pigments.Face> tones, Block source) {}
-    private record Panel(int x, int y, int width, int frameWidth, int frameHeight) {
-        double scale() { return width / (double) PANEL_WIDTH; }
+    private record Panel(int x, int y, int width, int frameWidth, int frameHeight, int logicalWidth) {
+        double scale() { return width / (double) logicalWidth; }
     }
 
     public static boolean holdingShift() { return shift; }
@@ -124,8 +125,21 @@ public final class PaletteClientTest implements ClientModInitializer {
                     "Explicit Automatic was lost on rejoin despite a matching saved oak palette");
             unchangedInventory(player.getOffhandItem(), player.inventoryMenu.getCarried());
         });
+        step("verify previously saved Palettes still show their ordered hover blocks", client -> {
+            for (var original : saved) {
+                ItemStack reopened = ItemStack.EMPTY;
+                var inventory = client.player.getInventory();
+                for (int i = 0; i < inventory.getContainerSize(); i++) {
+                    var stack = inventory.getItem(i);
+                    if (original.id().equals(PaletteItem.getId(stack))) { reopened = stack; break; }
+                }
+                require(!reopened.isEmpty(), "Expected the reloaded Palette for its hover tooltip");
+                checkTooltip(reopened, original.tones().stream().map(face -> Pigments.state(face).getBlock().asItem()).toList());
+            }
+        });
         exerciseWallHistoryAfterReload();
         exerciseSurvivalAutomatic();
+        exerciseStandalonePalette();
         step("pass", client -> complete(client, "PASS"));
         ClientTickEvents.END_CLIENT_TICK.register(this::advance);
     }
@@ -739,6 +753,132 @@ public final class PaletteClientTest implements ClientModInitializer {
         });
     }
 
+    private void exerciseStandalonePalette() {
+        int offset = 80;
+        var sample = SAMPLE.east(offset);
+        var log = Blocks.OAK_LOG.defaultBlockState().setValue(
+                net.minecraft.world.level.block.RotatedPillarBlock.AXIS, Direction.Axis.Z);
+        var endGrain = Pigments.appearance(log, Direction.NORTH);
+        server("equip a standalone Palette opposite the cut end of an oak log", player -> {
+            player.getInventory().clearContent();
+            player.getInventory().setSelectedSlot(0);
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Compat.getItemById("wands:palette")));
+            player.connection.send(new ClientboundSetHeldSlotPacket(0));
+            player.level().setBlockAndUpdate(sample, log);
+            player.inventoryMenu.broadcastChanges();
+        });
+        moveToWall("the north-facing log end", offset);
+        waitFor("the Palette and log face under the crosshair", client -> client.player.getMainHandItem().getItem() instanceof PaletteItem
+                && client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
+                && hit.getBlockPos().equals(sample) && hit.getDirection() == Direction.NORTH
+                && client.level.getBlockState(sample).equals(log));
+        usePhysicalPalette("sample the log end");
+        waitFor("the visible standalone editor opened by sampling", client -> ClientInput.screen(client) instanceof PaletteScreen);
+        step("verify the cut-end suggestion and ordered hover items", client -> {
+            var state = client.player.getMainHandItem();
+            var editor = menu(client).physical;
+            require(editor != null && endGrain.equals(editor.source), "Palette did not sample the exact log orientation and face");
+            sampledBlocks = editor.swatches().stream().map(ItemStack::getItem).toList();
+            require(sampledBlocks.size() >= 2 && sampledBlocks.size() <= 7, "Expected a short ordered log-end suggestion");
+            checkTooltip(state, sampledBlocks);
+        });
+        frame("physical-palette-auto-log-end", image -> panel = locatePanel(image, 0x33322f, 268));
+        closePhysicalEditor();
+        // Keep a different block under the crosshair while J opens the current Palette.
+        server("replace the pointed log with bricks", player -> player.level().setBlockAndUpdate(sample, Blocks.BRICKS.defaultBlockState()));
+        waitFor("the brick block under the crosshair", client -> client.level.getBlockState(sample).is(Blocks.BRICKS));
+        step("press J on the brick wall", client -> ClientInput.key(client, InputConstants.KEY_J, 'j', InputConstants.PRESS, 0));
+        step("release J", client -> ClientInput.key(client, InputConstants.KEY_J, 'j', InputConstants.RELEASE, 0));
+        checkPhysicalReopen(endGrain);
+        closePhysicalEditor();
+        step("look up into open sky", client -> {
+            client.player.setXRot(-90);
+            client.player.xRotO = -90;
+        });
+        waitFor("the crosshair to miss all blocks", client -> client.hitResult != null
+                && client.hitResult.getType() == net.minecraft.world.phys.HitResult.Type.MISS);
+        usePhysicalPalette("open the current Palette in air");
+        checkPhysicalReopen(endGrain);
+        closePhysicalEditor();
+        moveToWall("the bricks", offset);
+        waitFor("the bricks to be targeted again", client -> client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
+                && hit.getBlockPos().equals(sample) && hit.getDirection() == Direction.NORTH);
+        usePhysicalPalette("sample the brick face");
+        waitFor("the physical Palette to remember both samples", client -> ClientInput.screen(client) instanceof PaletteScreen
+                && menu(client).physical != null && menu(client).physical.history().size() == 2);
+        clickControl("recent samples", 235, 11);
+        waitFor("the log end in the second history row", client ->
+                menu(client).physical.view == net.nicguzzo.wands.menues.PhysicalPaletteEditor.Page.HISTORY
+                        && menu(client).physical.choices().get(1).equals(endGrain));
+        frame("physical-palette-sample-history", image -> panel = locatePanel(image, 0x33322f, 268));
+        clickControl("recall the oak log end", 151, 42);
+        waitFor("the recalled log suggestion", client -> ClientInput.screen(client) instanceof PaletteScreen
+                && menu(client).physical.view == net.nicguzzo.wands.menues.PhysicalPaletteEditor.Page.EDIT
+                && endGrain.equals(menu(client).physical.source));
+        clickControl("horizontal Gradient", 134, 30);
+        clickControl("reverse Gradient", 222, 30);
+        clickControl("save a separate physical Palette", 171, 212);
+        waitFor("the separate Saved Palette in the adjacent hotbar slot", client -> ClientInput.screen(client) == null
+                && client.player.getInventory().getItem(1).getItem() instanceof PaletteItem);
+        step("check the hotbar icons and the Saved hover blocks", client -> {
+            var automatic = client.player.getMainHandItem();
+            var copy = client.player.getInventory().getItem(1);
+            require(PaletteItem.isAutomatic(automatic) && automatic.hasFoil() && !PaletteItem.isAutomatic(copy) && !copy.hasFoil(),
+                    "Sampled Automatic and Saved should have different item states and glint");
+            require(PaletteItem.horizontal(copy) && PaletteItem.reversed(copy), "Save lost the two visible Gradient settings");
+            checkTooltip(copy, sampledBlocks);
+            var colors = copy.get(net.minecraft.core.component.DataComponents.CUSTOM_MODEL_DATA);
+            var faces = PigmentPalette.tones(copy);
+            require(colors != null && colors.colors().size() == Math.min(3, faces.size()), "Saved icon has no swatch-color strip");
+            for (int i = 0; i < colors.colors().size(); i++) {
+                int j = faces.size() <= 3 ? i : i * (faces.size() - 1) / 2;
+                require((colors.colors().get(i) & 0xffffff) == (Pigments.rgb(faces.get(j)) & 0xffffff),
+                        "Saved strip color does not match its stored face " + faces.get(j));
+            }
+        });
+        frame("physical-palette-automatic-and-saved-hotbar", image -> {});
+        step("press the inventory key", client -> ClientInput.key(client, InputConstants.KEY_E, 'e', InputConstants.PRESS, 0));
+        step("release the inventory key", client -> ClientInput.key(client, InputConstants.KEY_E, 'e', InputConstants.RELEASE, 0));
+        waitFor("the Survival inventory screen", client -> ClientInput.screen(client) instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen);
+        step("hover the Saved Palette in the second hotbar slot", client -> {
+            var window = client.getWindow();
+            var savedSlot = client.player.inventoryMenu.slots.stream()
+                    .filter(slot -> slot.getItem() == client.player.getInventory().getItem(1)).findFirst().orElseThrow();
+            int x = (window.getGuiScaledWidth() - 176) / 2 + savedSlot.x + 8;
+            int y = (window.getGuiScaledHeight() - 166) / 2 + savedSlot.y + 8;
+            ClientInput.move(client, x * (double) window.getScreenWidth() / window.getGuiScaledWidth(),
+                    y * (double) window.getScreenHeight() / window.getGuiScaledHeight());
+        });
+        frame("physical-palette-saved-inventory-tooltip", image -> {});
+    }
+
+    private void checkPhysicalReopen(Pigments.Face sampledFace) {
+        waitFor("the standalone editor to reopen", client -> ClientInput.screen(client) instanceof PaletteScreen);
+        step("verify reopening kept the prior sample and ordered swatches", client -> {
+            var current = menu(client).physical;
+            require(current != null && sampledFace.equals(current.source)
+                            && current.swatches().stream().map(ItemStack::getItem).toList().equals(sampledBlocks),
+                    "Opening the current Palette sampled a new face");
+        });
+    }
+
+    private static void checkTooltip(ItemStack palette, List<Item> blocks) {
+        var payload = palette.getItem().getTooltipImage(palette).orElse(null);
+        require(payload instanceof net.nicguzzo.wands.items.PaletteTooltip tooltip
+                        && tooltip.items().stream().map(ItemStack::getItem).toList().equals(blocks),
+                "Hover tooltip must list all blocks in Palette order");
+    }
+
+    private void closePhysicalEditor() {
+        step("close the standalone editor", client -> client.player.closeContainer());
+        waitFor("the standalone editor to close", client -> ClientInput.screen(client) == null);
+    }
+
+    private void usePhysicalPalette(String action) {
+        step("right press to " + action, client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
+        step("release use", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
+    }
+
     private void checkStockMarkers(NativeImage image, Item inStock) {
         panel = locatePanel(image);
         int source = expected.indexOf(Pigments.appearance(Blocks.STONE.defaultBlockState(), Direction.NORTH));
@@ -917,19 +1057,23 @@ public final class PaletteClientTest implements ClientModInitializer {
     }
 
     private static Panel locatePanel(NativeImage image) {
-        Panel best = new Panel(0, 0, 0, image.getWidth(), image.getHeight());
+        return locatePanel(image, GOLD, PANEL_WIDTH);
+    }
+
+    private static Panel locatePanel(NativeImage image, int border, int logicalWidth) {
+        Panel best = new Panel(0, 0, 0, image.getWidth(), image.getHeight(), logicalWidth);
         for (int y = 0; y < image.getHeight(); y++) {
             for (int x = 0; x < image.getWidth();) {
-                if ((image.getPixel(x, y) & 0xffffff) != GOLD) {
+                if ((image.getPixel(x, y) & 0xffffff) != border) {
                     x++;
                     continue;
                 }
                 int start = x++;
-                while (x < image.getWidth() && (image.getPixel(x, y) & 0xffffff) == GOLD) x++;
-                if (x - start > best.width) best = new Panel(start, y, x - start, image.getWidth(), image.getHeight());
+                while (x < image.getWidth() && (image.getPixel(x, y) & 0xffffff) == border) x++;
+                if (x - start > best.width) best = new Panel(start, y, x - start, image.getWidth(), image.getHeight(), logicalWidth);
             }
         }
-        require(best.width >= PANEL_WIDTH, "Did not see the editor's gold top border in the framebuffer");
+        require(best.width >= logicalWidth, "Did not see the editor top border in the framebuffer");
         return best;
     }
 

@@ -37,6 +37,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
 
     private Btn btn_rotate;
     private PigmentEditor pigments;
+    private PhysicalPalettePanel physical;
     private CycleToggle<PaletteMode> modeToggle;
     private static final int containerRows=6;
     Spinner gradient_h;
@@ -44,13 +45,13 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     public PaletteScreen(PaletteMenu handler, Inventory inventory, Component title) {
         super(handler, inventory, title
                 //?if >=26.1{
-                ,!handler.isPigmentEditor() ? 176 : PigmentEditor.WIDTH,
-                !handler.isPigmentEditor() ? 114 + containerRows * 18 : PigmentEditor.HEIGHT
+                ,handler.physical != null ? PhysicalPalettePanel.WIDTH : !handler.isPigmentEditor() ? 176 : PigmentEditor.WIDTH,
+                handler.physical != null ? PhysicalPalettePanel.HEIGHT : !handler.isPigmentEditor() ? 114 + containerRows * 18 : PigmentEditor.HEIGHT
                 //?}
         );
         //?if <26.1 {
-        /*this.imageWidth = !handler.isPigmentEditor() ? 176 : PigmentEditor.WIDTH;
-        this.imageHeight = !handler.isPigmentEditor() ? 114 + containerRows * 18 : PigmentEditor.HEIGHT;
+        /*this.imageWidth = handler.physical != null ? PhysicalPalettePanel.WIDTH : !handler.isPigmentEditor() ? 176 : PigmentEditor.WIDTH;
+        this.imageHeight = handler.physical != null ? PhysicalPalettePanel.HEIGHT : !handler.isPigmentEditor() ? 114 + containerRows * 18 : PigmentEditor.HEIGHT;
         *///?}
 		this.inventoryLabelY = this.imageHeight - 94;
     }
@@ -58,6 +59,11 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     public void init(){
         super.init();
         ItemStack palette_itemStack=this.menu.palette;
+        if (menu.physical != null) {
+            inventoryLabelY = titleLabelY = -999;
+            physical = new PhysicalPalettePanel(menu, font, leftPos, topPos, this::sendSettings);
+            return;
+        }
         if (menu.isPigmentEditor()) {
             inventoryLabelY = titleLabelY = -999;
             pigments = new PigmentEditor(menu,
@@ -83,7 +89,9 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
         btn_rotate.y = (height/2) - 106;
 
         // Mode toggle - positioned to the right of rotate button, no label
-        PaletteMode[] modes = PaletteMode.values();
+        PaletteMode[] modes = {PaletteMode.RANDOM, PaletteMode.ROUND_ROBIN,
+                PaletteItem.getMode(palette_itemStack) == PaletteMode.GRADIENT ? PaletteMode.GRADIENT : PaletteMode.VERTICAL_GRADIENT,
+                PaletteMode.ORGANIC_PATCHES};
         Component[] modeLabels = Arrays.stream(modes).map(PaletteMode::label).toArray(Component[]::new);
         modeToggle = new CycleToggle<>(
             null,
@@ -131,6 +139,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     /*public void render(GuiGraphicsExtractor gui, int mouseX, int mouseY, float delta){
         super.render(gui, mouseX, mouseY, delta);
     *///?}
+        if (physical != null) { physical.draw(gui, mouseX, mouseY); return; }
         if (pigments != null) {
             pigments.draw(gui, mouseX, mouseY);
             return;
@@ -184,7 +193,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     /*@Override
     protected void renderBg(GuiGraphicsExtractor gui, float f, int i, int j) {
     *///?}
-        if (menu.isPigmentEditor()) return;
+        if (menu.physical != null || menu.isPigmentEditor()) return;
         int x = (width - imageWidth) / 2;
         int y = (height - imageHeight) / 2;
 
@@ -225,6 +234,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     /*public boolean mouseClicked(double mouseX, double mouseY, int button) {
         boolean hasShiftDown=hasShiftDown();
     *///?}
+        if (physical != null) return button == InputConstants.MOUSE_BUTTON_LEFT && physical.click((int)mouseX, (int)mouseY);
         if (pigments != null) return button == InputConstants.MOUSE_BUTTON_LEFT && pigments.click((int)mouseX, (int)mouseY);
         btn_rotate.click((int)mouseX, (int)mouseY);
         modeToggle.click((int)mouseX, (int)mouseY);
@@ -267,9 +277,16 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     }
     @Override
     //?if >= 1.21.11{
-    public boolean mouseReleased(MouseButtonEvent mouseButtonEvent){ return true; }
+    public boolean mouseReleased(MouseButtonEvent mouseButtonEvent){
+        if (physical != null && mouseButtonEvent.button() == InputConstants.MOUSE_BUTTON_LEFT)
+            physical.release((int)mouseButtonEvent.x(), (int)mouseButtonEvent.y());
+        return true;
+    }
     //?}else{
-    /*public boolean mouseReleased(double mouseX, double mouseY, int button){ return true; }
+    /*public boolean mouseReleased(double mouseX, double mouseY, int button){
+        if (physical != null && button == InputConstants.MOUSE_BUTTON_LEFT) physical.release((int)mouseX, (int)mouseY);
+        return true;
+    }
     *///?}
     @Override
     //?if >= 1.21.11{
@@ -281,7 +298,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     /*public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY){
     *///?}
         int menuButton = containerButton(button);
-        if (pigments != null || menuButton < 0) return true;
+        if (physical != null || pigments != null || menuButton < 0) return true;
         Slot slot = this.find_slot(mouseX, mouseY);
         if(slot!=null){
             Minecraft client=Minecraft.getInstance();

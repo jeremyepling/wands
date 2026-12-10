@@ -104,9 +104,10 @@ Each mode supports 4 actions. Cycle with **H**:
 
 ### Palette
 
-Store multiple block types and cycle through them while building.
+Sample a block face or add your own swatches, then equip the Palette in your offhand while building. Automatic palettes remember their recent samples. Save a separate Palette to keep a material combination and its placement settings.
 
-- **3 palette modes:** Random, Sequential (round robin), Gradient
+- **Placement patterns:** Random, Sequential, Organic Patches, and Gradient
+- **Gradient direction:** Vertical or Horizontal, with reversible swatch order
 - **Recipe:** 8 Item Frames + 1 Chest
 - Press **J** to open the palette menu, **P** to cycle palette mode
 

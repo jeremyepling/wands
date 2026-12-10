@@ -178,21 +178,22 @@ public class ClientNetworking {
         *///?}
     }
     public static void SendPosPacket(Direction side, BlockPos p1, BlockPos p2, Vec3 hit, long seed) {
+        int faces = Networking.encodeFaces(side, net.nicguzzo.wands.client.render.ClientRender.wand.palette.firstFace);
         //? if >= 1.20.5 {
         if(p1==null) return;
             //? if fabric {
-            ClientPlayNetworking.send( new Networking.PosPacket(side.ordinal(),p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
+            ClientPlayNetworking.send( new Networking.PosPacket(faces,p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
             //?}
             //? if neoforge {
             /*//? if >= 1.21.11 {
-            net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(new Networking.PosPacket(side.ordinal(),p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
+            net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(new Networking.PosPacket(faces,p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
             //?} else {
-            /^net.neoforged.neoforge.network.PacketDistributor.sendToServer(new Networking.PosPacket(side.ordinal(),p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
+            /^net.neoforged.neoforge.network.PacketDistributor.sendToServer(new Networking.PosPacket(faces,p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
             ^///?}
             *///?}
         //?}else{
         /*FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
-        packet.writeInt(side.ordinal());
+        packet.writeInt(faces);
         packet.writeBoolean(p1!=null);
         packet.writeBoolean(p2!=null);
         if(p1!=null)

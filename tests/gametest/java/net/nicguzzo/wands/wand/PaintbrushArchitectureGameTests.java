@@ -168,7 +168,6 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
         player.setItemInHand(InteractionHand.MAIN_HAND, brush);
         player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
         BlockPos base = first.east(width / 2 - 1);
-        BlockPos top = base.above(height - 1);
         BlockPos openTop = first.east(width - 2).above(height - 1);
         var bricks = Blocks.STONE_BRICKS.defaultBlockState();
         double source = lightness(bricks);
@@ -191,8 +190,10 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
             var advanced = PaintService.plan(player, lock);
             test.assertTrue(!simple.containsKey(openTop) && !advanced.containsKey(openTop),
                     "An uncovered top row cell should remain original in either Shadow mode");
-            double simpleDrop = source - lightness(simple.getOrDefault(top, bricks));
-            double advancedDrop = source - lightness(advanced.getOrDefault(top, bricks));
+            // A single covered brick may retain its original tone. Compare the darkest shade
+            // actually present on each wall, under the same half-width overhang.
+            double simpleDrop = source - simple.values().stream().mapToDouble(PaintbrushArchitectureGameTests::lightness).min().orElse(source);
+            double advancedDrop = source - advanced.values().stream().mapToDouble(PaintbrushArchitectureGameTests::lightness).min().orElse(source);
 
             press(player, WandKeys.PAINT_ADVANCED_PREVIOUS);
             test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.GRADIENT,

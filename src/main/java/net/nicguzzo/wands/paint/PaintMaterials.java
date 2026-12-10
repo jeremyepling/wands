@@ -1,6 +1,7 @@
 package net.nicguzzo.wands.paint;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -31,7 +32,7 @@ public final class PaintMaterials {
     public enum Distribution {
         RANDOM("item.wands.random"),
         ORGANIC_PATCHES("item.wands.organic_patches"),
-        VERTICAL_GRADIENT("item.wands.vertical_gradient");
+        VERTICAL_GRADIENT("item.wands.gradient");
 
         private final String key;
 
@@ -70,6 +71,10 @@ public final class PaintMaterials {
         public ItemStack materialAt(BlockPos cell, int minY, int maxY) {
             int index = brushMaterialIndex(distribution, weights, cell, minY, maxY);
             return index < 0 ? ItemStack.EMPTY : entries.get(index).copyWithCount(1);
+        }
+
+        int gradientAt(BlockPos pos, Direction axis, int min, int max, boolean reverse) {
+            return gradientIndex(weights, pos, axis, min, max, reverse);
         }
 
         ItemStack materialAt(double fraction) {
@@ -237,7 +242,7 @@ public final class PaintMaterials {
                 .flatMap(tag -> Compat.getString(tag, Compat.getBlockId(surface.getBlock()))).orElse("");
         ItemStack first = ItemStack.EMPTY;
         for (PaletteLocation location : palettes(player)) {
-            if (!PigmentPalette.matchesSource(location.stack(), surface.getBlock())) continue;
+            if (PaletteItem.isAutomatic(location.stack()) || !PigmentPalette.matchesSource(location.stack(), surface.getBlock())) continue;
             if (preferred.isEmpty() || preferred.equals(PaletteItem.getId(location.stack()))) return location.stack();
             if (first.isEmpty()) first = location.stack();
         }
@@ -333,7 +338,7 @@ public final class PaintMaterials {
     }
 
     public static List<ItemStack> personalPalettes(Player player) {
-        return palettes(player).stream().map(PaletteLocation::stack).filter(PigmentPalette::isPersonal).toList();
+        return palettes(player).stream().map(PaletteLocation::stack).filter(stack -> PigmentPalette.isPersonal(stack) && !PaletteItem.isAutomatic(stack)).toList();
     }
 
     public static void savePaletteEdits(Player player, ItemStack palette) {
@@ -455,6 +460,46 @@ public final class PaintMaterials {
             default -> value = materialValue(distribution, total, cell);
         }
         return weightedIndex(thresholds, value);
+    }
+
+    public static Direction gradientAxis(Direction face, boolean horizontal) {
+        if (!horizontal) return Direction.UP;
+        return face == null || face.getAxis() == Direction.Axis.Y ? Direction.EAST : face.getCounterClockWise();
+    }
+
+    public static Component gradientCaption(ItemStack palette, List<ItemStack> entries, Direction face) {
+        if (entries.isEmpty()) return Compat.literal("");
+        boolean reverse = PaletteItem.reversed(palette);
+        var axis = gradientAxis(face, PaletteItem.horizontal(palette));
+        return Compat.translatable("palette.wands.direction." + axis.getSerializedName()).append(" · ")
+                .append(entries.get(reverse ? entries.size()-1 : 0).getHoverName()).append(" → ")
+                .append(entries.get(reverse ? 0 : entries.size()-1).getHoverName());
+    }
+
+    public static int coordinate(BlockPos pos, Direction axis) {
+        return pos.get(axis.getAxis()) * axis.getAxisDirection().getStep();
+    }
+
+    public static int gradientIndex(int[] weights, BlockPos cell, Direction axis, int min, int max, boolean reverse) {
+        if (weights.length == 0) return -1;
+        int total = weights[weights.length - 1];
+        double tone = .5;
+        int dominant = -1;
+        if (max > min) {
+            int coordinate = coordinate(cell, axis);
+            double t = (coordinate - (double)min) / (max - (double)min);
+            if (t <= 0) tone = 0;
+            else if (t >= 1) tone = 1;
+            else {
+                dominant = weightedIndex(weights, Math.min(total - 1, (int)((reverse ? 1-t : t)*total)));
+                double share = (weights[dominant] - (dominant == 0 ? 0 : weights[dominant-1])) / (double)total;
+                double offset = OrganicBlend.gradientOffset(cell) * Math.min(share * 1.6, 8.0 / (max-min));
+                tone = Math.max(0, Math.min(1, t + offset));
+            }
+        }
+        int value = Math.min(total - 1, (int)((reverse ? 1-tone : tone) * total));
+        int index = weightedIndex(weights, value);
+        return dominant < 0 ? index : Math.max(dominant-1, Math.min(dominant+1, index));
     }
 
     private static int weightedIndex(int[] thresholds, int value) {

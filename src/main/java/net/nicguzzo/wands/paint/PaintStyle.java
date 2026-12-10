@@ -61,7 +61,8 @@ public enum PaintStyle {
         if (next == TEXTURE) next = RANDOM;
         do {
             next = values()[Math.floorMod(next.ordinal() + Integer.signum(step), TEXTURE.ordinal())];
-        } while (step != 0 && !vertical && next.requiresWall());
+        } while (step != 0 && !vertical && next.requiresWall()
+                && !(next == GRADIENT && !PaintMaterials.palette(player, brush).isEmpty()));
         var data = Compat.getTags(brush);
         data.remove(SIMPLE);
         if (next.ordinal() >= SHADOW.ordinal()) data.putInt(EFFECT, next.ordinal());

@@ -11,6 +11,7 @@ import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
 import net.minecraftforge.common.extensions.IForgeMenuType;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -18,6 +19,7 @@ import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
+import net.nicguzzo.wands.client.PaletteClientTooltip;
 import net.nicguzzo.wands.client.screens.BlueprintScreen;
 import net.nicguzzo.wands.client.screens.MagicBagScreen;
 import net.nicguzzo.wands.client.screens.PaletteScreen;
@@ -25,6 +27,7 @@ import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.BlueprintItem;
 import net.nicguzzo.wands.items.MagicBagItem;
 import net.nicguzzo.wands.items.PaletteItem;
+import net.nicguzzo.wands.items.PaletteTooltip;
 import net.nicguzzo.wands.items.WandItem;
 import net.nicguzzo.wands.menues.BlueprintMenu;
 import net.nicguzzo.wands.menues.MagicBagMenu;
@@ -194,7 +197,12 @@ public class ForgeEntrypoint {
     private static final class ClientEvents {
         static void register(IEventBus modBus) {
             modBus.addListener(ClientEvents::registerKeyMappings);
+            modBus.addListener(ClientEvents::registerTooltips);
             modBus.addListener(ClientEvents::onClientSetup);
+        }
+
+        private static void registerTooltips(RegisterClientTooltipComponentFactoriesEvent event) {
+            event.register(PaletteTooltip.class, PaletteClientTooltip::new);
         }
 
         private static void registerKeyMappings(net.minecraftforge.client.event.RegisterKeyMappingsEvent event) {

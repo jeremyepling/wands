@@ -19,6 +19,7 @@
     "MouseScrollMixin",
     "KeyMappingAccessor",
     "ItemRendererMixin",
+    "PaletteIconMixin",
     "LevelRendererMixin"
   ]
 }

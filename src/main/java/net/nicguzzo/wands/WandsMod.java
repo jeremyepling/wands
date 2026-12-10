@@ -168,7 +168,7 @@ public class WandsMod {
         ItemStack item_stack = player.getMainHandItem();
         ItemStack palette = null;
         if (player.containerMenu instanceof net.nicguzzo.wands.menues.PaletteMenu menu) {
-            if (menu.pigments != null) return;
+            if (menu.physical != null || menu.pigments != null) return;
             if (menu.stillValid(player) && menu.palette.getItem() instanceof PaletteItem) palette = menu.palette;
         } else if (!item_stack.isEmpty() && item_stack.getItem() instanceof PaletteItem) {
             palette = item_stack;

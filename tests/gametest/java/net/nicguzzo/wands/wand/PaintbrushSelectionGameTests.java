@@ -52,6 +52,60 @@ import java.util.Set;
 
 public class PaintbrushSelectionGameTests implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
+    public void lockedHorizontalGradientKeepsItsFloorDirectionWhenPlayerTurns(GameTestHelper test) {
+        var player = painter(test);
+        var level = test.getLevel();
+        var first = test.absolutePos(new BlockPos(1, 173, 1));
+        try {
+            var grid = new SimpleContainer(54);
+            grid.setItem(0, new ItemStack(Items.BRICKS));
+            grid.setItem(1, new ItemStack(Items.CALCITE));
+            var palette = item("palette");
+            PaletteItem.setInventory(palette, grid, level);
+            PaletteItem.setMode(palette, PaletteItem.PaletteMode.VERTICAL_GRADIENT);
+            PaletteItem.setHorizontal(palette, true);
+            player.setItemInHand(InteractionHand.OFF_HAND, palette);
+            var brush = player.getMainHandItem();
+            PaintMaterials.setDistribution(brush, PaintMaterials.Distribution.VERTICAL_GRADIENT);
+            for (int i = 0; i < 20; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+            test.assertTrue(PaintService.intensity(brush) == 100, "Expected full Gradient intensity");
+            for (int x = 0; x < 15; x++) for (int z = 0; z < 5; z++)
+                level.setBlockAndUpdate(first.offset(x, 0, z), Blocks.STONE.defaultBlockState());
+            var center = first.offset(7, 0, 2);
+            player.setPos(center.getX() + .5, center.getY() + 2, center.getZ() + .5);
+            player.setYRot(0);
+            player.setXRot(90);
+            var preview = PaintService.target(player, null);
+            test.assertTrue(preview != null && preview.face() == Direction.UP && preview.cells().size() == 75,
+                    "Expected the full exposed 15 by 5 floor with the crosshair on its center");
+            var before = PaintService.plan(player, preview);
+            test.assertTrue(before.size() == 75, "Horizontal Gradient must cover the full floor, got " + before.size());
+            for (int z = 0; z < 5; z++) {
+                var left = before.get(first.south(z));
+                var right = before.get(first.offset(14, 0, z));
+                test.assertTrue(left != null && right != null && ((left.is(Blocks.BRICKS) && right.is(Blocks.CALCITE))
+                                || (left.is(Blocks.CALCITE) && right.is(Blocks.BRICKS))),
+                        "The centered click should place opposite tones at the far ends of the floor");
+            }
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var lock = PlayerWand.get(player).paintLock;
+            test.assertTrue(lock != null, "Expected to lock the Gradient preview");
+            player.setYRot(90);
+            player.setXRot(0);
+            test.assertTrue(PaintService.plan(player, lock).equals(before), "Turning rotated the locked Gradient");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            for (var cell : before.entrySet())
+                test.assertTrue(level.getBlockState(cell.getKey()) == cell.getValue(),
+                        "Painted floor differs from its locked preview at " + cell.getKey());
+            test.succeed();
+        } finally {
+            for (int x = 0; x < 15; x++) for (int z = 0; z < 5; z++)
+                level.setBlockAndUpdate(first.offset(x, 0, z), Blocks.AIR.defaultBlockState());
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
     public void paintbrushUsesConfiguredChalkReach(GameTestHelper test) {
         var level = test.getLevel();
         var player = painter(test);
@@ -532,6 +586,32 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
         }
     }
 
+    private static BlockPos stageUndoTextureWall(GameTestHelper test, ServerPlayer player, BlockState wall) {
+        var level = test.getLevel();
+        var nominal = test.absolutePos(new BlockPos(2, 103, 3));
+        int best = 0;
+        // A covered cell can still resolve to an unsuitable material. Stage the undo case where
+        // the actual default brush can change at least two cells and leave part of the wall untouched.
+        for (int attempt = 0; attempt < 65; attempt++) {
+            int rise = (attempt + 1) / 2;
+            var first = attempt % 2 == 0 ? nominal.below(rise) : nominal.above(rise);
+            if (!OrganicBlendGameTests.hasMixedTextureCoverage(first, 8, 6, 20)) continue;
+            for (int x = 0; x < 8; x++) for (int y = 0; y < 6; y++)
+                level.setBlockAndUpdate(first.east(x).above(y), wall);
+            aim(player, first);
+            var selection = PaintService.target(player, null);
+            if (selection != null && selection.face() == Direction.NORTH && selection.cells().size() == 48) {
+                int changed = PaintService.plan(player, selection).size();
+                if (changed >= 2 && changed < 48) return first;
+                best = Math.max(best, changed);
+            }
+            for (int x = 0; x < 8; x++) for (int y = 0; y < 6; y++)
+                level.setBlockAndUpdate(first.east(x).above(y), Blocks.AIR.defaultBlockState());
+        }
+        test.fail("Could not stage a multi-block partial 20% Texture stroke near " + nominal + "; largest plan was " + best);
+        return nominal;
+    }
+
     private static BlockPos textureWallOrigin(GameTestHelper test) {
         var nominal = test.absolutePos(new BlockPos(2, 103, 3));
         int amount = PaintStyle.TEXTURE.amount(item("paintbrush"));
@@ -868,9 +948,9 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
         var level = test.getLevel();
         var player = painter(test);
         var wand = PlayerWand.get(player);
-        var first = textureWallOrigin(test);
-        var older = first.west(3);
         var wall = Blocks.STONE_BRICKS.defaultBlockState();
+        var first = stageUndoTextureWall(test, player, wall);
+        var older = first.west(3);
         var brush = player.getMainHandItem();
         try {
             level.setBlockAndUpdate(older, Blocks.STONE.defaultBlockState());
@@ -893,7 +973,6 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
                 for (int y = 0; y < 6; y++) {
                     var pos = first.east(x).above(y);
                     cells.add(pos);
-                    level.setBlockAndUpdate(pos, wall);
                 }
             }
             aim(player, first);
@@ -902,8 +981,8 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             test.assertTrue(firstLock != null && firstLock.cells().size() == 48,
                     "Initial lock should capture the 48-block wall");
             var firstPlan = PaintService.plan(player, firstLock);
-            test.assertTrue(!firstPlan.isEmpty() && firstPlan.size() < 48,
-                    "Default Texture amount should preview a multi-block partial stroke");
+            test.assertTrue(PaintStyle.TEXTURE.amount(brush, firstLock) == 20 && firstPlan.size() >= 2 && firstPlan.size() < 48,
+                    "Expected a partial multi-block stroke at 20% Texture, got " + firstPlan.size() + " cells at " + first);
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
             for (BlockPos cell : cells) {
                 test.assertTrue(level.getBlockState(cell) == firstPlan.getOrDefault(cell, wall),

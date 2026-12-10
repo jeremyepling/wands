@@ -19,6 +19,8 @@ import net.nicguzzo.wands.paint.PaintMaterials;
 import net.nicguzzo.wands.paint.PigmentPalette;
 import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.menues.PaletteMenuData;
+import net.nicguzzo.wands.menues.PhysicalPaletteEditor;
+import net.nicguzzo.wands.paint.Pigments;
 import net.nicguzzo.wands.paint.PaintStyle;
 import net.nicguzzo.wands.paint.TonalPalette;
 import net.minecraft.world.level.block.Blocks;
@@ -197,6 +199,37 @@ public class PaintMaterialsGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
+    public void orderedGradientHasDominantRegionsAndAnInterlockingEdge(GameTestHelper test) {
+        int[] weights = {1, 2};
+        int[] stoneByRow = new int[31];
+        int neighboringChanges = 0;
+        int mixedPairCount = 0;
+        for (int row = 0; row < stoneByRow.length; row++) {
+            int changes = 0;
+            boolean previousStone = false;
+            for (int x = -32; x < 32; x++) {
+                int tone = PaintMaterials.gradientIndex(weights, new BlockPos(x, 50 + row, -13), Direction.UP, 50, 80, false);
+                test.assertTrue(tone == 0 || tone == 1, "Gradient selected a missing swatch");
+                boolean stone = tone == 0;
+                if (stone) stoneByRow[row]++;
+                if (x > -32 && previousStone != stone) changes++;
+                previousStone = stone;
+            }
+            if (stoneByRow[row] != 0 && stoneByRow[row] != 64) {
+                neighboringChanges += changes;
+                mixedPairCount += 63;
+            }
+        }
+        test.assertTrue(stoneByRow[0] == 64 && stoneByRow[30] == 0
+                        && stoneByRow[7] > 48 && stoneByRow[23] < 16,
+                "Both ends should remain dominated by their ordered tone: " + Arrays.toString(stoneByRow));
+        test.assertTrue(mixedPairCount >= 2 * 63 && neighboringChanges * 3 < mixedPairCount,
+                "The transition must extend over multiple rows with most neighboring cells sharing a tone: "
+                        + neighboringChanges + " changes among " + mixedPairCount + " adjacent cells");
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
     public void tonalOrderAndAccentAreExplicit(GameTestHelper test) {
         var player = test.makeMockServerPlayerInLevel();
         var brush = item("paintbrush");
@@ -292,6 +325,133 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         test.assertTrue(reopened.swatches().equals(original) && PaintMaterials.savePigments(player, saved, reopened)
                         && PigmentPalette.tones(Compat.get_shulker_contents(shulker).get(4)).equals(original),
                 "Reset must restore and persist the automatic suggestion to the same personal Palette");
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void physicalPaletteSaveRetriesWithoutSpendingOrReplacingTheOriginal(GameTestHelper test) {
+        var player = test.makeMockServerPlayerInLevel();
+        player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+        var automatic = item("palette");
+        PaletteItem.setMode(automatic, PaletteItem.PaletteMode.VERTICAL_GRADIENT);
+
+        var stock = new ItemStack(Items.BRICKS, 11);
+        stock.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal("Facade reserve"));
+        var inv = player.getInventory();
+        for (int slot = 0; slot < 36; slot++) inv.setItem(slot, new ItemStack(Items.STICK, 64));
+        player.setItemInHand(InteractionHand.MAIN_HAND, automatic);
+        player.setItemInHand(InteractionHand.OFF_HAND, stock);
+        var menu = sample(test, player, Blocks.BRICKS.defaultBlockState());
+        var tones = menu.physical.swatches().stream().map(ItemStack::getItem).toList();
+        menu.clickMenuButton(player, PhysicalPaletteEditor.AXIS);
+        menu.clickMenuButton(player, PhysicalPaletteEditor.REVERSE);
+        var before = Compat.ItemStack_save(automatic, test.getLevel());
+        menu.clickMenuButton(player, PhysicalPaletteEditor.SAVE_NEW);
+        test.assertTrue(player.containerMenu == menu && player.getMainHandItem() == automatic
+                        && before.equals(Compat.ItemStack_save(automatic, test.getLevel()))
+                        && menu.physical.swatches().stream().map(ItemStack::getItem).toList().equals(tones)
+                        && inv.countItem(automatic.getItem()) == 1 && stock.getCount() == 11,
+                "Saving to a full inventory must leave the held Palette, its draft, and the named material intact");
+        inv.setItem(8, ItemStack.EMPTY);
+        menu.clickMenuButton(player, PhysicalPaletteEditor.SAVE_NEW);
+        var saved = inv.getItem(8);
+        test.assertTrue(saved.getItem() instanceof PaletteItem && !PaletteItem.isAutomatic(saved)
+                        && inv.countItem(automatic.getItem()) == 2 && PaletteItem.isAutomatic(automatic)
+                        && before.equals(Compat.ItemStack_save(automatic, test.getLevel())),
+                "After freeing one slot, exactly one separate Saved Palette should appear there");
+        var grid = PaletteItem.getInventory(saved, test.getLevel());
+        var persisted = new java.util.ArrayList<Item>();
+        for (int i = 0; i < grid.getContainerSize(); i++) if (!grid.getItem(i).isEmpty()) persisted.add(grid.getItem(i).getItem());
+        test.assertTrue(persisted.equals(tones) && PaletteItem.getMode(saved) == PaletteItem.PaletteMode.VERTICAL_GRADIENT
+                        && PaletteItem.horizontal(saved) && PaletteItem.reversed(saved)
+                        && player.getOffhandItem() == stock && stock.getCount() == 11
+                        && stock.getHoverName().getString().equals("Facade reserve")
+                        && test.getLevel().getBlockState(test.absolutePos(new BlockPos(1, 2, 1))).is(Blocks.BRICKS),
+                "Save must preserve the entire visible Gradient and keep the sampled block and stock in place");
+        test.succeed();
+    }
+
+    private static PaletteMenu sample(GameTestHelper test, net.minecraft.server.level.ServerPlayer player,
+                                      net.minecraft.world.level.block.state.BlockState state) {
+        var pos = test.absolutePos(new BlockPos(1, 2, 1));
+        test.getLevel().setBlockAndUpdate(pos, state);
+        var face = Direction.NORTH;
+        var hit = new net.minecraft.world.phys.BlockHitResult(
+                net.minecraft.world.phys.Vec3.atCenterOf(pos).add(0, 0, -.5), face, pos, false);
+        var context = new net.minecraft.world.item.context.UseOnContext(player, InteractionHand.MAIN_HAND, hit);
+        player.getMainHandItem().getItem().useOn(context);
+        test.assertTrue(player.containerMenu instanceof PaletteMenu, "Using the mainhand Palette should open its editor");
+        var menu = (PaletteMenu) player.containerMenu;
+        test.assertTrue(menu.physical != null && Pigments.appearance(state, face).equals(menu.physical.source),
+                "The physical editor should immediately show the sampled face");
+        return menu;
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void physicalPaletteRemembersOnlyItsRecentFacesAfterSerialization(GameTestHelper test) {
+        var player = test.makeMockServerPlayerInLevel();
+        var automatic = item("palette");
+        player.setItemInHand(InteractionHand.MAIN_HAND, automatic);
+        var materials = java.util.List.of(Blocks.STONE, Blocks.BRICKS, Blocks.DIRT, Blocks.CLAY, Blocks.CALCITE,
+                Blocks.TUFF, Blocks.OAK_LOG, Blocks.OAK_PLANKS, Blocks.SPRUCE_PLANKS, Blocks.GRANITE,
+                Blocks.DIORITE, Blocks.ANDESITE, Blocks.DEEPSLATE, Blocks.MOSS_BLOCK);
+        var newestFirst = new java.util.ArrayList<Pigments.Face>();
+        for (var block : materials) {
+            var menu = sample(test, player, block.defaultBlockState());
+            newestFirst.add(0, Pigments.appearance(block.defaultBlockState(), Direction.NORTH));
+            if (newestFirst.size() > 12) newestFirst.remove(12);
+            test.assertTrue(menu.physical.history().equals(newestFirst), "Wrong recent faces after sampling " + block);
+            player.closeContainer();
+        }
+        var restored = Compat.ItemStack_read(Compat.ItemStack_save(automatic, test.getLevel()), test.getLevel()).orElseThrow();
+        player.setItemInHand(InteractionHand.MAIN_HAND, restored);
+        PaletteItem.openPaletteMenu(player);
+        var menu = (PaletteMenu) player.containerMenu;
+        menu.clickMenuButton(player, PhysicalPaletteEditor.HISTORY);
+        test.assertTrue(menu.physical.choices().equals(newestFirst), "History should survive a serialized item round trip");
+        var oldest = newestFirst.get(11);
+        menu.clickMenuButton(player, 11);
+        var recalled = (PaletteMenu) player.containerMenu;
+        test.assertTrue(oldest.equals(recalled.physical.source) && recalled.physical.history().size() == 12
+                        && recalled.physical.history().get(0).equals(oldest)
+                        && recalled.physical.history().stream().distinct().count() == 12,
+                "Recalling the oldest visible sample should restore that face and promote it without duplication");
+        player.closeContainer();
+        player.setItemInHand(InteractionHand.MAIN_HAND, item("palette"));
+        PaletteItem.openPaletteMenu(player);
+        test.assertTrue(((PaletteMenu) player.containerMenu).physical.history().isEmpty(),
+                "Sampling on one Palette must not populate a separate item");
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void manualPaletteCopiesNamedSwatchesAndPreservesTheirMaterial(GameTestHelper test) {
+        var player = test.makeMockServerPlayerInLevel();
+        player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+        var held = item("palette");
+        var reserve = new ItemStack(Items.BRICKS, 19);
+        reserve.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal("Batch 17"));
+        player.setItemInHand(InteractionHand.MAIN_HAND, held);
+        player.getInventory().setItem(5, reserve);
+        player.getInventory().setItem(6, new ItemStack(Items.CALCITE, 4));
+        PaletteItem.openPaletteMenu(player);
+        var menu = (PaletteMenu) player.containerMenu;
+        test.assertTrue(menu.physical.swatches().isEmpty(), "Fresh Palette should open an empty manual draft");
+        menu.clickMenuButton(player, PhysicalPaletteEditor.INVENTORY + 5);
+        menu.clickMenuButton(player, PhysicalPaletteEditor.MORE);
+        menu.clickMenuButton(player, PhysicalPaletteEditor.INVENTORY + 6);
+        menu.clickMenuButton(player, PhysicalPaletteEditor.LEFT);
+        menu.clickMenuButton(player, PhysicalPaletteEditor.SAVE);
+        var slots = PaletteItem.getInventory(held, test.getLevel());
+        test.assertTrue(!PaletteItem.isAutomatic(held) && slots.getItem(0).is(Items.CALCITE)
+                        && slots.getItem(1).is(Items.BRICKS) && slots.getItem(1).getCount() == 2
+                        && slots.getItem(1).getHoverName().getString().equals("Batch 17"),
+                "The manual Saved Palette should keep its edited order, weight, and sample components");
+        test.assertTrue(player.getInventory().countItem(held.getItem()) == 1
+                        && player.getInventory().getItem(5) == reserve && reserve.getCount() == 19
+                        && reserve.getHoverName().getString().equals("Batch 17")
+                        && player.getInventory().getItem(6).getCount() == 4,
+                "Saving the manual draft must preserve the named physical material and keep a single Palette");
         test.succeed();
     }
 

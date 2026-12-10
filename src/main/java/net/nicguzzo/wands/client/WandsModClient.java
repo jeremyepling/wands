@@ -113,6 +113,7 @@ public class WandsModClient {
     static final String k = "key.wands.";
 
     public static void initialize() {
+        PaletteItem.tooltipLevel = () -> Minecraft.getInstance().level;
         if (!keys.isEmpty()) return;
 
         wand_menu_km = Compat.newKeyMapping(k + "wand_menu", wand_menu_key, tab);
@@ -249,7 +250,9 @@ public class WandsModClient {
                 // A quick brush shortcut can be released between two raw input polls.
                 boolean brushTap = !pressed && (key == WandsMod.WandKeys.PALETTE_MENU || key == WandsMod.WandKeys.CLEAR
                         || key == WandsMod.WandKeys.UNDO) && PaintClient.equipped(client) && km.consumeClick();
-                if ((pressed && !wasPressed) || brushTap) {
+                boolean paletteTap = !pressed && key == WandsMod.WandKeys.PALETTE_MENU
+                        && (holdingPalette || holdingOffhandPalette) && km.consumeClick();
+                if ((pressed && !wasPressed) || brushTap || paletteTap) {
                     if (PaintClient.key(client, key)) continue;
                     // Skip keys consumed by ModeSelector, BlueprintCarousel, or client-only Handbook
                     if (key == WandsMod.WandKeys.HANDBOOK || ModeSelectorScreen.consumesKey(key) || BlueprintCarouselScreen.consumesKey(key)) continue;
@@ -632,6 +635,10 @@ public class WandsModClient {
                     if (showCyclePalette) lineCount++;
                     lineCount++; // Settings
 
+                    String gradient = paletteItems.isEmpty() || PaletteItem.getMode(paletteStack) != PaletteItem.PaletteMode.VERTICAL_GRADIENT ? ""
+                            : net.nicguzzo.wands.paint.PaintMaterials.gradientCaption(paletteStack, paletteItems,
+                                    ClientRender.wand.palette.gradientFace(ClientRender.wand)).getString();
+                    if (!gradient.isEmpty()) lineCount++;
                     // Calculate max width
                     String modeText = modeStr + " [" + modeKey + ", hold " + modeKey + "]";
                     String actionText = showAction ? actionStr + " [" + actionKey + "]" : "";
@@ -641,7 +648,7 @@ public class WandsModClient {
                     String movePinText = movePinStr + " [" + arrowKeys + ", " + vertKeys + "]";
                     String settingsText = settingsStr + " [" + settingsKey + "]";
 
-                    int maxWidth = font.width(modeText);
+                    int maxWidth = Math.max(font.width(modeText), font.width(gradient));
                     if (showAction) maxWidth = Math.max(maxWidth, font.width(actionText));
                     if (isFull && !orientText.isEmpty()) maxWidth = Math.max(maxWidth, font.width(orientText));
                     if (showRotation) maxWidth = Math.max(maxWidth, font.width(rotLabel + " [" + getKeyName(WandsMod.WandKeys.ROTATE) + "]"));
@@ -669,6 +676,10 @@ public class WandsModClient {
                     // Palette grid (above text)
                     currentY += renderPaletteGrid(gui, paletteItems, hudX, currentY, paletteCols, paletteGridH);
 
+                    if (!gradient.isEmpty()) {
+                        gui.text(font, gradient, hudX, currentY, 0xFFF5E7CA, true);
+                        currentY += lineSpacing;
+                    }
                     // Mode [V, hold V]
                     drawHudValueWithHint(gui, font, modeStr, modeKey + ", hold " + modeKey, hudX, currentY);
                     currentY += lineSpacing;

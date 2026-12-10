@@ -52,6 +52,21 @@ public final class Pigments {
 
     private Pigments() {}
 
+    /** Convert measured OKLab swatches to sRGB for the item tint. */
+    public static int rgb(Face face) {
+        double l = Math.pow(face.l() + .3963377774 * face.a() + .2158037573 * face.b(), 3);
+        double m = Math.pow(face.l() - .1055613458 * face.a() - .0638541728 * face.b(), 3);
+        double s = Math.pow(face.l() - .0894841775 * face.a() - 1.291485548 * face.b(), 3);
+        return channel(4.0767416621*l - 3.3077115913*m + .2309699292*s) << 16
+                | channel(-1.2684380046*l + 2.6097574011*m - .3413193965*s) << 8
+                | channel(-.0041960863*l - .7034186147*m + 1.707614701*s);
+    }
+
+    private static int channel(double linear) {
+        double srgb = linear <= .0031308 ? 12.92 * linear : 1.055 * Math.pow(linear, 1 / 2.4) - .055;
+        return (int)Math.round(255 * Math.max(0, Math.min(1, srgb)));
+    }
+
     /** Returns null for an unmeasured face. Never substitutes another face of a directional model. */
     public static Face appearance(BlockState state, Direction normal) {
         if (state == null || normal == null) return null;

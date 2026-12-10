@@ -277,19 +277,28 @@ public final class PaintService {
         int intensity = intensity(brush);
         if (intensity == 0 || ramp == null && materials.isEmpty()) return Map.of();
         if (selection.cells().isEmpty()) return Map.of();
-        int minY = selection.cells().get(0).getY();
-        int maxY = minY;
+        boolean personalGradient = source.getItem() instanceof net.nicguzzo.wands.items.PaletteItem
+                && materials.distribution() == PaintMaterials.Distribution.VERTICAL_GRADIENT && !materials.isEmpty();
+        Direction axis = PaintMaterials.gradientAxis(selection.face(), personalGradient
+                && net.nicguzzo.wands.items.PaletteItem.horizontal(source));
+        int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
         for (BlockPos pos : selection.cells()) {
-            minY = Math.min(minY, pos.getY());
-            maxY = Math.max(maxY, pos.getY());
+            int coordinate = PaintMaterials.coordinate(pos, axis);
+            minY = Math.min(minY, coordinate);
+            maxY = Math.max(maxY, coordinate);
         }
-        if (materials.distribution() == PaintMaterials.Distribution.VERTICAL_GRADIENT
+        if (!personalGradient && materials.distribution() == PaintMaterials.Distribution.VERTICAL_GRADIENT
                 && selection.face().getAxis() == Direction.Axis.Y) return Map.of();
         Map<BlockPos, BlockState> changes = new LinkedHashMap<>();
         for (BlockPos pos : selection.cells()) {
             if (!PaintMaterials.affects(pos, intensity)
                     || !selection.stillEligible(level, pos)) continue;
-            if (ramp != null) {
+            if (personalGradient) {
+                int index = materials.gradientAt(pos, axis, minY, maxY, net.nicguzzo.wands.items.PaletteItem.reversed(source));
+                if (ramp != null && ramp.states().size() == materials.entries().size())
+                    addChange(level, selection, changes, pos, ramp.states().get(index));
+                else addMaterial(level, selection, changes, pos, materials.entries().get(index));
+            } else if (ramp != null) {
                 var surface = Pigments.appearance(level.getBlockState(pos), selection.face());
                 addChange(level, selection, changes, pos, ramp.ordinary(pos, surface, materials.distribution(), minY, maxY));
             } else {

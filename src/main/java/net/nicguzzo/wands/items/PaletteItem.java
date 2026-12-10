@@ -52,7 +52,7 @@ public class PaletteItem extends Item {
         ROUND_ROBIN("item.wands.round_robin", "round_robin"),
         GRADIENT("item.wands.gradient", "gradient"),
         ORGANIC_PATCHES("item.wands.organic_patches", "organic_patches"),
-        VERTICAL_GRADIENT("item.wands.vertical_gradient", "vertical_gradient");
+        VERTICAL_GRADIENT("item.wands.gradient", "vertical_gradient");
 
         private final String labelKey;
         private final String helpKey;
@@ -94,6 +94,12 @@ public class PaletteItem extends Item {
     /*public void inventoryTick(ItemStack stack, Level level, Entity owner, int slot, boolean selected) {
         if (level.isClientSide()) return;
     *///?}
+        if (!isAutomatic(stack) && !Compat.getTags(stack).contains("PaletteColors")) {
+            var grid = getInventory(stack, level);
+            var items = new ArrayList<ItemStack>();
+            for (int i = 0; i < grid.getContainerSize(); i++) if (!grid.getItem(i).isEmpty()) items.add(grid.getItem(i));
+            updateAppearance(stack, items, level);
+        }
         if (owner instanceof Player player && player.getOffhandItem() != stack) {
             setScopedOffhand(stack, false);
         }
@@ -109,67 +115,83 @@ public class PaletteItem extends Item {
     //? if >= 1.21.11 {
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext tooltipContext, TooltipDisplay tooltipDisplay, Consumer<Component> consumer, TooltipFlag tooltipFlag) {
-        //Level level= ClientUtils.getClientLevelSafe();
-        Level level= null;
-        if (level == null) return;
+        consumer.accept(status(stack));
     //? } else {
-    
-/*//? if >= 1.21.1 {
+    /*//? if >= 1.21.1 {
     @Override
-    public void appendHoverText(ItemStack stack, TooltipContext tooltipContext, List<Component> list, TooltipFlag tooltipFlag) {
-        //Level level= ClientUtils.getClientLevelSafe();
-        Level level= null;
-        if (level == null) return;
-//? } else {
+    public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> lines, TooltipFlag flag) {
+    //? } else {
     /^@Override
-    public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> list, TooltipFlag tooltipFlag){
-^///? }
-
-*///? }
-        //? if >= 1.21.11 {
-        Consumer<Component> addLine = consumer;
-        //? } else {
-        
-        /*Consumer<Component> addLine = list::add;
-        
-        *///? }
-
-        CompoundTag tag = Compat.getTags(stack);
-        Optional<ListTag> inventory = Compat.getList(tag,"Palette");//10 COMPOUND
-        if(inventory.isPresent()) {
-            int s = inventory.get().size();
-            for (int i = 0; i < s; i++) {
-                ItemStack stack2 = ItemStack.EMPTY;
-                Optional<CompoundTag> block_ct=Compat.getCompound(tag,"Block");
-                if (block_ct.isPresent()) {
-                    Optional<ItemStack> is2 = Compat.ItemStack_read(block_ct.get(),level);
-                    if (is2.isPresent()) {
-                        stack2 = is2.get();
-                    }
-                }
-                if (!stack2.isEmpty()) {
-                    addLine.accept(Component.translatable(stack2.getItem().getDescriptionId()).withStyle(ChatFormatting.GREEN));
-                }
-            }
-        }
-        addLine.accept(Compat.translatable("key.wands.wand_mode").append(Compat.literal(": ")).append(getModeName(stack)).withStyle(ChatFormatting.GRAY));
-        boolean rotate = Compat.getBoolean(tag,"rotate").orElse(false);
-        addLine.accept(Compat.translatable("tooltip.wands.palette.rotate").append(Compat.literal(": " + (rotate ? "On" : "Off"))).withStyle(ChatFormatting.GRAY));
+    public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> lines, TooltipFlag flag) {
+    ^///? }
+        lines.add(status(stack));
+    *///? }
     }
 
+    private static Component status(ItemStack stack) {
+        var source = Compat.getCompound(Compat.getTags(stack), "PigmentSource")
+                .map(net.nicguzzo.wands.paint.PigmentPalette::read).orElse(null);
+        var text = Compat.translatable(isAutomatic(stack) ? "palette.wands.automatic" : "palette.wands.saved")
+                .append(" · ").append(getModeName(stack));
+        if (source != null) text.append(" · ").append(net.nicguzzo.wands.paint.Pigments.state(source).getBlock().getName());
+        return text.withStyle(ChatFormatting.GRAY);
+    }
+
+    @Override
+    public boolean isFoil(ItemStack stack) { return isAutomatic(stack) || super.isFoil(stack); }
+
+    public static boolean isAutomatic(ItemStack stack) {
+        if (stack == null || !(stack.getItem() instanceof PaletteItem)) return false;
+        CompoundTag tag = Compat.getTags(stack);
+        return tag.contains("PaletteAutomatic") || !tag.contains("Palette") && !tag.contains("PigmentSource");
+    }
+
+    public static boolean horizontal(ItemStack stack) { return flag(stack, "PaletteHorizontal"); }
+    public static boolean reversed(ItemStack stack) { return flag(stack, "PaletteReverse"); }
+    private static boolean flag(ItemStack stack, String key) {
+        return Compat.getBoolean(Compat.getTags(stack), key).orElse(false);
+    }
+    public static void setHorizontal(ItemStack stack, boolean value) { setFlag(stack, "PaletteHorizontal", value); }
+    public static void setReverse(ItemStack stack, boolean value) { setFlag(stack, "PaletteReverse", value); }
+    private static void setFlag(ItemStack stack, String key, boolean value) {
+        var tag = Compat.getTags(stack);
+        tag.putBoolean(key, value);
+        Compat.saveCustomData(stack, tag);
+    }
+
+    public static java.util.function.Supplier<Level> tooltipLevel = () -> null;
+
+    public static void updateAppearance(ItemStack stack, List<ItemStack> entries, Level level) {
+        var colors = new ArrayList<Integer>();
+        var tones = net.nicguzzo.wands.paint.PigmentPalette.tones(stack);
+        for (int i = 0; i < Math.min(3, entries.size()); i++) {
+            int index = entries.size() < 4 ? i : i * (entries.size() - 1) / 2;
+            var state = net.minecraft.world.level.block.Block.byItem(entries.get(index).getItem()).defaultBlockState();
+            var face = index < tones.size() ? tones.get(index)
+                    : net.nicguzzo.wands.paint.Pigments.appearance(state, net.minecraft.core.Direction.NORTH);
+            int rgb = face == null ? state.getMapColor(level, net.minecraft.core.BlockPos.ZERO).col
+                    : net.nicguzzo.wands.paint.Pigments.rgb(face);
+            colors.add(0xFF000000 | rgb);
+        }
+        var tag = Compat.getTags(stack);
+        tag.putIntArray("PaletteColors", colors.stream().mapToInt(Integer::intValue).toArray());
+        Compat.saveCustomData(stack, tag);
+        //?if >=1.21.11 {
+        var model = stack.getOrDefault(DataComponents.CUSTOM_MODEL_DATA, net.minecraft.world.item.component.CustomModelData.EMPTY);
+        stack.set(DataComponents.CUSTOM_MODEL_DATA, new net.minecraft.world.item.component.CustomModelData(
+                java.util.List.of((float)colors.size()), model.flags(), model.strings(), colors));
+        //?}
+    }
 
     @Override
     public Optional<TooltipComponent> getTooltipImage(ItemStack stack) {
-        //Level level= ClientUtils.getClientLevelSafe();
-        Level level= null;
+        Level level = tooltipLevel.get();
         if (level == null) return Optional.empty();
         SimpleContainer inv = getInventory(stack, level);
         List<ItemStack> items = new ArrayList<>();
         for (int i = 0; i < inv.getContainerSize(); i++) {
-            ItemStack s = inv.getItem(i);
-            if (!s.isEmpty()) {
-                items.add(s);
-            }
+            ItemStack swatch = inv.getItem(i);
+            if (!swatch.isEmpty()) items.add(swatch);
         }
         if (items.isEmpty()) return Optional.empty();
         return Optional.of(new PaletteTooltip(items));
@@ -212,9 +234,7 @@ public class PaletteItem extends Item {
             }else{
                 tag.putInt("gradient_height", 1);
             }
-            //? if >= 1.20.5 {
-            CustomData.set(DataComponents.CUSTOM_DATA, stack, tag);
-            //? }
+            Compat.saveCustomData(stack, tag);
         }
     }
 
@@ -223,15 +243,18 @@ public class PaletteItem extends Item {
             CompoundTag tag = Compat.getTags(stack);
             boolean rotate = Compat.getBoolean(tag,"rotate").orElse(false);
             tag.putBoolean("rotate", !rotate);
-            //? if >= 1.20.5 {
-            CustomData.set(DataComponents.CUSTOM_DATA, stack, tag);
-            //? }
+            Compat.saveCustomData(stack, tag);
         }
     }
 
     static public void nextMode(ItemStack stack) {
-        PaletteMode[] modes = PaletteMode.values();
-        setMode(stack, modes[(getMode(stack).ordinal() + 1) % modes.length]);
+        if (getMode(stack) == PaletteMode.GRADIENT) setFlag(stack, "PaletteHeightBands", true);
+        setMode(stack, switch (getMode(stack)) {
+            case RANDOM -> PaletteMode.ROUND_ROBIN;
+            case ROUND_ROBIN -> flag(stack, "PaletteHeightBands") ? PaletteMode.GRADIENT : PaletteMode.VERTICAL_GRADIENT;
+            case GRADIENT, VERTICAL_GRADIENT -> PaletteMode.ORGANIC_PATCHES;
+            case ORGANIC_PATCHES -> PaletteMode.RANDOM;
+        });
     }
 
     public static String getId(ItemStack stack) {
@@ -255,9 +278,7 @@ public class PaletteItem extends Item {
         if (stack != null && !stack.isEmpty()) {
             CompoundTag tag = Compat.getTags(stack);
             tag.putInt("mode", mode.ordinal());
-            //? if >= 1.20.5 {
-            CustomData.set(DataComponents.CUSTOM_DATA, stack, tag);
-            //? }
+            Compat.saveCustomData(stack, tag);
         }
     }
 
@@ -272,9 +293,20 @@ public class PaletteItem extends Item {
             palette = off;
         }
         if (palette != null && player instanceof ServerPlayer) {
-            Compat.open_menu((ServerPlayer) player, palette, 1);
+            net.nicguzzo.wands.menues.PhysicalPaletteEditor.open((ServerPlayer) player, palette, null);
         }
         return palette != null;
+    }
+
+    @Override
+    public InteractionResult useOn(net.minecraft.world.item.context.UseOnContext context) {
+        if (context.getHand() != InteractionHand.MAIN_HAND || context.getPlayer() == null) return InteractionResult.PASS;
+        var state = context.getLevel().getBlockState(context.getClickedPos());
+        var face = net.nicguzzo.wands.paint.Pigments.appearance(state, context.getClickedFace());
+        if (face == null) return InteractionResult.PASS;
+        if (context.getPlayer() instanceof ServerPlayer player)
+            net.nicguzzo.wands.menues.PhysicalPaletteEditor.open(player, context.getItemInHand(), face);
+        return InteractionResult.SUCCESS;
     }
 
     @Override
@@ -336,9 +368,7 @@ public class PaletteItem extends Item {
                 }
             }
             tag.put("Palette", inventory_tag);
-            //? if >= 1.20.5 {
-            CustomData.set(DataComponents.CUSTOM_DATA, stack, tag);
-            //? }
+            Compat.saveCustomData(stack, tag);
 
         }
     }

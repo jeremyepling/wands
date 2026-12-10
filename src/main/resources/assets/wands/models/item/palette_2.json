@@ -1,0 +1,8 @@
+{
+  "parent": "item/handheld",
+  "textures": {
+    "layer0": "wands:item/palette",
+    "layer1": "wands:item/palette_swatch_0",
+    "layer2": "wands:item/palette_swatch_1"
+  }
+}

@@ -450,7 +450,14 @@ public final class PaintClient {
                 int height = 1 + Math.abs(normal == Direction.Axis.Y ? a.getZ() - b.getZ() : a.getY() - b.getY());
                 title = Compat.translatable("paint.wands.dimensions", mode, width, height);
             }
-            if (style.requiresWall() && selected.face().getAxis() == Direction.Axis.Y) {
+            ItemStack source = previewPalette;
+            boolean savedGradient = style == PaintStyle.GRADIENT && source.getItem() instanceof net.nicguzzo.wands.items.PaletteItem
+                    && !material.entries().isEmpty();
+            if (savedGradient) {
+                y -= 11;
+                draw(gui, mc, PaintMaterials.gradientCaption(source, material.entries(), selected.face()), y, TEXT);
+            }
+            if (!savedGradient && style.requiresWall() && selected.face().getAxis() == Direction.Axis.Y) {
                 y -= 11;
                 draw(gui, mc, Compat.translatable(style.architectural() ? "paint.wands.effect_wall" : "paint.wands.gradient_wall"), y, WARNING);
             } else if (selected.capped()) {
