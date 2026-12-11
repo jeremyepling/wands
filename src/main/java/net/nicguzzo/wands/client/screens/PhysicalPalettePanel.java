@@ -29,9 +29,9 @@ final class PhysicalPalettePanel {
     private static final int SWATCHES_PER_PAGE = 8, SWATCH_TOP = 55, SWATCH_SIZE = 18;
     private static final int DETAILS_TOP = 79, FOOTER_TOP = 172;
     private static final int DROPDOWN_TOP = 33, OPTION_TOP = 52, OPTION_HEIGHT = 16;
-    private static final int PATTERN_WIDTH = 136, REVERSE_LEFT = 154;
-    static final int SEARCH_LEFT = 181, SEARCH_TOP = 120, SEARCH_WIDTH = RIGHT_EDGE - SEARCH_LEFT;
-    private static final int TAB_TOP = 99, CATALOG_TOP = SEARCH_TOP, CATALOG_COLUMNS = 8, PAGE_SIZE = CATALOG_COLUMNS * 2;
+    private static final int PATTERN_LEFT = 56, PATTERN_WIDTH = 119, REVERSE_LEFT = PATTERN_LEFT + PATTERN_WIDTH + 4;
+    static final int SEARCH_LEFT = LEFT_EDGE, SEARCH_TOP = 99, SEARCH_WIDTH = 81;
+    private static final int TAB_TOP = SEARCH_TOP, CATALOG_TOP = 120, PAGER_LEFT = 181, CATALOG_COLUMNS = 8, PAGE_SIZE = CATALOG_COLUMNS * 2;
     private static final int TAB_ACTION = 200, CATALOG_PREV = 203, CATALOG_NEXT = 204, CATALOG_RESULT = 210;
     private static final int OUTLINE = 0xff33322f, SURFACE = 0xffc6c6c6, INK = 0xff292927;
     private static final int MUTED_INK = 0xff50504f, DIVIDER = 0xff9a9a9a, SELECTED = 0xffc28a31;
@@ -42,7 +42,7 @@ final class PhysicalPalettePanel {
     private record Option(Component label, int action, boolean selected, Component help) {}
 
     private enum SourceTab {
-        INVENTORY(12, 67, "inventory_tab"), ALL_BLOCKS(82, 70, "all_blocks"), SIMILAR(155, 64, "similar");
+        INVENTORY(97, 59, "inventory_tab"), ALL_BLOCKS(159, 59, "all_blocks"), SIMILAR(221, 51, "similar");
 
         private final int left, width;
         private final String label;
@@ -70,6 +70,7 @@ final class PhysicalPalettePanel {
     private String query = "";
     private List<Item> catalogResults = List.of();
     private List<Pigments.Face> similarFaces = List.of();
+    private List<Integer> similarMatches = List.of();
     private int catalogPage;
 
     PhysicalPalettePanel(PaletteMenu menu, Font font, int x, int y, IntConsumer send) {
@@ -129,9 +130,9 @@ final class PhysicalPalettePanel {
                     reverse ? ORDER_FORWARD : ORDER_REVERSE, true, reverse,
                     label(reverse ? "reverse_toggle_on" : "reverse_toggle_off"));
         } else if (mode == PaletteMode.GRADIENT) {
-            if (!editor.automatic) caption(gui, label("legacy_bands"), 154, 23, 118);
-            button(gui, 154, DROPDOWN_TOP, 47, label("band", editor.targetBand + 1), BAND, label("band_help"));
-            button(gui, 205, DROPDOWN_TOP, 67, label("convert"), CONVERT, label("convert_help"));
+            if (!editor.automatic) caption(gui, label("legacy_bands"), REVERSE_LEFT, 23, RIGHT_EDGE - REVERSE_LEFT);
+            button(gui, REVERSE_LEFT, DROPDOWN_TOP, 36, label("band", editor.targetBand + 1), BAND, label("band_help"));
+            button(gui, 218, DROPDOWN_TOP, 54, label("convert"), CONVERT, label("convert_help"));
         }
         int missing = swatches(gui, entries);
         if (!entries.isEmpty()) swatchDetails(gui, entries, mode);
@@ -176,15 +177,15 @@ final class PhysicalPalettePanel {
     private int swatches(GuiGraphicsExtractor gui, List<ItemStack> entries) {
         int missing = 0;
         int start = editor.selected / SWATCHES_PER_PAGE * SWATCHES_PER_PAGE;
-        if (start > 0) button(gui, 198, SWATCH_TOP, 14, Compat.literal("‹"), start - 1, label("previous_swatches"));
+        if (start > 0) button(gui, 233, SWATCH_TOP, 14, Compat.literal("‹"), start - 1, label("previous_swatches"));
         if (start + SWATCHES_PER_PAGE < entries.size()) {
-            button(gui, 215, SWATCH_TOP, 14, Compat.literal("›"), start + SWATCHES_PER_PAGE, label("next_swatches"));
+            button(gui, 250, SWATCH_TOP, 14, Compat.literal("›"), start + SWATCHES_PER_PAGE, label("next_swatches"));
         }
         for (int i = 0; i < entries.size(); i++) {
             int count = menu.availableCount(i);
             if (count == 0) missing++;
             if (i < start || i >= start + SWATCHES_PER_PAGE) continue;
-            int px = LEFT_EDGE + 19 * (i - start);
+            int px = PATTERN_LEFT + 19 * (i - start);
             var stack = entries.get(i);
             boolean hovered = inside(px, SWATCH_TOP, SWATCH_SIZE, SWATCH_SIZE + 3);
             fill(gui, px, SWATCH_TOP, px + SWATCH_SIZE, SWATCH_TOP + SWATCH_SIZE,
@@ -219,14 +220,14 @@ final class PhysicalPalettePanel {
         }
         if (entries.isEmpty()) {
             caption(gui, label(editor.source != null && editor.inventorySource() && editor.automatic ? "empty_ramp" : "blank"),
-                    LEFT_EDGE + 23, SWATCH_TOP + 5, RIGHT_EDGE - LEFT_EDGE - 23);
+                    PATTERN_LEFT + 23, SWATCH_TOP + 5, RIGHT_EDGE - PATTERN_LEFT - 23);
         }
         return missing;
     }
 
     private int appendLeft() {
         int start = editor.selected / SWATCHES_PER_PAGE * SWATCHES_PER_PAGE;
-        return LEFT_EDGE + 19 * Math.min(SWATCHES_PER_PAGE, editor.swatches().size() - start);
+        return PATTERN_LEFT + 19 * Math.min(SWATCHES_PER_PAGE, editor.swatches().size() - start);
     }
 
     Rect2i dropArea() {
@@ -272,15 +273,31 @@ final class PhysicalPalettePanel {
         }
     }
 
-    boolean showsSearch() { return editor.editing() && tab != SourceTab.SIMILAR; }
+    boolean showsSearch() { return editor.editing(); }
 
     void setQuery(String query) {
         this.query = query.strip().toLowerCase(Locale.ROOT).replace('_', ' ');
         catalogPage = 0;
-        if (tab == SourceTab.SIMILAR) return;
+        catalogPress = null;
+        hits.removeIf(hit -> hit.action >= CATALOG_PREV);
+        if (tab == SourceTab.SIMILAR) {
+            filterSimilar(editor.similar());
+            return;
+        }
         catalogResults = PhysicalPaletteEditor.catalog().stream()
                 .filter(item -> tab == SourceTab.ALL_BLOCKS || editor.catalogCount(item) > 0)
                 .filter(this::matchesQuery).toList();
+    }
+
+    private void filterSimilar(List<Pigments.Face> faces) {
+        similarFaces = faces;
+        // Keep the ranked index used by the server, including when multiple faces share a block.
+        var matches = new ArrayList<Integer>();
+        for (int rank = 0; rank < faces.size(); rank++) {
+            if (matchesQuery(Pigments.state(faces.get(rank)).getBlock().asItem())) matches.add(rank);
+        }
+        similarMatches = matches;
+        catalogPage = 0;
     }
 
     private boolean matchesQuery(Item item) {
@@ -295,22 +312,21 @@ final class PhysicalPalettePanel {
         if (similar) {
             var choices = editor.similar();
             if (similarFaces != choices) {
-                similarFaces = choices;
-                catalogPage = 0;
+                filterSimilar(choices);
             }
         }
-        int size = similar ? similarFaces.size() : catalogResults.size();
+        int size = similar ? similarMatches.size() : catalogResults.size();
         int pages = Math.max(1, (size + PAGE_SIZE - 1) / PAGE_SIZE);
         int pagerTop = 141;
-        button(gui, SEARCH_LEFT, pagerTop, 18, Compat.literal("‹"), CATALOG_PREV,
+        button(gui, PAGER_LEFT, pagerTop, 18, Compat.literal("‹"), CATALOG_PREV,
                 catalogPage > 0, false, label("previous_page"));
-        centeredText(gui, label("page_count", catalogPage + 1, pages), SEARCH_LEFT + 18, pagerTop + 5,
-                SEARCH_WIDTH - 36, INK);
+        centeredText(gui, label("page_count", catalogPage + 1, pages), PAGER_LEFT + 18, pagerTop + 5,
+                RIGHT_EDGE - PAGER_LEFT - 36, INK);
         button(gui, RIGHT_EDGE - 18, pagerTop, 18, Compat.literal("›"), CATALOG_NEXT,
                 catalogPage + 1 < pages, false, label("next_page"));
         if (size == 0) {
-            caption(gui, label(similar ? "no_similar" : query.isEmpty() ? "no_stock" : "no_results"), LEFT_EDGE,
-                    CATALOG_TOP + 6, SEARCH_LEFT - LEFT_EDGE - 4);
+            caption(gui, label(!query.isEmpty() ? "no_results" : similar ? "no_similar" : "no_stock"), LEFT_EDGE,
+                    CATALOG_TOP + 6, PAGER_LEFT - LEFT_EDGE - 4);
             return;
         }
         int first = catalogPage * PAGE_SIZE;
@@ -318,8 +334,9 @@ final class PhysicalPalettePanel {
             int local = index - first;
             int px = LEFT_EDGE + local % CATALOG_COLUMNS * 20;
             int py = CATALOG_TOP + local / CATALOG_COLUMNS * 20;
-            var face = similar ? similarFaces.get(index) : null;
-            var item = catalogItem(index);
+            int result = similar ? similarMatches.get(index) : index;
+            var face = similar ? similarFaces.get(result) : null;
+            var item = catalogItem(result);
             var stack = item.getDefaultInstance();
             int count = editor.catalogCount(item);
             boolean hovered = inside(px, py, 18, 18);
@@ -328,7 +345,7 @@ final class PhysicalPalettePanel {
             sampleImage(gui, stack, face, px + 1, py + 1);
             if (hovered) tooltip = List.of(stack.getHoverName(), label(count == 0 ? "missing" : "available", count)
                     .copy().withStyle(count == 0 ? ChatFormatting.RED : ChatFormatting.GREEN), label("add_choice"));
-            hits.add(new Hit(px, py, 18, 18, CATALOG_RESULT + index, false));
+            hits.add(new Hit(px, py, 18, 18, CATALOG_RESULT + result, false));
         }
     }
 
@@ -364,11 +381,11 @@ final class PhysicalPalettePanel {
     }
 
     private void dropdown(GuiGraphicsExtractor gui, Component value, Component help) {
-        caption(gui, label("pattern"), LEFT_EDGE, 23, PATTERN_WIDTH);
-        int right = LEFT_EDGE + PATTERN_WIDTH;
-        boolean hovered = inside(LEFT_EDGE, DROPDOWN_TOP, PATTERN_WIDTH, BUTTON_HEIGHT);
-        widget(gui, LEFT_EDGE, DROPDOWN_TOP, PATTERN_WIDTH, hovered || patternOpen, true, false);
-        text(gui, shorten(value, PATTERN_WIDTH - 20), LEFT_EDGE + 5, DROPDOWN_TOP + 5, INK);
+        caption(gui, label("pattern"), LEFT_EDGE, DROPDOWN_TOP + 5, PATTERN_LEFT - LEFT_EDGE - 3);
+        int right = PATTERN_LEFT + PATTERN_WIDTH;
+        boolean hovered = inside(PATTERN_LEFT, DROPDOWN_TOP, PATTERN_WIDTH, BUTTON_HEIGHT);
+        widget(gui, PATTERN_LEFT, DROPDOWN_TOP, PATTERN_WIDTH, hovered || patternOpen, true, false);
+        text(gui, shorten(value, PATTERN_WIDTH - 17), PATTERN_LEFT + 5, DROPDOWN_TOP + 5, INK);
         for (int row = 0; row < 3; row++) {
             int arrowY = DROPDOWN_TOP + 8 + (patternOpen ? 2 - row : row);
             fill(gui, right - 11 + row, arrowY, right - 6 - row, arrowY + 1, INK);
@@ -404,13 +421,13 @@ final class PhysicalPalettePanel {
     private int optionWidth(List<Option> options) {
         int width = PATTERN_WIDTH;
         for (Option option : options) width = Math.max(width, font.width(option.label) + 24);
-        return Math.min(width, RIGHT_EDGE - LEFT_EDGE);
+        return Math.min(width, RIGHT_EDGE - PATTERN_LEFT);
     }
 
     private void drawDropdownOptions(GuiGraphicsExtractor gui) {
         var options = options();
         int width = optionWidth(options);
-        int left = LEFT_EDGE;
+        int left = PATTERN_LEFT;
         int right = left + width;
         int bottom = OPTION_TOP + options.size() * OPTION_HEIGHT;
         fill(gui, left + 2, OPTION_TOP + 2, right + 2, bottom + 2, 0x55000000);
@@ -563,13 +580,13 @@ final class PhysicalPalettePanel {
     }
 
     private boolean clickDropdown() {
-        if (inside(LEFT_EDGE, DROPDOWN_TOP, PATTERN_WIDTH, BUTTON_HEIGHT)) {
+        if (inside(PATTERN_LEFT, DROPDOWN_TOP, PATTERN_WIDTH, BUTTON_HEIGHT)) {
             patternOpen = !patternOpen;
             return true;
         }
         if (!dismissDropdown()) return false;
         var options = options();
-        if (inside(LEFT_EDGE, OPTION_TOP, optionWidth(options), options.size() * OPTION_HEIGHT)) {
+        if (inside(PATTERN_LEFT, OPTION_TOP, optionWidth(options), options.size() * OPTION_HEIGHT)) {
             action(options.get((my - OPTION_TOP) / OPTION_HEIGHT).action);
         }
         return true;

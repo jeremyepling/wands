@@ -601,7 +601,7 @@
   "palette.wands.missing_count": "%s missing",
   "palette.wands.missing_help": "These swatches are out of stock across your inventory and connected storage.",
   "palette.wands.available": "%s available",
-  "palette.wands.blank": "Choose a block below or drop it in the outline.",
+  "palette.wands.blank": "Choose a block below or drop it here.",
   "palette.wands.move_left": "Move the selected swatch left.",
   "palette.wands.move_right": "Move the selected swatch right.",
   "palette.wands.remove_swatch": "Remove the selected swatch.",
