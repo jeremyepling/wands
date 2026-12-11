@@ -56,6 +56,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 /** A client-side fixture for the real keyboard, renderer, inventory menu and integrated server. */
 public final class PaletteClientTest implements ClientModInitializer {
@@ -64,10 +65,10 @@ public final class PaletteClientTest implements ClientModInitializer {
     private static final Vec3 CAMERA = new Vec3(7.5, 101, -3.5);
     private static final int LEFT_SHIFT = 1;
     private static final int SWATCH_LEFT = 12, SWATCH_TOP = 33, SWATCH_STEP = 19;
-    private static final int FOOTER_Y = 181, PATTERN_LEFT = 55, PATTERN_X = PATTERN_LEFT + 16, PATTERN_FIRST_Y = 99, OPTION_HEIGHT = 16;
-    private static final int GRID_X = 20, GRID_Y = 128, PAGE_SIZE = 16;
-    private static final int PAGER_X = 181, PAGER_Y = 141;
-    private static final int SEARCH_X = 12, SEARCH_Y = 99, INVENTORY_TAB_X = 125, ALL_TAB_X = 186, SIMILAR_TAB_X = 245;
+    private static final int FOOTER_Y = 202, PATTERN_LEFT = 55, PATTERN_X = PATTERN_LEFT + 16, PATTERN_Y = 16, PATTERN_FIRST_Y = 34, OPTION_HEIGHT = 16;
+    private static final int GRID_X = 20, GRID_Y = 112, CATALOG_COLUMNS = 12;
+    private static final int PAGER_X = 254, PAGE_UP_Y = 124, PAGE_DOWN_Y = 144;
+    private static final int SEARCH_X = 12, SEARCH_Y = 83, INVENTORY_TAB_X = 125, ALL_TAB_X = 186, SIMILAR_TAB_X = 245;
     private static boolean shift;
 
     private final String world = "PaletteClientTest-" + UUID.randomUUID();
@@ -86,9 +87,10 @@ public final class PaletteClientTest implements ClientModInitializer {
     private float savedPitch;
     private List<BlockPos> lockedCells;
     private Map<BlockPos, BlockState> expectedPlan, oakPlan;
-    private Pigments.Face similarSecondPageFace, filteredSimilarFace;
+    private Pigments.Face similarThirdRowFace, filteredSimilarFace;
     private Item stockedTone;
     private List<Item> sampledBlocks;
+    private List<Pigments.Face> expectedFaces;
 
     private record Step(String name, Consumer<Minecraft> action) {}
     private record Capture(String name, Consumer<NativeImage> check, int deadline) {}
@@ -205,7 +207,7 @@ public final class PaletteClientTest implements ClientModInitializer {
                     "Editing from the brush should retain the wall lock and open the blank item");
         });
         frame("brush-palette-scale-" + scale, this::locatePhysicalPanel);
-        clickControl("browse All Blocks", ALL_TAB_X, 107);
+        clickControl("browse All Blocks", ALL_TAB_X, SEARCH_Y + 8);
         for (Item block : List.of(first, second)) {
             searchCatalog(BuiltInRegistries.ITEM.getKey(block).toString());
             captureGrid("brush-search-" + BuiltInRegistries.ITEM.getKey(block).getPath(), false);
@@ -585,7 +587,13 @@ public final class PaletteClientTest implements ClientModInitializer {
             player.getInventory().setItem(10, new ItemStack(Items.EMERALD_BLOCK, 12));
             var shulker = new ItemStack(Items.SHULKER_BOX);
             var contents = Compat.get_shulker_contents(shulker);
-            for (int i = 0; i < contents.size(); i++) contents.set(i, new ItemStack(PhysicalPaletteEditor.catalog().get(i)));
+            var catalogStock = PhysicalPaletteEditor.catalog().stream()
+                    .filter(item -> item != Items.DIAMOND_BLOCK && item != Items.EMERALD_BLOCK).toList();
+            for (int i = 0; i < contents.size(); i++) contents.set(i, new ItemStack(catalogStock.get(i)));
+            // Stock enough distinct blocks to fill the four-row catalog and reach its second page.
+            for (int slot = 12; slot < 36; slot++) {
+                player.getInventory().setItem(slot, new ItemStack(catalogStock.get(contents.size() + slot - 12)));
+            }
             Compat.set_shulker_contents(shulker, contents);
             player.setItemInHand(InteractionHand.OFF_HAND, shulker);
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Compat.getItemById("wands:palette")));
@@ -603,33 +611,30 @@ public final class PaletteClientTest implements ClientModInitializer {
         waitFor("the empty editor before the first sample", client -> ClientInput.screen(client) instanceof PaletteScreen
                 && menu(client).physical != null && menu(client).physical.swatches().isEmpty());
         frame("physical-palette-empty", image -> {
-            locatePhysicalPanel(image);
+            checkPaletteTitle(image);
             require(tileBorder(image, SWATCH_LEFT + 3, SWATCH_TOP) == 0x33322f,
-                    "The empty add swatch should align with the Automatic Palette title");
-            require(tileBorder(image, PATTERN_LEFT, FOOTER_Y - 9) == 0x33322f, "The Pattern dropdown should be in the footer");
-            require(containsColor(image, SWATCH_LEFT, FOOTER_Y - 4, PATTERN_LEFT - 3, FOOTER_Y + 5, 0x50504f),
-                    "The Pattern label should sit to the left of the footer dropdown");
+                    "The empty add swatch should align with the Palette title");
             require(containsColor(image, SWATCH_LEFT + 4, SWATCH_TOP + 4, SWATCH_LEFT + 14, SWATCH_TOP + 14, 0x292927),
                     "The first empty swatch should show a plus");
-            require(!containsColor(image, 106, 12, 210, 21, 0x50504f), "The blank Palette header should have no sample prompt");
         });
         server("verify the open physical Palette remains bound to the held item", player ->
                 require(player.containerMenu instanceof PaletteMenu palette && palette.physical != null && palette.stillValid(player),
                         "The server closed or invalidated the physical Palette; menu=" + player.containerMenu
                                 + ", held=" + player.getMainHandItem() + ", alive=" + player.isAlive()));
         exerciseCatalogSearch();
-        clickControl("use Inventory for the first Survival sample", INVENTORY_TAB_X, 107);
+        clickControl("use Inventory for the first Survival sample", INVENTORY_TAB_X, SEARCH_Y + 8);
         waitFor("the Inventory source on the actual Palette stack", client -> menu(client).physical.inventorySource()
                 && Compat.getBoolean(Compat.getTags(client.player.getMainHandItem()), "PaletteInventoryOnly").orElse(false));
         server("verify the Inventory source is committed before closing", player -> {
             var menu = (PaletteMenu) player.containerMenu;
             require(menu.physical.inventorySource()
                             && Compat.getBoolean(Compat.getTags(player.getMainHandItem()), "PaletteInventoryOnly").orElse(false),
-                    "The source tab was not synchronized to the held Palette");
+                    "The held Palette should have the Inventory source");
         });
         closePhysicalEditor();
-        server("put away the stocked catalog test shulker before sampling in Survival", player -> {
+        server("put away the catalog stock before sampling in Survival", player -> {
             player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            for (int slot = 12; slot < 36; slot++) player.getInventory().setItem(slot, ItemStack.EMPTY);
             player.inventoryMenu.broadcastChanges();
         });
         moveToWall("the cut end after the editor releases its cursor", offset);
@@ -642,15 +647,14 @@ public final class PaletteClientTest implements ClientModInitializer {
         step("verify a single right-click sampled oak and generated the stocked gradient", client -> {
             var editor = menu(client).physical;
             var swatches = editor.swatches();
-            require(endGrain.equals(editor.source) && editor.history().equals(List.of(endGrain))
-                            && PaletteItem.getMode(editor.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT
+            require(endGrain.equals(editor.source) && PaletteItem.getMode(editor.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT
                             && swatches.size() == 1 && swatches.getFirst().is(Items.EMERALD_BLOCK),
-                    "Sampling the log must show " + endGrain + ", got source=" + editor.source + ", history=" + editor.history()
+                    "Sampling the log must show " + endGrain + ", got source=" + editor.source
                             + ", mode=" + PaletteItem.getMode(editor.draft) + ", swatches=" + swatches
                             + ", inventorySource=" + editor.inventorySource());
         });
-        frame("physical-palette-inventory-source", image -> checkSampleHeader(image, endGrain));
-        clickControl("switch to All Blocks to refit the sample to the full atlas", ALL_TAB_X, 107);
+        frame("physical-palette-inventory-source", this::checkPaletteTitle);
+        clickControl("switch to All Blocks to refit the sample to the full atlas", ALL_TAB_X, SEARCH_Y + 8);
         waitFor("the full log ramp to reach both draft and held Palette", client ->
                 menu(client).physical.swatches().size() > 1 && PigmentPalette.tones(client.player.getMainHandItem()).size()
                     == menu(client).physical.swatches().size());
@@ -670,7 +674,13 @@ public final class PaletteClientTest implements ClientModInitializer {
         });
         step("clear the pointer for the sampled gradient capture", client -> moveCursor(client, -5, 5));
         frame("physical-palette-auto-log-end", image -> {
-            checkSampleHeader(image, endGrain);
+            checkPaletteTitle(image);
+            require(containsColor(image, 12, FOOTER_Y - 5, 180, FOOTER_Y + 6, 0x843a34),
+                    "The full-atlas gradient should still show its missing-block warning");
+            require(tileBorder(image, GRID_X - 8 + 20 * (CATALOG_COLUMNS - 1), GRID_Y - 8 + 60) == 0x9a9a9a,
+                    "All Blocks should fill the twelfth column in the fourth catalog row");
+            require(tileBorder(image, PAGER_X, PAGE_UP_Y) == 0x888888 && tileBorder(image, PAGER_X, PAGE_DOWN_Y) == 0x33322f,
+                    "The first full catalog page should offer the lower paging arrow");
             for (int i = 0; i < sampledBlocks.size(); i++) {
                 int x = SWATCH_LEFT + SWATCH_STEP * i;
                 Item item = sampledBlocks.get(i);
@@ -694,7 +704,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         step("press J on the brick wall", client -> ClientInput.key(client, InputConstants.KEY_J, 'j', InputConstants.PRESS, 0));
         step("release J", client -> ClientInput.key(client, InputConstants.KEY_J, 'j', InputConstants.RELEASE, 0));
         checkPhysicalReopen(endGrain);
-        frame("physical-palette-j-retains-log-sample", image -> checkSampleHeader(image, endGrain));
+        frame("physical-palette-j-retains-log-sample", this::checkPaletteTitle);
         closePhysicalEditor();
         step("look up into open sky", client -> {
             client.player.setXRot(-90);
@@ -710,32 +720,18 @@ public final class PaletteClientTest implements ClientModInitializer {
                 && hit.getBlockPos().equals(sample) && hit.getDirection() == Direction.NORTH
                 && client.level.getBlockState(sample).is(Blocks.BRICKS));
         usePhysicalPalette("sample the brick face");
-        waitFor("the physical Palette to remember the brick and oak samples in order", client -> {
-            if (!(ClientInput.screen(client) instanceof PaletteScreen)) return false;
-            var editor = menu(client).physical;
-            if (editor == null) return false;
-            waitingFor = "the brick sample followed by oak, currently source=" + editor.source + ", history=" + editor.history();
-            return brickFace.equals(editor.source) && editor.history().equals(List.of(brickFace, endGrain));
-        });
-        step("check the next sample remembered the full-atlas preference", client -> require(
-                menu(client).physical.swatches().stream().anyMatch(stack -> !stack.is(Items.EMERALD_BLOCK)),
-                "Full-atlas sampling preference was lost after reopening the Palette"));
-        frame("physical-palette-brick-history-button", image -> {
-            checkSampleHeader(image, brickFace);
-            require(tileBorder(image, 216, 7) == 0x33322f, "The sampled brick header should show its History button");
-        });
-        clickControl("recent samples", 242, 16);
-        waitFor("the log end in the second history entry", client -> {
-            var editor = menu(client).physical;
-            waitingFor = "the History page with brick and oak, currently page=" + editor.view + ", history=" + editor.history();
-            return editor.view == net.nicguzzo.wands.menues.PhysicalPaletteEditor.Page.HISTORY
-                    && editor.choices().equals(List.of(brickFace, endGrain));
-        });
-        frame("physical-palette-sample-history", this::locatePhysicalPanel);
-        clickControl("recall the oak log end", 151, 47);
-        waitFor("the recalled log suggestion", client -> ClientInput.screen(client) instanceof PaletteScreen
-                && menu(client).physical.view == net.nicguzzo.wands.menues.PhysicalPaletteEditor.Page.EDIT
-                && endGrain.equals(menu(client).physical.source));
+        waitFor("the Palette to sample the bricks with its full-atlas preference", client ->
+                ClientInput.screen(client) instanceof PaletteScreen && brickFace.equals(menu(client).physical.source)
+                        && menu(client).physical.swatches().stream().anyMatch(stack -> !stack.is(Items.EMERALD_BLOCK)));
+        frame("physical-palette-brick-sample", this::checkPaletteTitle);
+        closePhysicalEditor();
+        server("restore the original oak log for a new sample", player -> player.level().setBlockAndUpdate(sample, log));
+        aimAtWall("the restored oak log", sample);
+        waitFor("the crosshair to target the restored log end", client -> client.level.getBlockState(sample).equals(log)
+                && client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
+                && hit.getBlockPos().equals(sample) && hit.getDirection() == Direction.NORTH);
+        usePhysicalPalette("sample the restored oak log");
+        checkPhysicalReopen(endGrain);
         searchCatalog("minecraft:emerald_block");
         captureGrid("all-blocks-emerald-drag", false);
         step("press the stocked emerald block in the All Blocks catalog", client -> {
@@ -768,9 +764,22 @@ public final class PaletteClientTest implements ClientModInitializer {
         });
         step("move away from the appended swatch", client -> moveCursor(client, -5, 5));
         frame("physical-palette-inventory-drop", this::locatePhysicalPanel);
-        step("include the new emerald swatch in the Saved tooltip check", client ->
-                sampledBlocks = menu(client).physical.swatches().stream().map(ItemStack::getItem).toList());
-        clickControl("open the Pattern dropdown", PATTERN_X, FOOTER_Y);
+        clickControl("increase the selected emerald's weight beside Remove", 266, SWATCH_TOP + 8);
+        waitFor("the emerald weight to increase to two", client -> menu(client).physical.swatches().getLast().getCount() == 2);
+        step("clear the weight tooltip for the control layout", client -> moveCursor(client, -5, 5));
+        frame("physical-palette-weight-controls", image -> {
+            locatePhysicalPanel(image);
+            require(tileBorder(image, 214, SWATCH_TOP) == 0x33322f && tileBorder(image, 230, SWATCH_TOP) == 0xc6c6c6
+                            && tileBorder(image, 233, SWATCH_TOP) == 0x33322f && tileBorder(image, 260, SWATCH_TOP) == 0x33322f,
+                    "The enabled weight controls should follow Remove with a gap");
+            requirePanelBackground(image, 233, 57, 272, 75, "The swatch weight controls should have no label underneath");
+        });
+        step("record the expected reversed blocks and sampled faces", client -> {
+            var editor = menu(client).physical;
+            sampledBlocks = editor.swatches().stream().map(ItemStack::getItem).toList().reversed();
+            expectedFaces = IntStream.range(0, sampledBlocks.size()).mapToObj(editor::face).toList().reversed();
+        });
+        clickControl("open the Pattern dropdown", PATTERN_X, PATTERN_Y);
         step("verify opening the pattern list leaves Gradient selected", client -> require(
                 PaletteItem.getMode(menu(client).physical.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT,
                 "Opening the Pattern dropdown changed the draft before an option was selected"));
@@ -781,29 +790,36 @@ public final class PaletteClientTest implements ClientModInitializer {
                                 && menu(client).physical.swatches().size() == sampledBlocks.size()
                                 && client.player.getInventory().getItem(1).isEmpty(),
                         "The outside click also activated Save as New Palette"));
-        clickControl("open Pattern after dismissing it", PATTERN_X, FOOTER_Y);
+        clickControl("open Pattern after dismissing it", PATTERN_X, PATTERN_Y);
         clickControl("select Random", PATTERN_X, PATTERN_FIRST_Y);
         waitFor("the Random pattern", client -> PaletteItem.getMode(menu(client).physical.draft) == PaletteItem.PaletteMode.RANDOM);
-        clickControl("reopen the Pattern dropdown", PATTERN_X, FOOTER_Y);
+        clickControl("reverse all swatches in Random", 135, 66);
+        waitFor("the weighted emerald to move to the start of the reversed swatches", client -> {
+            var editor = menu(client).physical;
+            return editor.selected == 0 && editor.swatches().getFirst().getCount() == 2
+                    && editor.swatches().stream().map(ItemStack::getItem).toList().equals(sampledBlocks)
+                    && IntStream.range(0, sampledBlocks.size()).mapToObj(editor::face).toList().equals(expectedFaces);
+        });
+        frame("physical-palette-reverse-tooltip", image -> {});
+        clickControl("decrease the selected emerald's weight beside Remove", 239, SWATCH_TOP + 8);
+        waitFor("the first emerald weight to return to one", client -> menu(client).physical.swatches().getFirst().getCount() == 1);
+        clickControl("reopen the Pattern dropdown", PATTERN_X, PATTERN_Y);
         clickControl("select Vertical gradient", PATTERN_X, PATTERN_FIRST_Y + 2 * OPTION_HEIGHT);
         waitFor("the vertical gradient", client -> PaletteItem.getMode(menu(client).physical.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT
                 && !PaletteItem.horizontal(menu(client).physical.draft));
-        clickControl("open Pattern to choose the other gradient direction", PATTERN_X, FOOTER_Y);
+        clickControl("open Pattern to choose the other gradient direction", PATTERN_X, PATTERN_Y);
         clickControl("select Horizontal gradient", PATTERN_X, PATTERN_FIRST_Y + 3 * OPTION_HEIGHT);
         waitFor("the horizontal gradient", client -> PaletteItem.getMode(menu(client).physical.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT
                 && PaletteItem.horizontal(menu(client).physical.draft));
-        clickControl("reverse the gradient using its icon", 176, FOOTER_Y);
-        waitFor("a single click to reverse the order", client -> PaletteItem.reversed(menu(client).physical.draft));
-        frame("physical-palette-reverse-tooltip", image -> {});
         step("move the pointer outside the editor for a clear layout capture", client -> {
             ClientInput.clearToasts(client);
             moveCursor(client, -5, 5);
         });
         frame("physical-palette-editor", this::locatePhysicalPanel);
         waitFor("the swatch to show twelve usable emerald blocks", client ->
-                menu(client).availableCount(sampledBlocks.size() - 1) == 12);
+                menu(client).availableCount(0) == 12);
         step("hover the emerald swatch", client ->
-                moveCursor(client, SWATCH_LEFT + (sampledBlocks.size() - 1) * SWATCH_STEP + 8, SWATCH_TOP + 8));
+                moveCursor(client, SWATCH_LEFT + 8, SWATCH_TOP + 8));
         frame("physical-palette-swatch-tooltip", image -> {});
         clickControl("save a separate physical Palette", 229, FOOTER_Y);
         waitFor("the separate Saved Palette in the adjacent hotbar slot", client -> ClientInput.screen(client) == null
@@ -814,8 +830,8 @@ public final class PaletteClientTest implements ClientModInitializer {
             require(PaletteItem.isAutomatic(automatic) && automatic.hasFoil() && !PaletteItem.isAutomatic(copy) && !copy.hasFoil(),
                     "Sampled Automatic and Saved should have different item states and glint");
             require(PaletteItem.getMode(copy) == PaletteItem.PaletteMode.VERTICAL_GRADIENT
-                            && PaletteItem.horizontal(copy) && PaletteItem.reversed(copy),
-                    "Save must keep the selected Gradient pattern, horizontal direction and reverse order");
+                            && PaletteItem.horizontal(copy) && PigmentPalette.tones(copy).equals(expectedFaces),
+                    "Save must keep the selected horizontal gradient and actual reversed faces");
             checkTooltip(copy, sampledBlocks);
             var colors = copy.get(net.minecraft.core.component.DataComponents.CUSTOM_MODEL_DATA);
             var faces = PigmentPalette.tones(copy);
@@ -858,7 +874,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         clickControl("click the empty filtered Inventory results", GRID_X, GRID_Y);
         step("verify unavailable diamonds could not be selected in Inventory", client ->
                 require(menu(client).physical.swatches().size() == 1, "Inventory search offered an unowned diamond block"));
-        clickControl("open All Blocks with the same diamond search", ALL_TAB_X, 107);
+        clickControl("open All Blocks with the same diamond search", ALL_TAB_X, SEARCH_Y + 8);
         captureGrid("catalog-search", false);
         step("press the catalog-only diamond block", client -> {
             moveCursor(client, GRID_X, GRID_Y);
@@ -886,19 +902,25 @@ public final class PaletteClientTest implements ClientModInitializer {
                             + swatches + ", cursor=" + menu.getCarried() + ", stock=" + inv.getItem(9) + " and " + inv.getItem(10)
                             + ", diamonds=" + inv.countItem(Items.DIAMOND_BLOCK));
         });
-        clickControl("move the selected diamond left", 195, SWATCH_TOP + 8);
+        clickControl("move the selected diamond left", 191, SWATCH_TOP + 8);
         waitFor("diamond followed by emerald", client -> {
             var editor = menu(client).physical;
             return editor.selected == 0 && editor.swatches().getFirst().is(Items.DIAMOND_BLOCK)
                     && editor.swatches().getLast().is(Items.EMERALD_BLOCK);
         });
-        clickControl("move the selected diamond right", 214, SWATCH_TOP + 8);
+        step("clear the reorder tooltip", client -> moveCursor(client, -5, 5));
+        frame("physical-palette-first-swatch-controls", image -> {
+            locatePhysicalPanel(image);
+            require(tileBorder(image, 184, SWATCH_TOP) == 0x888888 && tileBorder(image, 199, SWATCH_TOP) == 0x33322f,
+                    "Selecting the first of two swatches should disable Move Left and enable Move Right");
+        });
+        clickControl("move the selected diamond right", 206, SWATCH_TOP + 8);
         waitFor("emerald followed by diamond", client -> {
             var editor = menu(client).physical;
             return editor.selected == 1 && editor.swatches().getFirst().is(Items.EMERALD_BLOCK)
                     && editor.swatches().getLast().is(Items.DIAMOND_BLOCK);
         });
-        clickControl("remove the selected diamond with the swatch row's X", 233, SWATCH_TOP + 8);
+        clickControl("remove the selected diamond with the swatch row's X", 221, SWATCH_TOP + 8);
         waitFor("only the emerald reference to remain", client -> {
             var swatches = menu(client).physical.swatches();
             return swatches.size() == 1 && swatches.getFirst().is(Items.EMERALD_BLOCK);
@@ -910,57 +932,52 @@ public final class PaletteClientTest implements ClientModInitializer {
         });
         searchCatalog("");
         exerciseGridPages("All Blocks", "all-blocks-grid");
-        clickControl("show colors near the selected diamond swatch", SIMILAR_TAB_X, 107);
-        exerciseGridPages("Similar", "similar-grid");
-        captureGrid("similar-grid-returned-to-first-page", false);
-        step("confirm Similar kept the current source and record its second-page face", client -> {
+        clickControl("show colors near the selected diamond swatch", SIMILAR_TAB_X, SEARCH_Y + 8);
+        captureGrid("similar-grid", false);
+        step("record the first Similar face in row three", client -> {
             var editor = menu(client).physical;
-            require(!editor.inventorySource() && Compat.translatable("palette.wands.similar").getString().equals("Similar"),
-                    "Similar should keep the previous All Blocks generation source");
-            var similar = Pigments.nearest(editor.face(editor.selected), editor.side(), PAGE_SIZE * 2);
-            require(similar.size() > PAGE_SIZE, "The diamond swatch needs a second page of similar colors");
-            similarSecondPageFace = similar.get(PAGE_SIZE);
-            filteredSimilarFace = similar.stream().skip(PAGE_SIZE)
+            require(!editor.inventorySource(), "Similar should keep the previous All Blocks generation source");
+            var similar = editor.similar();
+            similarThirdRowFace = similar.get(2 * CATALOG_COLUMNS);
+            filteredSimilarFace = similar.stream().skip(CATALOG_COLUMNS)
                     .filter(face -> similar.stream().filter(other -> other.id().contains(face.id())).findFirst().orElseThrow().equals(face))
                     .filter(face -> PhysicalPaletteEditor.catalog().stream().noneMatch(item -> editor.catalogCount(item) > 0
                             && BuiltInRegistries.ITEM.getKey(item).toString().contains(face.id())))
-                    .findFirst().orElseThrow(() -> new AssertionError("The diamond fixture needs an unstocked, searchable second-page face"));
+                    .findFirst().orElseThrow(() -> new AssertionError("The diamond fixture needs an unstocked, searchable Similar face"));
         });
-        clickControl("open the second page of Similar again", 263, PAGER_Y + 8);
-        captureGrid("similar-grid-before-second-page-pick", true);
-        clickControl("add the first similar block on the second page", GRID_X, GRID_Y);
+        clickControl("add the first similar block in row three", GRID_X, GRID_Y + 40);
         waitFor("the selected similar face in the third swatch", client -> {
             var editor = menu(client).physical;
             int count = editor.swatches().size();
             var thirdFace = count >= 3 ? editor.face(2) : null;
-            waitingFor = "third swatch " + similarSecondPageFace + ", currently " + thirdFace + " with " + count + " swatches";
-            return count == 3 && similarSecondPageFace.equals(thirdFace);
+            waitingFor = "third swatch " + similarThirdRowFace + ", currently " + thirdFace + " with " + count + " swatches";
+            return count == 3 && similarThirdRowFace.equals(thirdFace);
         });
         waitForServerSwatches(3);
         server("verify the server saved the exact similar face as a draft reference", player -> {
             var menu = (PaletteMenu) player.containerMenu;
-            require(menu.physical.swatches().size() == 3 && similarSecondPageFace.equals(menu.physical.face(2))
+            require(menu.physical.swatches().size() == 3 && similarThirdRowFace.equals(menu.physical.face(2))
                             && menu.getCarried().isEmpty() && player.getInventory().getItem(9).getCount() == 19,
                     "The Similar choice must preserve its displayed face and leave the real inventory intact");
         });
 
         clickControl("select the diamond swatch as the Similar source again", SWATCH_LEFT + SWATCH_STEP + 8, SWATCH_TOP + 8);
         waitFor("diamond to drive the Similar catalog", client -> menu(client).physical.selected == 1);
-        searchCatalog(() -> filteredSimilarFace.id(), "an unstocked second-page Similar block");
+        searchCatalog(() -> filteredSimilarFace.id(), "an unstocked Similar block");
         captureGrid("similar-search", false);
-        clickControl("switch the active search to Inventory", INVENTORY_TAB_X, 107);
+        clickControl("switch the active search to Inventory", INVENTORY_TAB_X, SEARCH_Y + 8);
         waitForQuery(() -> filteredSimilarFace.id());
         frame("physical-palette-inventory-same-query", image -> {
             locatePhysicalPanel(image);
             require(tileBorder(image, GRID_X - 8, GRID_Y - 8) == 0xc6c6c6, "Inventory must hide the unstocked search result");
         });
-        clickControl("switch the same search to All Blocks", ALL_TAB_X, 107);
+        clickControl("switch the same search to All Blocks", ALL_TAB_X, SEARCH_Y + 8);
         waitForQuery(() -> filteredSimilarFace.id());
         captureGrid("all-blocks-same-query", false);
-        clickControl("return the same search to Similar", SIMILAR_TAB_X, 107);
+        clickControl("return the same search to Similar", SIMILAR_TAB_X, SEARCH_Y + 8);
         waitForQuery(() -> filteredSimilarFace.id());
         captureGrid("similar-same-query", false);
-        clickControl("add the filtered second-page face from the first visible tile", GRID_X, GRID_Y);
+        clickControl("add the filtered face from the first visible tile", GRID_X, GRID_Y);
         waitFor("the filtered Similar choice to be appended", client -> menu(client).physical.swatches().size() == 4);
         waitForServerSwatches(4);
         server("check that the displayed filtered face reached the server", player -> {
@@ -973,9 +990,9 @@ public final class PaletteClientTest implements ClientModInitializer {
 
     private void exerciseGridPages(String tab, String captureName) {
         captureGrid(captureName, false);
-        clickControl("show the next " + tab + " page", 263, PAGER_Y + 8);
+        clickControl("show the next " + tab + " page", PAGER_X + 8, PAGE_DOWN_Y + 8);
         captureGrid(captureName + "-page-two", true);
-        clickControl("return to the first " + tab + " page", PAGER_X + 8, PAGER_Y + 8);
+        clickControl("return to the first " + tab + " page", PAGER_X + 8, PAGE_UP_Y + 8);
     }
 
     private void captureGrid(String name, boolean secondPage) {
@@ -983,7 +1000,7 @@ public final class PaletteClientTest implements ClientModInitializer {
             require(menu(client).slots.isEmpty(), "The physical Palette exposed player inventory slots on " + name);
             var search = searchField(client);
             int left = (client.getWindow().getGuiScaledWidth() - 284) / 2;
-            int top = (client.getWindow().getGuiScaledHeight() - 195) / 2;
+            int top = (client.getWindow().getGuiScaledHeight() - 217) / 2;
             require(search.getX() == left + SEARCH_X && search.getY() == top + SEARCH_Y
                             && search.getX() + search.getWidth() < left + 97,
                     "Search should be on the same row, to the left of the three source tabs in " + name);
@@ -992,7 +1009,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         frame("physical-palette-" + name, image -> {
             locatePhysicalPanel(image);
             require(tileBorder(image, GRID_X - 8, GRID_Y - 8) == 0x9a9a9a, "Expected a block at the grid origin in " + name);
-            require(tileBorder(image, PAGER_X, PAGER_Y) == (secondPage ? 0x33322f : 0x888888),
+            require(tileBorder(image, PAGER_X, PAGE_UP_Y) == (secondPage ? 0x33322f : 0x888888),
                     "The Previous button must reflect the current page in " + name);
         });
     }
@@ -1043,7 +1060,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         var window = Minecraft.getInstance().getWindow();
         int guiWidth = window.getGuiScaledWidth();
         int guiHeight = window.getGuiScaledHeight();
-        int width = 284, height = 195;
+        int width = 284, height = 217;
         double scale = image.getWidth() / (double) guiWidth;
         int x = (int) Math.round((guiWidth - width) / 2 * scale);
         int y = (int) Math.round((guiHeight - height) / 2 * scale);
@@ -1055,20 +1072,18 @@ public final class PaletteClientTest implements ClientModInitializer {
                 "Did not see the full Palette editor at its expected bounds");
     }
 
-    private void checkSampleHeader(NativeImage image, Pigments.Face face) {
+    private void checkPaletteTitle(NativeImage image) {
         locatePhysicalPanel(image);
-        var sprite = Identifier.parse(face.texture());
-        var texture = Identifier.fromNamespaceAndPath(sprite.getNamespace(), "textures/" + sprite.getPath() + ".png");
-        try (var stream = Minecraft.getInstance().getResourceManager().open(texture);
-             var reference = NativeImage.read(stream)) {
-            for (int y = 0; y < 16; y++) {
-                for (int x = 0; x < 16; x++) {
-                    require(tileBorder(image, 107 + x, 8 + y) == (reference.getPixel(x, y) & 0xffffff),
-                            "Sample header must display the clicked face " + face.texture());
-                }
+        require(containsColor(image, 12, 12, PATTERN_LEFT - 3, 22, 0x292927), "The Palette title should be visible");
+        require(tileBorder(image, PATTERN_LEFT, 7) == 0x33322f, "The Pattern dropdown should be beside the Palette title");
+        requirePanelBackground(image, 170, 7, 272, 25, "The sampled header should be clear to the right of Pattern");
+    }
+
+    private void requirePanelBackground(NativeImage image, int left, int top, int right, int bottom, String message) {
+        for (int y = top; y < bottom; y++) {
+            for (int x = left; x < right; x++) {
+                require(tileBorder(image, x, y) == 0xc6c6c6, message);
             }
-        } catch (IOException failure) {
-            throw new AssertionError("Unable to read sampled face " + texture, failure);
         }
     }
 

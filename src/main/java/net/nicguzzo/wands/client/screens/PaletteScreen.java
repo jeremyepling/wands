@@ -100,11 +100,10 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     *///?}
         clearCatalogFocus();
         if (button == InputConstants.MOUSE_BUTTON_LEFT && physical.click((int)mouseX, (int)mouseY)) {
-            catalogSearch.setVisible(physical.showsSearch());
             return true;
         }
         if (button != InputConstants.MOUSE_BUTTON_LEFT && physical.dismissDropdown()) return true;
-        if (catalogSearch.isVisible() && catalogSearch.isMouseOver(mouseX, mouseY)) {
+        if (catalogSearch.isMouseOver(mouseX, mouseY)) {
             focusCatalogSearch();
             //?if >= 1.21.11 {
             catalogSearch.mouseClicked(mouseButtonEvent, bl);

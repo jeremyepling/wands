@@ -325,12 +325,12 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         test.assertTrue(PaletteItem.getMode(menu.physical.draft) == PaletteItem.PaletteMode.RANDOM,
                 "Selecting Random should set that pattern on the draft");
         menu.clickMenuButton(player, PhysicalPaletteEditor.PATTERN_HORIZONTAL);
-        menu.clickMenuButton(player, PhysicalPaletteEditor.ORDER_REVERSE);
+        menu.clickMenuButton(player, PhysicalPaletteEditor.REVERSE_SWATCHES);
         var before = Compat.ItemStack_save(automatic, test.getLevel());
         menu.clickMenuButton(player, PhysicalPaletteEditor.SAVE_NEW);
         test.assertTrue(player.containerMenu == menu && player.getMainHandItem() == automatic
                         && before.equals(Compat.ItemStack_save(automatic, test.getLevel()))
-                        && menu.physical.swatches().stream().map(ItemStack::getItem).toList().equals(tones)
+                        && menu.physical.swatches().stream().map(ItemStack::getItem).toList().equals(tones.reversed())
                         && inv.countItem(automatic.getItem()) == 1 && stock.getCount() == 11,
                 "Saving to a full inventory must leave the held Palette, its draft, and the named material intact");
         inv.setItem(8, ItemStack.EMPTY);
@@ -343,8 +343,8 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         var grid = PaletteItem.getInventory(saved, test.getLevel());
         var persisted = new java.util.ArrayList<Item>();
         for (int i = 0; i < grid.getContainerSize(); i++) if (!grid.getItem(i).isEmpty()) persisted.add(grid.getItem(i).getItem());
-        test.assertTrue(persisted.equals(tones) && PaletteItem.getMode(saved) == PaletteItem.PaletteMode.VERTICAL_GRADIENT
-                        && PaletteItem.horizontal(saved) && PaletteItem.reversed(saved)
+        test.assertTrue(persisted.equals(tones.reversed()) && PaletteItem.getMode(saved) == PaletteItem.PaletteMode.VERTICAL_GRADIENT
+                        && PaletteItem.horizontal(saved) && !Compat.getTags(saved).contains("PaletteReverse")
                         && player.getOffhandItem() == stock && stock.getCount() == 11 && inv.getItem(9).getCount() == 3
                         && stock.getHoverName().getString().equals("Facade reserve")
                         && test.getLevel().getBlockState(test.absolutePos(new BlockPos(1, 2, 1))).is(Blocks.BRICKS),
@@ -430,9 +430,14 @@ public class PaintMaterialsGameTests implements FabricGameTest {
                 "Changing catalogs must preserve player edits to the open draft");
         player.closeContainer();
         PaletteItem.openPaletteMenu(player);
-        var reopened = ((PaletteMenu) player.containerMenu).physical;
+        menu = (PaletteMenu) player.containerMenu;
+        var reopened = menu.physical;
         test.assertTrue(!reopened.inventorySource() && reopened.swatches().stream().map(ItemStack::getItem).toList().equals(fullRamp),
                 "Reopening should use the latest source tab and discard the uncommitted calcite swatch");
+        menu.clickMenuButton(player, PhysicalPaletteEditor.REVERSE_SWATCHES);
+        menu.clickMenuButton(player, PhysicalPaletteEditor.SOURCE_INVENTORY);
+        test.assertTrue(reopened.swatches().stream().map(ItemStack::getItem).toList().equals(fullRamp.reversed()),
+                "Reversing an automatic draft must keep its reordered swatches when switching catalogs");
         test.succeed();
     }
 
@@ -453,39 +458,68 @@ public class PaintMaterialsGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void physicalPaletteRemembersOnlyItsRecentFacesAfterSerialization(GameTestHelper test) {
+    public void physicalPaletteKeepsItsLatestSampleAfterSerialization(GameTestHelper test) {
         var player = test.makeMockServerPlayerInLevel();
         var automatic = item("palette");
         player.setItemInHand(InteractionHand.MAIN_HAND, automatic);
-        var materials = java.util.List.of(Blocks.STONE, Blocks.BRICKS, Blocks.DIRT, Blocks.CLAY, Blocks.CALCITE,
-                Blocks.TUFF, Blocks.OAK_LOG, Blocks.OAK_PLANKS, Blocks.SPRUCE_PLANKS, Blocks.GRANITE,
-                Blocks.DIORITE, Blocks.ANDESITE, Blocks.DEEPSLATE, Blocks.MOSS_BLOCK);
-        var newestFirst = new java.util.ArrayList<Pigments.Face>();
-        for (var block : materials) {
-            var menu = sample(test, player, block.defaultBlockState());
-            newestFirst.add(0, Pigments.appearance(block.defaultBlockState(), Direction.NORTH));
-            if (newestFirst.size() > 12) newestFirst.remove(12);
-            test.assertTrue(menu.physical.history().equals(newestFirst), "Wrong recent faces after sampling " + block);
-            player.closeContainer();
-        }
+        sample(test, player, Blocks.STONE.defaultBlockState());
+        player.closeContainer();
+        var latest = sample(test, player, Blocks.OAK_LOG.defaultBlockState()).physical.source;
+        player.closeContainer();
         var restored = Compat.ItemStack_read(Compat.ItemStack_save(automatic, test.getLevel()), test.getLevel()).orElseThrow();
         player.setItemInHand(InteractionHand.MAIN_HAND, restored);
         PaletteItem.openPaletteMenu(player);
-        var menu = (PaletteMenu) player.containerMenu;
-        menu.clickMenuButton(player, PhysicalPaletteEditor.HISTORY);
-        test.assertTrue(menu.physical.choices().equals(newestFirst), "History should survive a serialized item round trip");
-        var oldest = newestFirst.get(11);
-        menu.clickMenuButton(player, 11);
-        var recalled = (PaletteMenu) player.containerMenu;
-        test.assertTrue(oldest.equals(recalled.physical.source) && recalled.physical.history().size() == 12
-                        && recalled.physical.history().get(0).equals(oldest)
-                        && recalled.physical.history().stream().distinct().count() == 12,
-                "Recalling the oldest visible sample should restore that face and promote it without duplication");
-        player.closeContainer();
-        player.setItemInHand(InteractionHand.MAIN_HAND, item("palette"));
+        test.assertTrue(latest.equals(((PaletteMenu) player.containerMenu).physical.source),
+                "Reopening the serialized automatic Palette should retain the last sampled log face");
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void reversedGradientMigratesAndSwatchEditsFollowEachMaterial(GameTestHelper test) {
+        var player = test.makeMockServerPlayerInLevel();
+        var held = item("palette");
+        var grid = new SimpleContainer(54);
+        grid.setItem(3, new ItemStack(Items.OAK_LOG, 2));
+        grid.setItem(20, new ItemStack(Items.BRICKS, 5));
+        grid.setItem(45, new ItemStack(Items.CALCITE, 3));
+        PaletteItem.setInventory(held, grid, test.getLevel());
+        PaletteItem.setMode(held, PaletteItem.PaletteMode.VERTICAL_GRADIENT);
+        PaletteItem.setHorizontal(held, true);
+        PaletteItem.setReverse(held, true);
+        player.setItemInHand(InteractionHand.MAIN_HAND, held);
+        var original = Compat.ItemStack_save(held, test.getLevel());
         PaletteItem.openPaletteMenu(player);
-        test.assertTrue(((PaletteMenu) player.containerMenu).physical.history().isEmpty(),
-                "Sampling on one Palette must not populate a separate item");
+        var menu = (PaletteMenu) player.containerMenu;
+        var editor = menu.physical;
+        var effective = java.util.List.of(Items.CALCITE, Items.BRICKS, Items.OAK_LOG);
+        test.assertTrue(editor.swatches().stream().map(ItemStack::getItem).toList().equals(effective)
+                        && PaletteItem.horizontal(editor.draft) && !PaletteItem.reversed(editor.draft)
+                        && original.equals(Compat.ItemStack_save(held, test.getLevel())),
+                "Opening an old reversed horizontal gradient must expose its effective order without changing the held item");
+        int[] oldWeights = {2, 7, 10};
+        int low = PaintMaterials.gradientIndex(oldWeights, BlockPos.ZERO, Direction.EAST, 0, 8, PaletteItem.reversed(held));
+        int high = PaintMaterials.gradientIndex(oldWeights, BlockPos.ZERO.east(8), Direction.EAST, 0, 8, PaletteItem.reversed(held));
+        var oldOrder = java.util.List.of(Items.OAK_LOG, Items.BRICKS, Items.CALCITE);
+        test.assertTrue(editor.swatches().getFirst().is(oldOrder.get(low)) && editor.swatches().getLast().is(oldOrder.get(high)),
+                "The first and last visible swatches must match the endpoints placed by the old gradient");
+        var firstFace = editor.face(0);
+        menu.clickMenuButton(player, PhysicalPaletteEditor.PATTERN_SEQUENTIAL);
+        menu.clickMenuButton(player, PhysicalPaletteEditor.REVERSE_SWATCHES);
+        test.assertTrue(editor.selected == 2 && editor.targetBand == 5 && firstFace.equals(editor.face(2))
+                        && editor.swatches().get(2).is(Items.CALCITE) && editor.swatches().get(2).getCount() == 3,
+                "Reversing a sequential Palette must carry the selected material, weight and face to its new slot");
+        menu.clickMenuButton(player, PhysicalPaletteEditor.REVERSE_SWATCHES);
+        menu.clickMenuButton(player, PhysicalPaletteEditor.PATTERN_HORIZONTAL);
+        menu.clickMenuButton(player, PhysicalPaletteEditor.SAVE);
+        PaletteItem.openPaletteMenu(player);
+        var reopened = ((PaletteMenu) player.containerMenu).physical;
+        var saved = PaletteItem.getInventory(held, test.getLevel());
+        test.assertTrue(reopened.swatches().stream().map(ItemStack::getItem).toList().equals(effective)
+                        && saved.getItem(3).is(Items.CALCITE) && saved.getItem(20).is(Items.BRICKS)
+                        && saved.getItem(45).is(Items.OAK_LOG) && firstFace.equals(reopened.face(0))
+                        && reopened.swatches().stream().map(ItemStack::getCount).toList().equals(java.util.List.of(3, 5, 2))
+                        && PaletteItem.horizontal(held) && !Compat.getTags(held).contains("PaletteReverse"),
+                "Saving the migrated gradient must retain its effective weighted order in the original sparse slots");
         test.succeed();
     }
 
