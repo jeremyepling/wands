@@ -64,11 +64,11 @@ public final class PaletteClientTest implements ClientModInitializer {
     private static final BlockPos SAMPLE = new BlockPos(7, 102, 0);
     private static final Vec3 CAMERA = new Vec3(7.5, 101, -3.5);
     private static final int LEFT_SHIFT = 1;
-    private static final int SWATCH_LEFT = 12, SWATCH_TOP = 33, SWATCH_STEP = 19;
-    private static final int FOOTER_Y = 180, PATTERN_LEFT = 55, PATTERN_X = PATTERN_LEFT + 16, PATTERN_Y = 16, PATTERN_FIRST_Y = 34, OPTION_HEIGHT = 16;
-    private static final int GRID_X = 20, GRID_Y = 90, CATALOG_COLUMNS = 12;
-    private static final int PAGER_X = 254, PAGE_UP_Y = 102, PAGE_DOWN_Y = 122;
-    private static final int SEARCH_X = 12, SEARCH_Y = 61, INVENTORY_TAB_X = 125, ALL_TAB_X = 186, SIMILAR_TAB_X = 245;
+    private static final int SWATCH_LEFT = 8, SWATCH_TOP = 33, SWATCH_STEP = 19;
+    private static final int FOOTER_Y = 180, PATTERN_LEFT = 55, PATTERN_X = PATTERN_LEFT + 16, PATTERN_Y = 16, PATTERN_FIRST_Y = 38, OPTION_HEIGHT = 20;
+    private static final int GRID_X = 28, GRID_Y = 93, CATALOG_COLUMNS = 12, SLOT_SIZE = 18;
+    private static final int PAGER_X = 249, PAGE_UP_Y = 100, PAGE_DOWN_Y = 122;
+    private static final int SEARCH_X = 12, TAB_TOP = 61, SEARCH_Y = 62, INVENTORY_TAB_X = 125, ALL_TAB_X = 186, SIMILAR_TAB_X = 245;
     private static boolean shift;
 
     private final String world = "PaletteClientTest-" + UUID.randomUUID();
@@ -612,9 +612,9 @@ public final class PaletteClientTest implements ClientModInitializer {
                 && menu(client).physical != null && menu(client).physical.swatches().isEmpty());
         frame("physical-palette-empty", image -> {
             checkPaletteTitle(image);
-            require(tileBorder(image, SWATCH_LEFT + 3, SWATCH_TOP) == 0x33322f,
+            require(tileBorder(image, SWATCH_LEFT + 3, SWATCH_TOP) == 0x373737,
                     "The empty add swatch should align with the Palette title");
-            require(containsColor(image, SWATCH_LEFT + 4, SWATCH_TOP + 4, SWATCH_LEFT + 14, SWATCH_TOP + 14, 0x292927),
+            require(containsColor(image, SWATCH_LEFT + 4, SWATCH_TOP + 4, SWATCH_LEFT + 14, SWATCH_TOP + 14, 0x404040),
                     "The first empty swatch should show a plus");
         });
         server("verify the open physical Palette remains bound to the held item", player ->
@@ -677,9 +677,9 @@ public final class PaletteClientTest implements ClientModInitializer {
             checkPaletteTitle(image);
             require(containsColor(image, 12, FOOTER_Y - 5, 180, FOOTER_Y + 6, 0x843a34),
                     "The full-atlas gradient should still show its missing-block warning");
-            require(tileBorder(image, GRID_X - 8 + 20 * (CATALOG_COLUMNS - 1), GRID_Y - 8 + 60) == 0x9a9a9a,
+            require(tileBorder(image, GRID_X - 8 + SLOT_SIZE * (CATALOG_COLUMNS - 1), GRID_Y - 8 + 3 * SLOT_SIZE) == 0x373737,
                     "All Blocks should fill the twelfth column in the fourth catalog row");
-            require(tileBorder(image, PAGER_X, PAGE_UP_Y) == 0x888888 && tileBorder(image, PAGER_X, PAGE_DOWN_Y) == 0x33322f,
+            require(showsButton(image, PAGER_X, PAGE_UP_Y, false) && showsButton(image, PAGER_X, PAGE_DOWN_Y, true),
                     "The first full catalog page should offer the lower paging arrow");
             for (int i = 0; i < sampledBlocks.size(); i++) {
                 int x = SWATCH_LEFT + SWATCH_STEP * i;
@@ -694,7 +694,7 @@ public final class PaletteClientTest implements ClientModInitializer {
                             "Missing block should have a visible exclamation mark on its swatch: " + item);
                 }
             }
-            require(tileBorder(image, SWATCH_LEFT + SWATCH_STEP * sampledBlocks.size() + 3, SWATCH_TOP) == 0x33322f,
+            require(tileBorder(image, SWATCH_LEFT + SWATCH_STEP * sampledBlocks.size() + 3, SWATCH_TOP) == 0x373737,
                     "The outlined add slot should follow the generated swatches");
         });
         step("hover the missing final swatch", client ->
@@ -773,10 +773,10 @@ public final class PaletteClientTest implements ClientModInitializer {
         step("clear the weight tooltip for the control layout", client -> moveCursor(client, -5, 5));
         frame("physical-palette-weight-controls", image -> {
             locatePhysicalPanel(image);
-            require(tileBorder(image, 223, SWATCH_TOP) == 0x33322f && tileBorder(image, 235, SWATCH_TOP) == 0xc6c6c6
-                            && tileBorder(image, 237, SWATCH_TOP) == 0x33322f && tileBorder(image, 260, SWATCH_TOP) == 0x33322f,
+            require(showsButton(image, 223, SWATCH_TOP, true) && tileBorder(image, 235, SWATCH_TOP) == 0xc6c6c6
+                            && showsButton(image, 237, SWATCH_TOP, true) && showsButton(image, 260, SWATCH_TOP, true),
                     "The enabled weight controls should follow Remove with a gap");
-            requirePanelBackground(image, SWATCH_LEFT, 55, 272, SEARCH_Y, "Only a narrow gap should separate the swatches and search tabs");
+            requirePanelBackground(image, SWATCH_LEFT, 55, 272, TAB_TOP, "Only a narrow gap should separate the swatches and search tabs");
         });
         step("record the expected reversed blocks and sampled faces", client -> {
             var editor = menu(client).physical;
@@ -915,8 +915,8 @@ public final class PaletteClientTest implements ClientModInitializer {
         step("clear the reorder tooltip", client -> moveCursor(client, -5, 5));
         frame("physical-palette-first-swatch-controls", image -> {
             locatePhysicalPanel(image);
-            require(tileBorder(image, 184, SWATCH_TOP) == 0x33322f && tileBorder(image, 197, SWATCH_TOP) == 0x888888
-                            && tileBorder(image, 210, SWATCH_TOP) == 0x33322f,
+            require(showsButton(image, 184, SWATCH_TOP, true) && showsButton(image, 197, SWATCH_TOP, false)
+                            && showsButton(image, 210, SWATCH_TOP, true),
                     "Reverse should sit beside the disabled Move Left and enabled Move Right controls");
         });
         clickControl("move the selected diamond right", 216, SWATCH_TOP + 8);
@@ -950,7 +950,7 @@ public final class PaletteClientTest implements ClientModInitializer {
                             && BuiltInRegistries.ITEM.getKey(item).toString().contains(face.id())))
                     .findFirst().orElseThrow(() -> new AssertionError("The diamond fixture needs an unstocked, searchable Similar face"));
         });
-        clickControl("add the first similar block in row three", GRID_X, GRID_Y + 40);
+        clickControl("add the first similar block in row three", GRID_X, GRID_Y + 2 * SLOT_SIZE);
         waitFor("the selected similar face in the third swatch", client -> {
             var editor = menu(client).physical;
             int count = editor.swatches().size();
@@ -976,7 +976,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         frame("physical-palette-inventory-same-query", image -> {
             locatePhysicalPanel(image);
             checkCatalogChrome(image, INVENTORY_TAB_X);
-            require(tileBorder(image, GRID_X - 8, GRID_Y - 8) == 0xd6d6d6, "Inventory must hide the unstocked search result");
+            require(tileBorder(image, GRID_X - 8, GRID_Y - 8) == 0xc6c6c6, "Inventory must hide the unstocked search result");
         });
         clickControl("switch the same search to All Blocks", ALL_TAB_X, SEARCH_Y + 8);
         waitForQuery(() -> filteredSimilarFace.id());
@@ -1009,7 +1009,7 @@ public final class PaletteClientTest implements ClientModInitializer {
             int left = (client.getWindow().getGuiScaledWidth() - 284) / 2;
             int top = (client.getWindow().getGuiScaledHeight() - 195) / 2;
             require(search.getX() >= left + SEARCH_X && search.getY() >= top + SEARCH_Y
-                            && search.getY() + search.getHeight() <= top + SEARCH_Y + 18
+                            && search.getY() + search.getHeight() <= top + SEARCH_Y + 16
                             && search.getX() + search.getWidth() < left + 97,
                     "Search should be on the same row, to the left of the three source tabs in " + name);
             moveCursor(client, 275, 5);
@@ -1017,21 +1017,26 @@ public final class PaletteClientTest implements ClientModInitializer {
         frame("physical-palette-" + name, image -> {
             locatePhysicalPanel(image);
             checkCatalogChrome(image, activeTabX);
-            require(tileBorder(image, GRID_X - 8, GRID_Y - 8) == 0x9a9a9a, "Expected a block at the grid origin in " + name);
-            require(tileBorder(image, PAGER_X, PAGE_UP_Y) == (secondPage ? 0x33322f : 0x888888),
+            require(tileBorder(image, GRID_X - 8, GRID_Y - 8) == 0x373737, "Expected a block at the grid origin in " + name);
+            require(showsButton(image, PAGER_X, PAGE_UP_Y, secondPage),
                     "The Previous button must reflect the current page in " + name);
         });
+    }
+
+    private boolean showsButton(NativeImage image, int x, int y, boolean enabled) {
+        // Both vanilla button sprites have a black border; the upper-left bevel distinguishes their states.
+        return tileBorder(image, x, y) == 0x000000 && tileBorder(image, x + 1, y + 1) == (enabled ? 0xaaaaaa : 0x2b2b2b);
     }
 
     private void checkCatalogChrome(NativeImage image, int activeTabX) {
         require(tileBorder(image, SEARCH_X + 77, SEARCH_Y + 3) == 0x8b8b8b,
                 "The search field should have the gray Creative inventory background");
         for (int x : List.of(INVENTORY_TAB_X, ALL_TAB_X, SIMILAR_TAB_X)) {
-            int pane = tileBorder(image, x, 80);
+            int pane = tileBorder(image, x, 84);
             int seam = tileBorder(image, x, 79);
-            require(pane == 0xd6d6d6 && (x == activeTabX
+            require(pane == 0xc6c6c6 && (x == activeTabX
                             ? seam == pane && tileBorder(image, x, 78) == pane
-                            : seam == 0x33322f),
+                            : seam == 0x000000),
                     "Only the selected tab should open into the catalog at x=" + x + " (selected x=" + activeTabX + ")");
         }
     }
@@ -1089,15 +1094,17 @@ public final class PaletteClientTest implements ClientModInitializer {
         panel = new Panel(x, y, (int) Math.round(width * scale), image.getWidth(), image.getHeight(), width);
         require(x >= 0 && y >= 0 && x + panel.width <= image.getWidth() && y + height * scale <= image.getHeight(),
                 "Part of the standalone Palette editor is outside the framebuffer");
-        require(tileBorder(image, 0, 0) == 0x33322f && tileBorder(image, 0, height - 1) == 0x33322f
-                        && tileBorder(image, width - 1, height - 1) == 0x33322f && tileBorder(image, 2, 2) == 0xc6c6c6,
-                "Did not see the full Palette editor at its expected bounds");
+        require(tileBorder(image, 8, 0) == 0x000000 && tileBorder(image, 8, 1) == 0xffffff
+                        && tileBorder(image, 1, 8) == 0xffffff && tileBorder(image, 8, 4) == 0xc6c6c6
+                        && tileBorder(image, width - 2, 8) == 0x555555 && tileBorder(image, 8, height - 2) == 0x555555
+                        && tileBorder(image, 8, height - 1) == 0x000000,
+                "The Palette should have the inventory frame with a light upper-left edge and a dark lower-right edge");
     }
 
     private void checkPaletteTitle(NativeImage image) {
         locatePhysicalPanel(image);
-        require(containsColor(image, 12, 12, PATTERN_LEFT - 3, 22, 0x292927), "The Palette title should be visible");
-        require(tileBorder(image, PATTERN_LEFT, 7) == 0x33322f, "The Pattern dropdown should be beside the Palette title");
+        require(containsColor(image, 8, 12, PATTERN_LEFT - 3, 22, 0x404040), "The Palette title should be visible");
+        require(tileBorder(image, PATTERN_LEFT, 7) == 0x000000, "The Pattern dropdown should be beside the Palette title");
         requirePanelBackground(image, 170, 7, 272, 25, "The sampled header should be clear to the right of Pattern");
     }
 

@@ -46,7 +46,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
         var hint = Compat.translatable("palette.wands.search_blocks");
         int textPadding = 4;
         catalogSearch = new EditBox(font, leftPos + PhysicalPalettePanel.SEARCH_LEFT + textPadding,
-                topPos + PhysicalPalettePanel.SEARCH_TOP + 5, PhysicalPalettePanel.SEARCH_WIDTH - 2 * textPadding,
+                topPos + PhysicalPalettePanel.SEARCH_TOP + (PhysicalPalettePanel.SEARCH_HEIGHT - 8) / 2, PhysicalPalettePanel.SEARCH_WIDTH - 2 * textPadding,
                 font.lineHeight, hint);
         catalogSearch.setBordered(false);
         catalogSearch.setTextColor(0xffffffff);
