@@ -36,6 +36,7 @@ final class PhysicalPalettePanel {
     private static final int TAB_ACTION = 200, CATALOG_PREV = 202, CATALOG_NEXT = 203, CATALOG_RESULT = 210;
     private static final int OUTLINE = 0xff33322f, SURFACE = 0xffc6c6c6, INK = 0xff292927;
     private static final int MUTED_INK = 0xff50504f, DIVIDER = 0xff9a9a9a, SELECTED = 0xffc28a31;
+    private static final int MISSING = 0xffa2413e;
     private static final int CHOICE_SIZE = 12, CHOICE_TOP = 37, CHOICE_STEP = 24;
 
     private record Hit(int x, int y, int w, int h, int action, boolean swatch) {}
@@ -128,8 +129,8 @@ final class PhysicalPalettePanel {
     private void edit(GuiGraphicsExtractor gui) {
         var entries = editor.swatches();
         var mode = PaletteItem.getMode(editor.draft);
-        boundedText(gui, label(editor.automatic ? "automatic" : "saved"), LEFT_EDGE, 12, 127, INK);
-        button(gui, 144, 7, 66, label("sample"), SAMPLE, label("sample_help"));
+        boundedText(gui, label(editor.automatic ? "automatic" : "saved"), LEFT_EDGE, 12, 88, INK);
+        sampleHeader(gui);
         if (!editor.history().isEmpty()) button(gui, 216, 7, 56, label("history"), HISTORY, label("history_help"));
         fill(gui, LEFT_EDGE, 27, RIGHT_EDGE, 28, DIVIDER);
 
@@ -146,7 +147,7 @@ final class PhysicalPalettePanel {
         }
         if (editor.automatic) checkbox(gui, mode == PaletteMode.GRADIENT ? 28 : DROPDOWN_TOP);
 
-        swatches(gui, entries);
+        int missing = swatches(gui, entries);
         if (!entries.isEmpty()) swatchDetails(gui, entries, mode);
         sourceTabs(gui, entries);
         catalog(gui);
@@ -161,16 +162,46 @@ final class PhysicalPalettePanel {
         if (menu.saveFailed()) {
             boundedText(gui, label("full"), LEFT_EDGE, FOOTER_TOP + 5, 75, 0xff843a34);
             if (inside(LEFT_EDGE, FOOTER_TOP, 75, BUTTON_HEIGHT)) tooltip = List.of(label("full_help"));
+        } else if (missing > 0) {
+            if (!canSaveOriginal && mode == PaletteMode.VERTICAL_GRADIENT && entries.size() > 1) gradientPreview(gui, entries);
+            int left = canSaveOriginal ? LEFT_EDGE : 82;
+            var status = label("missing_count", missing);
+            boundedText(gui, status, left, FOOTER_TOP + 5, canSaveOriginal ? 75 : 66, 0xff843a34);
+            if (inside(left, FOOTER_TOP, font.width(status), BUTTON_HEIGHT)) {
+                tooltip = List.of(status, label("missing_help"));
+            }
         } else if (mode == PaletteMode.VERTICAL_GRADIENT && entries.size() > 1) gradientPreview(gui, entries);
     }
 
-    private void swatches(GuiGraphicsExtractor gui, List<ItemStack> entries) {
+    private void sampleHeader(GuiGraphicsExtractor gui) {
+        int left = 106;
+        var face = editor.source;
+        if (face == null) {
+            if (editor.automatic) caption(gui, label("sample_hint"), left, 12, RIGHT_EDGE - left);
+            return;
+        }
+        int right = editor.history().isEmpty() ? RIGHT_EDGE : 210;
+        fill(gui, left, 7, left + 18, 25, DIVIDER);
+        var block = Pigments.state(face).getBlock();
+        faceImage(gui, face, left + 1, 8);
+        var title = label(editor.automatic ? "sampled_block" : "source_block", block.getName());
+        boundedText(gui, title, left + 22, 12, right - left - 22, INK);
+        if (inside(left, 7, right - left, 18)) {
+            tooltip = List.of(title, label("face." + face.face().getSerializedName()), label("sample_hint"));
+        }
+    }
+
+    private int swatches(GuiGraphicsExtractor gui, List<ItemStack> entries) {
+        int missing = 0;
         int start = editor.selected / SWATCHES_PER_PAGE * SWATCHES_PER_PAGE;
         if (start > 0) button(gui, LEFT_EDGE, SWATCH_TOP, 14, Compat.literal("‹"), start - 1, label("previous_swatches"));
         if (start + SWATCHES_PER_PAGE < entries.size()) {
             button(gui, 182, SWATCH_TOP, 14, Compat.literal("›"), start + SWATCHES_PER_PAGE, label("next_swatches"));
         }
-        for (int i = start; i < Math.min(entries.size(), start + SWATCHES_PER_PAGE); i++) {
+        for (int i = 0; i < entries.size(); i++) {
+            int count = menu.availableCount(i);
+            if (count == 0) missing++;
+            if (i < start || i >= start + SWATCHES_PER_PAGE) continue;
             int px = 28 + 19 * (i - start);
             var stack = entries.get(i);
             boolean hovered = inside(px, SWATCH_TOP, SWATCH_SIZE, SWATCH_SIZE + 3);
@@ -178,10 +209,14 @@ final class PhysicalPalettePanel {
                     i == editor.selected ? SELECTED : hovered ? 0xfffbfbfb : DIVIDER);
             fill(gui, px + 1, SWATCH_TOP + 1, px + 17, SWATCH_TOP + 17, 0xff8b8b8b);
             sampleImage(gui, stack, editor.face(i), px + 1, SWATCH_TOP + 1);
-            int count = menu.availableCount(i);
             if (count >= 0) {
                 fill(gui, px + 1, SWATCH_TOP + 19, px + 17, SWATCH_TOP + 21,
-                        count > 0 ? 0xff417040 : 0xffa2413e);
+                        count > 0 ? 0xff417040 : MISSING);
+            }
+            if (count == 0) {
+                fill(gui, px + 11, SWATCH_TOP, px + 18, SWATCH_TOP + 9, MISSING);
+                fill(gui, px + 14, SWATCH_TOP + 1, px + 15, SWATCH_TOP + 5, 0xffffffff);
+                fill(gui, px + 14, SWATCH_TOP + 6, px + 15, SWATCH_TOP + 7, 0xffffffff);
             }
             if (hovered) {
                 List<Component> lines = new ArrayList<>();
@@ -199,6 +234,7 @@ final class PhysicalPalettePanel {
         }
         button(gui, ADD_LEFT, SWATCH_TOP, RIGHT_EDGE - ADD_LEFT, label("add_block"),
                 CARRIED_ADD, holdingBlock(), false, label("sample_carried"));
+        return missing;
     }
 
     private boolean holdingBlock() {
@@ -456,10 +492,11 @@ final class PhysicalPalettePanel {
     }
 
     private void sampleImage(GuiGraphicsExtractor gui, ItemStack stack, Pigments.Face face, int px, int py) {
-        if (face == null) {
-            gui.item(stack, x + px, y + py);
-            return;
-        }
+        if (face == null) gui.item(stack, x + px, y + py);
+        else faceImage(gui, face, px, py);
+    }
+
+    private void faceImage(GuiGraphicsExtractor gui, Pigments.Face face, int px, int py) {
         var sprite = RcId.tryParse(face.texture());
         var image = RcId.fromNamespaceAndPath(sprite.getNamespace(), "textures/" + sprite.getPath() + ".png");
         Compat.blit(gui, image, x + px, y + py, 0, 0, 16, 16, 16, 16);

@@ -785,12 +785,15 @@ public final class PaletteClientTest implements ClientModInitializer {
         closePhysicalEditor();
         usePhysicalPalette("sample the log end");
         waitFor("the visible standalone editor opened by sampling", client -> ClientInput.screen(client) instanceof PaletteScreen);
-        step("check that the first sample uses only stocked emerald blocks", client -> {
-            var swatches = menu(client).physical.swatches();
-            require(swatches.size() == 1 && swatches.getFirst().is(Items.EMERALD_BLOCK),
-                    "A fresh Automatic Palette must suggest only the available material");
+        step("verify a single right-click sampled oak and generated the stocked gradient", client -> {
+            var editor = menu(client).physical;
+            var swatches = editor.swatches();
+            require(endGrain.equals(editor.source) && editor.history().equals(List.of(endGrain))
+                            && PaletteItem.getMode(editor.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT
+                            && swatches.size() == 1 && swatches.getFirst().is(Items.EMERALD_BLOCK),
+                    "Sampling the log must immediately show its end grain and a gradient of available materials");
         });
-        frame("physical-palette-inventory-only", this::locatePhysicalPanel);
+        frame("physical-palette-inventory-only", image -> checkSampleHeader(image, endGrain));
         clickControl("uncheck Inventory only to refit the log sample to the full atlas", 226, 50);
         waitFor("the full log ramp to reach both draft and held Palette", client ->
                 menu(client).physical.swatches().size() > 1 && PigmentPalette.tones(client.player.getMainHandItem()).size()
@@ -803,7 +806,28 @@ public final class PaletteClientTest implements ClientModInitializer {
             require(sampledBlocks.size() >= 2 && sampledBlocks.size() <= 7, "Expected a short ordered log-end suggestion");
             checkTooltip(state, sampledBlocks);
         });
-        frame("physical-palette-auto-log-end", this::locatePhysicalPanel);
+        server("supply eight of the first log-gradient block", player ->
+                player.getInventory().setItem(11, new ItemStack(sampledBlocks.getFirst(), 8)));
+        waitFor("the log gradient to show owned and missing blocks", client -> {
+            var menu = menu(client);
+            return menu.availableCount(0) >= 8 && menu.availableCount(sampledBlocks.size() - 1) == 0;
+        });
+        step("clear the pointer for the sampled gradient capture", client -> moveCursor(client, -5, 5));
+        frame("physical-palette-auto-log-end", image -> {
+            checkSampleHeader(image, endGrain);
+            for (int i = 0; i < sampledBlocks.size(); i++) {
+                int x = 28 + 19 * i;
+                Item item = sampledBlocks.get(i);
+                boolean owned = item == sampledBlocks.getFirst() || item == Items.EMERALD_BLOCK;
+                require(tileBorder(image, x + 4, 85) == (owned ? 0x417040 : 0xa2413e),
+                        "Incorrect stock indicator beneath swatch " + item);
+                if (!owned) {
+                    require(tileBorder(image, x + 12, 68) == 0xa2413e && tileBorder(image, x + 14, 68) == 0xffffff
+                                    && tileBorder(image, x + 14, 72) == 0xffffff,
+                            "Missing block should have a visible exclamation mark on its swatch: " + item);
+                }
+            }
+        });
         closePhysicalEditor();
         // Keep a different block under the crosshair while J opens the current Palette.
         server("replace the pointed log with bricks", player -> player.level().setBlockAndUpdate(sample, Blocks.BRICKS.defaultBlockState()));
@@ -811,6 +835,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         step("press J on the brick wall", client -> ClientInput.key(client, InputConstants.KEY_J, 'j', InputConstants.PRESS, 0));
         step("release J", client -> ClientInput.key(client, InputConstants.KEY_J, 'j', InputConstants.RELEASE, 0));
         checkPhysicalReopen(endGrain);
+        frame("physical-palette-j-retains-log-sample", image -> checkSampleHeader(image, endGrain));
         closePhysicalEditor();
         step("look up into open sky", client -> {
             client.player.setXRot(-90);
@@ -990,6 +1015,23 @@ public final class PaletteClientTest implements ClientModInitializer {
         panel = locatePanel(image, 0x33322f, 284);
         require(panel.x + panel.width <= image.getWidth() && panel.y + 236 * panel.scale() <= image.getHeight(),
                 "Part of the standalone Palette editor is outside the framebuffer");
+    }
+
+    private void checkSampleHeader(NativeImage image, Pigments.Face face) {
+        locatePhysicalPanel(image);
+        var sprite = Identifier.parse(face.texture());
+        var texture = Identifier.fromNamespaceAndPath(sprite.getNamespace(), "textures/" + sprite.getPath() + ".png");
+        try (var stream = Minecraft.getInstance().getResourceManager().open(texture);
+             var reference = NativeImage.read(stream)) {
+            for (int y = 0; y < 16; y++) {
+                for (int x = 0; x < 16; x++) {
+                    require(tileBorder(image, 107 + x, 8 + y) == (reference.getPixel(x, y) & 0xffffff),
+                            "Sample header must display the clicked face " + face.texture());
+                }
+            }
+        } catch (IOException failure) {
+            throw new AssertionError("Unable to read sampled face " + texture, failure);
+        }
     }
 
     private static void checkTooltip(ItemStack palette, List<Item> blocks) {

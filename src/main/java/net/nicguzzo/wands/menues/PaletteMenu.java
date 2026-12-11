@@ -164,9 +164,10 @@ public class PaletteMenu extends AbstractContainerMenu {
         if (physical != null) {
             addPhysicalInventorySlots(playerInventory);
             saveFailure = addDataSlot(DataSlot.standalone());
+            var swatches = physical.swatches();
             for (int i = 0; i < 54; i++) {
                 var slot = addDataSlot(DataSlot.standalone());
-                slot.set(-1);
+                slot.set(i < swatches.size() ? physical.catalogCount(swatches.get(i).getItem()) : -1);
                 stock.add(slot);
             }
             refreshStock();

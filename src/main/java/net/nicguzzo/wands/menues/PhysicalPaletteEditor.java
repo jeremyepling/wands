@@ -37,7 +37,7 @@ public final class PhysicalPaletteEditor {
     public static final int LEFT = 90, RIGHT = 91, REMOVE = 92,
             ROTATE = 96, LESS = 97, MORE = 98, REPLACE = 99, SAVE = 100, SAVE_NEW = 101,
             HISTORY = 102, SUGGEST = 103, PREVIOUS = 105, NEXT = 106, BACK = 107,
-            CONVERT = 109, SAMPLE = 110, BAND = 111, HEIGHT_LESS = 112, HEIGHT_MORE = 113,
+            CONVERT = 109, BAND = 111, HEIGHT_LESS = 112, HEIGHT_MORE = 113,
             CARRIED_ADD = 114, CARRIED_REPLACE = 115, PATTERN_RANDOM = 116, PATTERN_SEQUENTIAL = 117,
             PATTERN_GRADIENT = 118, PATTERN_ORGANIC = 119, DIRECTION_VERTICAL = 120, DIRECTION_HORIZONTAL = 121,
             ORDER_FORWARD = 122, ORDER_REVERSE = 123, INVENTORY_ONLY = 124, PATTERN_HORIZONTAL = 125;
@@ -282,7 +282,6 @@ public final class PhysicalPaletteEditor {
                 if (PaletteItem.getMode(draft) != PaletteItem.PaletteMode.GRADIENT) return false;
                 convertBands();
             }
-            case SAMPLE -> { if (player instanceof ServerPlayer server) server.closeContainer(); }
             case INVENTORY_ONLY -> {
                 if (!automatic) return false;
                 inventoryOnly = !inventoryOnly;
