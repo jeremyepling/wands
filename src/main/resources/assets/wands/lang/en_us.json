@@ -579,7 +579,7 @@
   "palette.wands.reverse_help": "Reverse the swatch order.",
   "palette.wands.forward": "Forward",
   "palette.wands.forward_help": "Start with the first swatch.",
-  "palette.wands.convert": "Blend bands",
+  "palette.wands.convert": "Blend",
   "palette.wands.convert_help": "Convert fixed bands to a blended gradient.",
   "palette.wands.band": "Band %s",
   "palette.wands.band_help": "Choose the band for the next swatch you add.",

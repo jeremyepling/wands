@@ -65,10 +65,10 @@ public final class PaletteClientTest implements ClientModInitializer {
     private static final Vec3 CAMERA = new Vec3(7.5, 101, -3.5);
     private static final int LEFT_SHIFT = 1;
     private static final int SWATCH_LEFT = 12, SWATCH_TOP = 33, SWATCH_STEP = 19;
-    private static final int FOOTER_Y = 202, PATTERN_LEFT = 55, PATTERN_X = PATTERN_LEFT + 16, PATTERN_Y = 16, PATTERN_FIRST_Y = 34, OPTION_HEIGHT = 16;
-    private static final int GRID_X = 20, GRID_Y = 112, CATALOG_COLUMNS = 12;
-    private static final int PAGER_X = 254, PAGE_UP_Y = 124, PAGE_DOWN_Y = 144;
-    private static final int SEARCH_X = 12, SEARCH_Y = 83, INVENTORY_TAB_X = 125, ALL_TAB_X = 186, SIMILAR_TAB_X = 245;
+    private static final int FOOTER_Y = 180, PATTERN_LEFT = 55, PATTERN_X = PATTERN_LEFT + 16, PATTERN_Y = 16, PATTERN_FIRST_Y = 34, OPTION_HEIGHT = 16;
+    private static final int GRID_X = 20, GRID_Y = 90, CATALOG_COLUMNS = 12;
+    private static final int PAGER_X = 254, PAGE_UP_Y = 102, PAGE_DOWN_Y = 122;
+    private static final int SEARCH_X = 12, SEARCH_Y = 61, INVENTORY_TAB_X = 125, ALL_TAB_X = 186, SIMILAR_TAB_X = 245;
     private static boolean shift;
 
     private final String world = "PaletteClientTest-" + UUID.randomUUID();
@@ -697,6 +697,10 @@ public final class PaletteClientTest implements ClientModInitializer {
             require(tileBorder(image, SWATCH_LEFT + SWATCH_STEP * sampledBlocks.size() + 3, SWATCH_TOP) == 0x33322f,
                     "The outlined add slot should follow the generated swatches");
         });
+        step("hover the missing final swatch", client ->
+                moveCursor(client, SWATCH_LEFT + SWATCH_STEP * (sampledBlocks.size() - 1) + 8, SWATCH_TOP));
+        frame("physical-palette-missing-swatch-tooltip", image ->
+                checkSwatchNameTooltip(image, sampledBlocks.size() - 1, sampledBlocks.getLast()));
         closePhysicalEditor();
         // Keep a different block under the crosshair while J opens the current Palette.
         server("replace the pointed log with bricks", player -> player.level().setBlockAndUpdate(sample, Blocks.BRICKS.defaultBlockState()));
@@ -769,10 +773,10 @@ public final class PaletteClientTest implements ClientModInitializer {
         step("clear the weight tooltip for the control layout", client -> moveCursor(client, -5, 5));
         frame("physical-palette-weight-controls", image -> {
             locatePhysicalPanel(image);
-            require(tileBorder(image, 214, SWATCH_TOP) == 0x33322f && tileBorder(image, 230, SWATCH_TOP) == 0xc6c6c6
-                            && tileBorder(image, 233, SWATCH_TOP) == 0x33322f && tileBorder(image, 260, SWATCH_TOP) == 0x33322f,
+            require(tileBorder(image, 223, SWATCH_TOP) == 0x33322f && tileBorder(image, 235, SWATCH_TOP) == 0xc6c6c6
+                            && tileBorder(image, 237, SWATCH_TOP) == 0x33322f && tileBorder(image, 260, SWATCH_TOP) == 0x33322f,
                     "The enabled weight controls should follow Remove with a gap");
-            requirePanelBackground(image, 233, 57, 272, 75, "The swatch weight controls should have no label underneath");
+            requirePanelBackground(image, SWATCH_LEFT, 55, 272, SEARCH_Y, "Only a narrow gap should separate the swatches and search tabs");
         });
         step("record the expected reversed blocks and sampled faces", client -> {
             var editor = menu(client).physical;
@@ -793,7 +797,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         clickControl("open Pattern after dismissing it", PATTERN_X, PATTERN_Y);
         clickControl("select Random", PATTERN_X, PATTERN_FIRST_Y);
         waitFor("the Random pattern", client -> PaletteItem.getMode(menu(client).physical.draft) == PaletteItem.PaletteMode.RANDOM);
-        clickControl("reverse all swatches in Random", 135, 66);
+        clickControl("reverse all swatches in Random", 190, SWATCH_TOP + 8);
         waitFor("the weighted emerald to move to the start of the reversed swatches", client -> {
             var editor = menu(client).physical;
             return editor.selected == 0 && editor.swatches().getFirst().getCount() == 2
@@ -801,7 +805,7 @@ public final class PaletteClientTest implements ClientModInitializer {
                     && IntStream.range(0, sampledBlocks.size()).mapToObj(editor::face).toList().equals(expectedFaces);
         });
         frame("physical-palette-reverse-tooltip", image -> {});
-        clickControl("decrease the selected emerald's weight beside Remove", 239, SWATCH_TOP + 8);
+        clickControl("decrease the selected emerald's weight beside Remove", 242, SWATCH_TOP + 8);
         waitFor("the first emerald weight to return to one", client -> menu(client).physical.swatches().getFirst().getCount() == 1);
         clickControl("reopen the Pattern dropdown", PATTERN_X, PATTERN_Y);
         clickControl("select Vertical gradient", PATTERN_X, PATTERN_FIRST_Y + 2 * OPTION_HEIGHT);
@@ -819,8 +823,8 @@ public final class PaletteClientTest implements ClientModInitializer {
         waitFor("the swatch to show twelve usable emerald blocks", client ->
                 menu(client).availableCount(0) == 12);
         step("hover the emerald swatch", client ->
-                moveCursor(client, SWATCH_LEFT + 8, SWATCH_TOP + 8));
-        frame("physical-palette-swatch-tooltip", image -> {});
+                moveCursor(client, SWATCH_LEFT + 8, SWATCH_TOP));
+        frame("physical-palette-swatch-tooltip", image -> checkSwatchNameTooltip(image, 0, Items.EMERALD_BLOCK));
         clickControl("save a separate physical Palette", 229, FOOTER_Y);
         waitFor("the separate Saved Palette in the adjacent hotbar slot", client -> ClientInput.screen(client) == null
                 && client.player.getInventory().getItem(1).getItem() instanceof PaletteItem);
@@ -902,7 +906,7 @@ public final class PaletteClientTest implements ClientModInitializer {
                             + swatches + ", cursor=" + menu.getCarried() + ", stock=" + inv.getItem(9) + " and " + inv.getItem(10)
                             + ", diamonds=" + inv.countItem(Items.DIAMOND_BLOCK));
         });
-        clickControl("move the selected diamond left", 191, SWATCH_TOP + 8);
+        clickControl("move the selected diamond left", 203, SWATCH_TOP + 8);
         waitFor("diamond followed by emerald", client -> {
             var editor = menu(client).physical;
             return editor.selected == 0 && editor.swatches().getFirst().is(Items.DIAMOND_BLOCK)
@@ -911,16 +915,17 @@ public final class PaletteClientTest implements ClientModInitializer {
         step("clear the reorder tooltip", client -> moveCursor(client, -5, 5));
         frame("physical-palette-first-swatch-controls", image -> {
             locatePhysicalPanel(image);
-            require(tileBorder(image, 184, SWATCH_TOP) == 0x888888 && tileBorder(image, 199, SWATCH_TOP) == 0x33322f,
-                    "Selecting the first of two swatches should disable Move Left and enable Move Right");
+            require(tileBorder(image, 184, SWATCH_TOP) == 0x33322f && tileBorder(image, 197, SWATCH_TOP) == 0x888888
+                            && tileBorder(image, 210, SWATCH_TOP) == 0x33322f,
+                    "Reverse should sit beside the disabled Move Left and enabled Move Right controls");
         });
-        clickControl("move the selected diamond right", 206, SWATCH_TOP + 8);
+        clickControl("move the selected diamond right", 216, SWATCH_TOP + 8);
         waitFor("emerald followed by diamond", client -> {
             var editor = menu(client).physical;
             return editor.selected == 1 && editor.swatches().getFirst().is(Items.EMERALD_BLOCK)
                     && editor.swatches().getLast().is(Items.DIAMOND_BLOCK);
         });
-        clickControl("remove the selected diamond with the swatch row's X", 221, SWATCH_TOP + 8);
+        clickControl("remove the selected diamond with the swatch row's X", 229, SWATCH_TOP + 8);
         waitFor("only the emerald reference to remain", client -> {
             var swatches = menu(client).physical.swatches();
             return swatches.size() == 1 && swatches.getFirst().is(Items.EMERALD_BLOCK);
@@ -1000,7 +1005,7 @@ public final class PaletteClientTest implements ClientModInitializer {
             require(menu(client).slots.isEmpty(), "The physical Palette exposed player inventory slots on " + name);
             var search = searchField(client);
             int left = (client.getWindow().getGuiScaledWidth() - 284) / 2;
-            int top = (client.getWindow().getGuiScaledHeight() - 217) / 2;
+            int top = (client.getWindow().getGuiScaledHeight() - 195) / 2;
             require(search.getX() == left + SEARCH_X && search.getY() == top + SEARCH_Y
                             && search.getX() + search.getWidth() < left + 97,
                     "Search should be on the same row, to the left of the three source tabs in " + name);
@@ -1060,7 +1065,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         var window = Minecraft.getInstance().getWindow();
         int guiWidth = window.getGuiScaledWidth();
         int guiHeight = window.getGuiScaledHeight();
-        int width = 284, height = 217;
+        int width = 284, height = 195;
         double scale = image.getWidth() / (double) guiWidth;
         int x = (int) Math.round((guiWidth - width) / 2 * scale);
         int y = (int) Math.round((guiHeight - height) / 2 * scale);
@@ -1085,6 +1090,17 @@ public final class PaletteClientTest implements ClientModInitializer {
                 require(tileBorder(image, x, y) == 0xc6c6c6, message);
             }
         }
+    }
+
+    private void checkSwatchNameTooltip(NativeImage image, int index, Item block) {
+        int nameLeft = SWATCH_LEFT + SWATCH_STEP * index + 8 + 12;
+        int nameRight = nameLeft + Minecraft.getInstance().font.width(block.getDefaultInstance().getHoverName());
+        require(containsColor(image, nameLeft, SWATCH_TOP - 12, nameLeft + 6, SWATCH_TOP - 3, 0xffffff)
+                        && containsColor(image, nameRight - 6, SWATCH_TOP - 12, nameRight, SWATCH_TOP - 3, 0xffffff),
+                "The swatch tooltip should show the name of " + block);
+        // A second tooltip line would cover the gap between these tiles.
+        int gap = SWATCH_LEFT + SWATCH_STEP * (index + 2) - 1;
+        require(tileBorder(image, gap, SWATCH_TOP + 5) == 0xc6c6c6, "The swatch tooltip should end after its name");
     }
 
     private static void checkTooltip(ItemStack palette, List<Item> blocks) {

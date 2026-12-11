@@ -23,16 +23,16 @@ import net.nicguzzo.wands.paint.Pigments;
 import static net.nicguzzo.wands.menues.PhysicalPaletteEditor.*;
 
 final class PhysicalPalettePanel {
-    static final int WIDTH = 284, HEIGHT = 217;
+    static final int WIDTH = 284, HEIGHT = 195;
     private static final int LEFT_EDGE = 12, RIGHT_EDGE = WIDTH - 12;
     private static final int BUTTON_HEIGHT = 18;
     private static final int SWATCHES_PER_PAGE = 8, SWATCH_TOP = 33, SWATCH_SIZE = 18;
-    private static final int DETAILS_TOP = 57, FOOTER_TOP = 193;
+    private static final int FOOTER_TOP = 171;
     private static final int OPTION_HEIGHT = 16;
     private static final int PATTERN_LEFT = 55, PATTERN_TOP = 7, PATTERN_WIDTH = 110;
     private static final int OPTIONS_TOP = PATTERN_TOP + BUTTON_HEIGHT + 1;
-    static final int SEARCH_LEFT = LEFT_EDGE, SEARCH_TOP = 83, SEARCH_WIDTH = 81;
-    private static final int TAB_TOP = SEARCH_TOP, CATALOG_TOP = 104, PAGER_LEFT = RIGHT_EDGE - 18;
+    static final int SEARCH_LEFT = LEFT_EDGE, SEARCH_TOP = 61, SEARCH_WIDTH = 81;
+    private static final int TAB_TOP = SEARCH_TOP, CATALOG_TOP = 82, PAGER_LEFT = RIGHT_EDGE - 18;
     private static final int CATALOG_COLUMNS = 12, PAGE_SIZE = CATALOG_COLUMNS * 4;
     private static final int FOCUS_SEARCH = 199, TAB_ACTION = 200, CATALOG_PREV = 203, CATALOG_NEXT = 204, CATALOG_RESULT = 210;
     private static final int OUTLINE = 0xff33322f, SURFACE = 0xffc6c6c6, INK = 0xff292927;
@@ -121,14 +121,12 @@ final class PhysicalPalettePanel {
         boundedText(gui, Compat.translatable("item.wands.palette"), LEFT_EDGE, PATTERN_TOP + 5, PATTERN_LEFT - LEFT_EDGE - 3, INK);
         dropdown(gui, patternLabel(mode), patternHelp(mode));
         if (mode == PaletteMode.GRADIENT) {
-            button(gui, 170, PATTERN_TOP, 40, label("band", editor.targetBand + 1), BAND, label("band_help"));
-            button(gui, 212, PATTERN_TOP, 60, label("convert"), CONVERT, label("convert_help"));
+            button(gui, 199, PATTERN_TOP, 37, label("band", editor.targetBand + 1), BAND, label("band_help"));
+            button(gui, 237, PATTERN_TOP, 35, label("convert"), CONVERT, label("convert_help"));
         }
 
         int missing = swatches(gui, entries);
-        button(gui, 125, DETAILS_TOP, 20, Compat.literal("⇄"), REVERSE_SWATCHES,
-                entries.size() >= 2, false, label("reverse_help"));
-        if (!entries.isEmpty()) swatchDetails(gui, entries, mode);
+        if (!entries.isEmpty()) swatchControls(gui, entries, mode);
         sourceTabs(gui);
         catalog(gui);
 
@@ -141,8 +139,9 @@ final class PhysicalPalettePanel {
                 label("save_new_help"));
         if (menu.saveFailed() || missing > 0) {
             var status = menu.saveFailed() ? label("full") : label("missing_count", missing);
-            boundedText(gui, status, LEFT_EDGE, FOOTER_TOP + 5, 172, 0xff843a34);
-            if (inside(LEFT_EDGE, FOOTER_TOP, 172, BUTTON_HEIGHT)) {
+            int statusWidth = mode == PaletteMode.GRADIENT && !entries.isEmpty() ? 80 : 172;
+            boundedText(gui, status, LEFT_EDGE, FOOTER_TOP + 5, statusWidth, 0xff843a34);
+            if (inside(LEFT_EDGE, FOOTER_TOP, statusWidth, BUTTON_HEIGHT)) {
                 tooltip = List.of(status, label(menu.saveFailed() ? "full_help" : "missing_help"));
             }
         }
@@ -171,13 +170,7 @@ final class PhysicalPalettePanel {
                 fill(gui, px + 14, SWATCH_TOP + 1, px + 15, SWATCH_TOP + 5, 0xffffffff);
                 fill(gui, px + 14, SWATCH_TOP + 6, px + 15, SWATCH_TOP + 7, 0xffffffff);
             }
-            if (hovered) {
-                List<Component> lines = new ArrayList<>();
-                lines.add(stack.getHoverName());
-                if (count >= 0) lines.add(label(count == 0 ? "missing" : "available", count)
-                        .copy().withStyle(count == 0 ? ChatFormatting.RED : ChatFormatting.GREEN));
-                tooltip = lines;
-            }
+            if (hovered) tooltip = List.of(stack.getHoverName());
             hits.add(new Hit(px, SWATCH_TOP, SWATCH_SIZE, SWATCH_SIZE, i, true));
         }
         if (editor.canAppend()) {
@@ -192,12 +185,6 @@ final class PhysicalPalettePanel {
         if (entries.isEmpty()) {
             caption(gui, label(editor.source != null && editor.inventorySource() && editor.automatic ? "empty_ramp" : "blank"),
                     LEFT_EDGE + 23, SWATCH_TOP + 5, RIGHT_EDGE - LEFT_EDGE - 23);
-        } else {
-            int selected = editor.selected;
-            button(gui, 184, SWATCH_TOP, 14, Compat.literal("‹"), LEFT, selected > 0, false, label("move_left"));
-            button(gui, 199, SWATCH_TOP, 14, Compat.literal("›"), RIGHT,
-                    selected + 1 < entries.size(), false, label("move_right"));
-            button(gui, 214, SWATCH_TOP, 14, Compat.literal("×"), REMOVE, label("remove_swatch"));
         }
         return missing;
     }
@@ -212,33 +199,34 @@ final class PhysicalPalettePanel {
         return new Rect2i(x + appendLeft(), y + SWATCH_TOP, SWATCH_SIZE, SWATCH_SIZE);
     }
 
-    private void swatchDetails(GuiGraphicsExtractor gui, List<ItemStack> entries, PaletteMode mode) {
+    private void swatchControls(GuiGraphicsExtractor gui, List<ItemStack> entries, PaletteMode mode) {
         int selected = editor.selected;
-        var stack = entries.get(selected);
-        Component detail = mode == PaletteMode.GRADIENT
-                ? stack.getHoverName().copy().append(" · ").append(label("band", editor.band(selected)))
-                : stack.getHoverName();
         int start = selected / SWATCHES_PER_PAGE * SWATCHES_PER_PAGE;
-        boundedText(gui, detail, LEFT_EDGE, DETAILS_TOP + 5, 110, INK);
-        if (start > 0) button(gui, 148, DETAILS_TOP, 13, Compat.literal("‹"), start - 1, label("previous_swatches"));
+        if (start > 0) button(gui, 169, PATTERN_TOP, 13, Compat.literal("‹"), start - 1, label("previous_swatches"));
         if (start + SWATCHES_PER_PAGE < entries.size()) {
-            button(gui, 163, DETAILS_TOP, 13, Compat.literal("›"), start + SWATCHES_PER_PAGE, label("next_swatches"));
+            button(gui, 184, PATTERN_TOP, 13, Compat.literal("›"), start + SWATCHES_PER_PAGE, label("next_swatches"));
         }
+        button(gui, 184, SWATCH_TOP, 12, Compat.literal("⇄"), REVERSE_SWATCHES,
+                entries.size() >= 2, false, label("reverse_help"));
+        button(gui, 197, SWATCH_TOP, 12, Compat.literal("‹"), LEFT, selected > 0, false, label("move_left"));
+        button(gui, 210, SWATCH_TOP, 12, Compat.literal("›"), RIGHT,
+                selected + 1 < entries.size(), false, label("move_right"));
+        button(gui, 223, SWATCH_TOP, 12, Compat.literal("×"), REMOVE, label("remove_swatch"));
         if (mode == PaletteMode.GRADIENT) {
             int height = PaletteItem.getGradientHeight(editor.draft);
             var help = label("height_help");
             var value = label("height", height);
-            button(gui, 184, DETAILS_TOP, 14, Compat.literal("−"), HEIGHT_LESS, height > 1, false, help);
-            button(gui, 258, DETAILS_TOP, 14, Compat.literal("+"), HEIGHT_MORE, height < 1000, false, help);
-            if (inside(198, DETAILS_TOP, 60, BUTTON_HEIGHT)) tooltip = List.of(value, help);
-            centeredText(gui, shorten(value, 58), 198, DETAILS_TOP + 5, 60, INK);
+            button(gui, 96, FOOTER_TOP, 14, Compat.literal("−"), HEIGHT_LESS, height > 1, false, help);
+            button(gui, 170, FOOTER_TOP, 14, Compat.literal("+"), HEIGHT_MORE, height < 1000, false, help);
+            if (inside(110, FOOTER_TOP, 60, BUTTON_HEIGHT)) tooltip = List.of(value, help);
+            centeredText(gui, shorten(value, 58), 110, FOOTER_TOP + 5, 60, INK);
         } else if (mode != PaletteMode.ROUND_ROBIN) {
-            int weight = stack.getCount();
+            int weight = entries.get(selected).getCount();
             var help = weightHelp(mode);
-            button(gui, 233, SWATCH_TOP, 12, Compat.literal("−"), LESS, weight > 1, false, help);
-            centeredText(gui, Compat.literal(Integer.toString(weight)), 245, SWATCH_TOP + 5, 15, INK);
+            button(gui, 237, SWATCH_TOP, 11, Compat.literal("−"), LESS, weight > 1, false, help);
+            centeredText(gui, Compat.literal(Integer.toString(weight)), 248, SWATCH_TOP + 5, 12, INK);
             button(gui, 260, SWATCH_TOP, 12, Compat.literal("+"), MORE, weight < 64, false, help);
-            if (inside(245, SWATCH_TOP, 15, BUTTON_HEIGHT)) {
+            if (inside(248, SWATCH_TOP, 12, BUTTON_HEIGHT)) {
                 tooltip = List.of(label("share", weight), help);
             }
         }
