@@ -32,12 +32,15 @@ final class PhysicalPalettePanel {
     private static final int PATTERN_LEFT = 55, PATTERN_TOP = 7, PATTERN_WIDTH = 110;
     private static final int OPTIONS_TOP = PATTERN_TOP + BUTTON_HEIGHT + 1;
     static final int SEARCH_LEFT = LEFT_EDGE, SEARCH_TOP = 61, SEARCH_WIDTH = 81;
+    static final int SEARCH_HEIGHT = 18;
     private static final int TAB_TOP = SEARCH_TOP, CATALOG_TOP = 82, PAGER_LEFT = RIGHT_EDGE - 18;
+    private static final int CATALOG_FRAME_TOP = CATALOG_TOP - 3, CATALOG_FRAME_BOTTOM = CATALOG_TOP + 81;
     private static final int CATALOG_COLUMNS = 12, PAGE_SIZE = CATALOG_COLUMNS * 4;
     private static final int FOCUS_SEARCH = 199, TAB_ACTION = 200, CATALOG_PREV = 203, CATALOG_NEXT = 204, CATALOG_RESULT = 210;
     private static final int OUTLINE = 0xff33322f, SURFACE = 0xffc6c6c6, INK = 0xff292927;
     private static final int MUTED_INK = 0xff50504f, DIVIDER = 0xff9a9a9a, SELECTED = 0xffc28a31;
     private static final int MISSING = 0xffa2413e;
+    private static final int CATALOG_SURFACE = 0xffd6d6d6;
 
     private record Hit(int x, int y, int w, int h, int action, boolean swatch) {}
     private record Option(Component label, int action, boolean selected, Component help) {}
@@ -97,6 +100,19 @@ final class PhysicalPalettePanel {
         fill(gui, 2, 2, WIDTH - 2, HEIGHT - 2, SURFACE);
         fill(gui, WIDTH - 2, 2, WIDTH - 1, HEIGHT - 1, 0xff555555);
         fill(gui, 2, HEIGHT - 2, WIDTH - 1, HEIGHT - 1, 0xff555555);
+
+        // The Creative inventory search field uses a recessed gray well behind a borderless EditBox.
+        int right = SEARCH_LEFT + SEARCH_WIDTH, bottom = SEARCH_TOP + SEARCH_HEIGHT;
+        fill(gui, SEARCH_LEFT, SEARCH_TOP, right, bottom, 0xff8b8b8b);
+        fill(gui, SEARCH_LEFT, SEARCH_TOP, right - 1, SEARCH_TOP + 1, 0xff555555);
+        fill(gui, SEARCH_LEFT, SEARCH_TOP + 1, SEARCH_LEFT + 1, bottom - 1, 0xff555555);
+        fill(gui, right - 1, SEARCH_TOP + 1, right, bottom, 0xffffffff);
+        fill(gui, SEARCH_LEFT + 1, bottom - 1, right - 1, bottom, 0xffffffff);
+    }
+
+    boolean overSearch(double mouseX, double mouseY) {
+        double left = x + SEARCH_LEFT, top = y + SEARCH_TOP;
+        return mouseX >= left && mouseX < left + SEARCH_WIDTH && mouseY >= top && mouseY < top + SEARCH_HEIGHT;
     }
 
     void draw(GuiGraphicsExtractor gui, int mouseX, int mouseY) {
@@ -238,12 +254,20 @@ final class PhysicalPalettePanel {
     }
 
     private void sourceTabs(GuiGraphicsExtractor gui) {
-        fill(gui, LEFT_EDGE, TAB_TOP + BUTTON_HEIGHT, RIGHT_EDGE, TAB_TOP + BUTTON_HEIGHT + 1, DIVIDER);
+        fill(gui, LEFT_EDGE - 3, CATALOG_FRAME_TOP, RIGHT_EDGE + 3, CATALOG_FRAME_BOTTOM, OUTLINE);
+        fill(gui, LEFT_EDGE - 2, CATALOG_FRAME_TOP + 1, RIGHT_EDGE + 2, CATALOG_FRAME_BOTTOM - 1, CATALOG_SURFACE);
         for (SourceTab candidate : SourceTab.values()) {
             var title = label(candidate.label);
             boolean hovered = inside(candidate.left, TAB_TOP, candidate.width, BUTTON_HEIGHT);
-            widget(gui, candidate.left, TAB_TOP, candidate.width, hovered, true, candidate == tab);
-            centeredText(gui, shorten(title, candidate.width - 6), candidate.left, TAB_TOP + 5, candidate.width, INK);
+            boolean selected = candidate == tab;
+            int top = selected ? TAB_TOP : TAB_TOP + 2;
+            int right = candidate.left + candidate.width;
+            int bottom = selected ? CATALOG_FRAME_TOP + 1 : CATALOG_FRAME_TOP;
+            fill(gui, candidate.left, top + 1, right, bottom, OUTLINE);
+            fill(gui, candidate.left + 1, top, right - 1, top + 1, OUTLINE);
+            int face = selected ? CATALOG_SURFACE : hovered ? 0xffe6e6f3 : 0xffb4b4b4;
+            fill(gui, candidate.left + 1, top + 1, right - 1, bottom, face);
+            centeredText(gui, shorten(title, candidate.width - 6), candidate.left, top + 5, candidate.width, INK);
             if (hovered) tooltip = List.of(title, label(candidate.label + "_help"));
             hits.add(new Hit(candidate.left, TAB_TOP, candidate.width, BUTTON_HEIGHT, TAB_ACTION + candidate.ordinal(), false));
         }

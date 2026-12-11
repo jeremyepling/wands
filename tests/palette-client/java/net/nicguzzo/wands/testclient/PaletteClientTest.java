@@ -210,7 +210,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         clickControl("browse All Blocks", ALL_TAB_X, SEARCH_Y + 8);
         for (Item block : List.of(first, second)) {
             searchCatalog(BuiltInRegistries.ITEM.getKey(block).toString());
-            captureGrid("brush-search-" + BuiltInRegistries.ITEM.getKey(block).getPath(), false);
+            captureGrid("brush-search-" + BuiltInRegistries.ITEM.getKey(block).getPath(), false, ALL_TAB_X);
             clickControl("add " + block, GRID_X, GRID_Y);
             var wanted = block == first ? List.of(first) : List.of(first, second);
             waitFor("the brush-opened Palette to contain " + wanted, client -> {
@@ -737,7 +737,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         usePhysicalPalette("sample the restored oak log");
         checkPhysicalReopen(endGrain);
         searchCatalog("minecraft:emerald_block");
-        captureGrid("all-blocks-emerald-drag", false);
+        captureGrid("all-blocks-emerald-drag", false, ALL_TAB_X);
         step("press the stocked emerald block in the All Blocks catalog", client -> {
             moveCursor(client, GRID_X, GRID_Y);
             mouseButton(client, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.PRESS);
@@ -866,9 +866,9 @@ public final class PaletteClientTest implements ClientModInitializer {
         clickControl("use the empty plus swatch to find a block", SWATCH_LEFT + 8, SWATCH_TOP + 8);
         step("verify the plus focuses the active catalog search", client -> require(searchField(client).isFocused(),
                 "Clicking the plus swatch should focus the active search"));
-        exerciseGridPages("Inventory", "inventory-grid");
+        exerciseGridPages("Inventory", "inventory-grid", INVENTORY_TAB_X);
         searchCatalog("emerald");
-        captureGrid("inventory-search", false);
+        captureGrid("inventory-search", false, INVENTORY_TAB_X);
         clickControl("add the filtered emerald block from Inventory", GRID_X, GRID_Y);
         waitFor("one emerald catalog reference", client -> {
             var swatches = menu(client).physical.swatches();
@@ -879,7 +879,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         step("verify unavailable diamonds could not be selected in Inventory", client ->
                 require(menu(client).physical.swatches().size() == 1, "Inventory search offered an unowned diamond block"));
         clickControl("open All Blocks with the same diamond search", ALL_TAB_X, SEARCH_Y + 8);
-        captureGrid("catalog-search", false);
+        captureGrid("catalog-search", false, ALL_TAB_X);
         step("press the catalog-only diamond block", client -> {
             moveCursor(client, GRID_X, GRID_Y);
             mouseButton(client, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.PRESS);
@@ -936,9 +936,9 @@ public final class PaletteClientTest implements ClientModInitializer {
             return editor.selected == 1 && editor.swatches().size() == 2 && editor.swatches().getLast().is(Items.DIAMOND_BLOCK);
         });
         searchCatalog("");
-        exerciseGridPages("All Blocks", "all-blocks-grid");
+        exerciseGridPages("All Blocks", "all-blocks-grid", ALL_TAB_X);
         clickControl("show colors near the selected diamond swatch", SIMILAR_TAB_X, SEARCH_Y + 8);
-        captureGrid("similar-grid", false);
+        captureGrid("similar-grid", false, SIMILAR_TAB_X);
         step("record the first Similar face in row three", client -> {
             var editor = menu(client).physical;
             require(!editor.inventorySource(), "Similar should keep the previous All Blocks generation source");
@@ -969,19 +969,21 @@ public final class PaletteClientTest implements ClientModInitializer {
         clickControl("select the diamond swatch as the Similar source again", SWATCH_LEFT + SWATCH_STEP + 8, SWATCH_TOP + 8);
         waitFor("diamond to drive the Similar catalog", client -> menu(client).physical.selected == 1);
         searchCatalog(() -> filteredSimilarFace.id(), "an unstocked Similar block");
-        captureGrid("similar-search", false);
+        captureGrid("similar-search", false, SIMILAR_TAB_X);
         clickControl("switch the active search to Inventory", INVENTORY_TAB_X, SEARCH_Y + 8);
         waitForQuery(() -> filteredSimilarFace.id());
+        step("clear the Inventory tab tooltip", client -> moveCursor(client, 275, 5));
         frame("physical-palette-inventory-same-query", image -> {
             locatePhysicalPanel(image);
-            require(tileBorder(image, GRID_X - 8, GRID_Y - 8) == 0xc6c6c6, "Inventory must hide the unstocked search result");
+            checkCatalogChrome(image, INVENTORY_TAB_X);
+            require(tileBorder(image, GRID_X - 8, GRID_Y - 8) == 0xd6d6d6, "Inventory must hide the unstocked search result");
         });
         clickControl("switch the same search to All Blocks", ALL_TAB_X, SEARCH_Y + 8);
         waitForQuery(() -> filteredSimilarFace.id());
-        captureGrid("all-blocks-same-query", false);
+        captureGrid("all-blocks-same-query", false, ALL_TAB_X);
         clickControl("return the same search to Similar", SIMILAR_TAB_X, SEARCH_Y + 8);
         waitForQuery(() -> filteredSimilarFace.id());
-        captureGrid("similar-same-query", false);
+        captureGrid("similar-same-query", false, SIMILAR_TAB_X);
         clickControl("add the filtered face from the first visible tile", GRID_X, GRID_Y);
         waitFor("the filtered Similar choice to be appended", client -> menu(client).physical.swatches().size() == 4);
         waitForServerSwatches(4);
@@ -993,30 +995,45 @@ public final class PaletteClientTest implements ClientModInitializer {
         });
     }
 
-    private void exerciseGridPages(String tab, String captureName) {
-        captureGrid(captureName, false);
+    private void exerciseGridPages(String tab, String captureName, int activeTabX) {
+        captureGrid(captureName, false, activeTabX);
         clickControl("show the next " + tab + " page", PAGER_X + 8, PAGE_DOWN_Y + 8);
-        captureGrid(captureName + "-page-two", true);
+        captureGrid(captureName + "-page-two", true, activeTabX);
         clickControl("return to the first " + tab + " page", PAGER_X + 8, PAGE_UP_Y + 8);
     }
 
-    private void captureGrid(String name, boolean secondPage) {
+    private void captureGrid(String name, boolean secondPage, int activeTabX) {
         step("check the shared search field and clear the pointer for " + name, client -> {
             require(menu(client).slots.isEmpty(), "The physical Palette exposed player inventory slots on " + name);
             var search = searchField(client);
             int left = (client.getWindow().getGuiScaledWidth() - 284) / 2;
             int top = (client.getWindow().getGuiScaledHeight() - 195) / 2;
-            require(search.getX() == left + SEARCH_X && search.getY() == top + SEARCH_Y
+            require(search.getX() >= left + SEARCH_X && search.getY() >= top + SEARCH_Y
+                            && search.getY() + search.getHeight() <= top + SEARCH_Y + 18
                             && search.getX() + search.getWidth() < left + 97,
                     "Search should be on the same row, to the left of the three source tabs in " + name);
-            moveCursor(client, -5, 5);
+            moveCursor(client, 275, 5);
         });
         frame("physical-palette-" + name, image -> {
             locatePhysicalPanel(image);
+            checkCatalogChrome(image, activeTabX);
             require(tileBorder(image, GRID_X - 8, GRID_Y - 8) == 0x9a9a9a, "Expected a block at the grid origin in " + name);
             require(tileBorder(image, PAGER_X, PAGE_UP_Y) == (secondPage ? 0x33322f : 0x888888),
                     "The Previous button must reflect the current page in " + name);
         });
+    }
+
+    private void checkCatalogChrome(NativeImage image, int activeTabX) {
+        require(tileBorder(image, SEARCH_X + 77, SEARCH_Y + 3) == 0x8b8b8b,
+                "The search field should have the gray Creative inventory background");
+        for (int x : List.of(INVENTORY_TAB_X, ALL_TAB_X, SIMILAR_TAB_X)) {
+            int pane = tileBorder(image, x, 80);
+            int seam = tileBorder(image, x, 79);
+            require(pane == 0xd6d6d6 && (x == activeTabX
+                            ? seam == pane && tileBorder(image, x, 78) == pane
+                            : seam == 0x33322f),
+                    "Only the selected tab should open into the catalog at x=" + x + " (selected x=" + activeTabX + ")");
+        }
     }
 
     private static EditBox searchField(Minecraft client) {
@@ -1030,7 +1047,7 @@ public final class PaletteClientTest implements ClientModInitializer {
     }
 
     private void searchCatalog(Supplier<String> value, String label) {
-        clickControl("focus the catalog search to the left of the source tabs", SEARCH_X + 22, SEARCH_Y + 8);
+        clickControl("focus the catalog search from its left padding", SEARCH_X + 1, SEARCH_Y + 8);
         step("type the catalog query " + label, client -> {
             String query = value.get();
             ClientInput.key(client, InputConstants.KEY_A, 'a', InputConstants.PRESS, InputConstants.MOD_CONTROL);

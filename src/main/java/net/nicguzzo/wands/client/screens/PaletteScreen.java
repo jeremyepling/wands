@@ -44,9 +44,13 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
         inventoryLabelY = titleLabelY = -999;
         physical = new PhysicalPalettePanel(menu, font, leftPos, topPos, this::sendSettings, this::focusCatalogSearch);
         var hint = Compat.translatable("palette.wands.search_blocks");
-        catalogSearch = new EditBox(font, leftPos + PhysicalPalettePanel.SEARCH_LEFT,
-                topPos + PhysicalPalettePanel.SEARCH_TOP, PhysicalPalettePanel.SEARCH_WIDTH, 18, hint);
-        catalogSearch.setHint(hint);
+        int textPadding = 4;
+        catalogSearch = new EditBox(font, leftPos + PhysicalPalettePanel.SEARCH_LEFT + textPadding,
+                topPos + PhysicalPalettePanel.SEARCH_TOP + 5, PhysicalPalettePanel.SEARCH_WIDTH - 2 * textPadding,
+                font.lineHeight, hint);
+        catalogSearch.setBordered(false);
+        catalogSearch.setTextColor(0xffffffff);
+        catalogSearch.setHint(hint.copy().withStyle(style -> style.withColor(0xeeeeee).withItalic(true)));
         catalogSearch.setMaxLength(64);
         catalogSearch.setResponder(physical::setQuery);
         addWidget(catalogSearch);
@@ -103,13 +107,15 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
             return true;
         }
         if (button != InputConstants.MOUSE_BUTTON_LEFT && physical.dismissDropdown()) return true;
-        if (catalogSearch.isMouseOver(mouseX, mouseY)) {
+        if (physical.overSearch(mouseX, mouseY)) {
             focusCatalogSearch();
-            //?if >= 1.21.11 {
-            catalogSearch.mouseClicked(mouseButtonEvent, bl);
-            //?}else{
-            /*catalogSearch.mouseClicked(mouseX, mouseY, button);
-            *///?}
+            if (button == InputConstants.MOUSE_BUTTON_LEFT) {
+                //?if >= 1.21.11 {
+                catalogSearch.onClick(mouseButtonEvent, bl);
+                //?}else{
+                /*catalogSearch.onClick(mouseX, mouseY);
+                *///?}
+            }
             return true;
         }
         return false;
