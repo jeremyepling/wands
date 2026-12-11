@@ -14,16 +14,15 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.nicguzzo.wands.compat.Compat;
+import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.menues.PaletteMenu;
-import net.nicguzzo.wands.menues.PaletteMenuData;
-import net.nicguzzo.wands.paint.PaintMaterials;
+import net.nicguzzo.wands.menues.PhysicalPaletteEditor;
 import net.nicguzzo.wands.paint.PaintStyle;
 import net.nicguzzo.wands.paint.PigmentAtlas;
 import net.nicguzzo.wands.paint.PigmentAtlas.Hue;
 import net.nicguzzo.wands.paint.PigmentPalette;
 import net.nicguzzo.wands.paint.Pigments;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -148,35 +147,18 @@ public class PigmentsGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void pigmentAtlasGroupsPagesAndSavesExactFaces(GameTestHelper test) {
+    public void pigmentAtlasGroupsUniqueFacesByHueAndLightness(GameTestHelper test) {
         for (Direction normal : Direction.values()) {
-            var draft = PigmentPalette.open(PigmentPalette.automatic(Blocks.STONE.defaultBlockState(), normal));
-            test.assertTrue(draft.edit(PigmentPalette.ATLAS_OPEN) && draft.atlasOpen(), "Atlas should open from the editor");
             Set<Pigments.Face> seen = new HashSet<>();
             Set<String> textures = new HashSet<>();
             for (Hue hue : Hue.values()) {
-                draft.edit(PigmentPalette.ATLAS_HUE + hue.ordinal());
-                var faces = PigmentAtlas.faces(normal, hue);
-                int pages = Math.max(1, (faces.size() + 39) / 40);
-                test.assertTrue(draft.atlasHue() == hue && draft.atlasPages() == pages && draft.atlasPage() == 0,
-                        "Selecting " + hue + " should reset the atlas to its first page for " + normal);
-                test.assertFalse(draft.edit(PigmentPalette.ATLAS_PREV), "The first page must have no previous page");
-
                 double lightness = Double.NEGATIVE_INFINITY;
-                for (int page = 0; page < pages; page++) {
-                    int start = page * 40;
-                    var visible = draft.atlasFaces();
-                    test.assertTrue(draft.atlasPage() == page && visible.equals(faces.subList(start, Math.min(start + 40, faces.size()))),
-                            "Unexpected atlas page " + page + " for " + normal + " / " + hue);
-                    for (var face : visible) {
-                        test.assertTrue(seen.add(face) && textures.add(face.texture())
-                                        && face.face() == normal && PigmentAtlas.hue(face) == hue,
-                                "Duplicate or misplaced face in " + normal + " / " + hue + ": " + face);
-                        test.assertTrue(face.l() >= lightness, "Lightness must increase across atlas pages in " + hue);
-                        lightness = face.l();
-                    }
-                    test.assertTrue(draft.edit(PigmentPalette.ATLAS_NEXT) == (page + 1 < pages),
-                            "Next must stop at the last page of " + hue);
+                for (var face : PigmentAtlas.faces(normal, hue)) {
+                    test.assertTrue(seen.add(face) && textures.add(face.texture())
+                                    && face.face() == normal && PigmentAtlas.hue(face) == hue,
+                            "Duplicate or misplaced face in " + normal + " / " + hue + ": " + face);
+                    test.assertTrue(face.l() >= lightness, "The atlas should sort each hue by lightness");
+                    lightness = face.l();
                 }
             }
             var representatives = Pigments.candidates(normal).stream().map(Pigments::pickerFace).toList();
@@ -184,47 +166,44 @@ public class PigmentsGameTests implements FabricGameTest {
                             && seen.equals(new HashSet<>(representatives)),
                     "Every suggested catalog texture must have a representative in the " + normal + " atlas");
         }
-        assertExactAtlasSave(test);
         test.succeed();
     }
 
-    private static void assertExactAtlasSave(GameTestHelper test) {
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void physicalPaletteEditsPreserveSavedBlockFaces(GameTestHelper test) {
         var player = test.makeMockServerPlayerInLevel();
-        player.getAbilities().instabuild = true;
-        var brush = new ItemStack(Compat.getItemById("wands:paintbrush"));
-        player.setItemInHand(InteractionHand.MAIN_HAND, brush);
         var stairs = Blocks.STONE_STAIRS.defaultBlockState();
-        var seed = PigmentPalette.automatic(stairs, Direction.WEST);
-        var menu = new PaletteMenu(8, player.getInventory(), new PaletteMenuData(seed));
-        player.containerMenu = menu;
-        var draft = menu.pigments;
-        int selected = draft.selected() == 0 ? 1 : 0;
-        test.assertTrue(Pigments.state(draft.source()) == stairs && draft.swatches().contains(draft.source()),
-                "Sampling stairs should retain their exact state in the palette source and swatches");
-        menu.clickMenuButton(player, PigmentPalette.SELECT + selected);
         var barrel = Blocks.BARREL.defaultBlockState().setValue(BarrelBlock.FACING, Direction.WEST);
-        var chosen = Pigments.appearance(barrel, Direction.WEST);
-        test.assertTrue(chosen != null && !chosen.properties().isEmpty(), "The barrel lid must have a measured directed face");
-        List<Pigments.Face> expected = new ArrayList<>(draft.swatches());
-        test.assertFalse(expected.get(selected).equals(chosen), "Test requires a distinct replacement");
+        var normal = Direction.WEST;
+        var stairFace = Pigments.appearance(stairs, normal);
+        var barrelLid = Pigments.appearance(barrel, normal);
+        var saved = PigmentPalette.automatic(stairs, normal);
+        var data = Compat.getTags(saved);
+        var tones = new ListTag();
+        tones.add(PigmentPalette.write(stairFace));
+        tones.add(PigmentPalette.write(barrelLid));
+        data.put("PigmentTones", tones);
+        Compat.saveCustomData(saved, data);
+        player.setItemInHand(InteractionHand.MAIN_HAND, saved);
 
-        var hue = PigmentAtlas.hue(chosen);
-        int index = PigmentAtlas.faces(Direction.WEST, hue).indexOf(chosen);
-        test.assertTrue(index >= 0, "The barrel lid is missing from the atlas");
-        menu.clickMenuButton(player, PigmentPalette.ATLAS_OPEN);
-        menu.clickMenuButton(player, PigmentPalette.ATLAS_HUE + hue.ordinal());
-        for (int page = 0; page < index / 40; page++) menu.clickMenuButton(player, PigmentPalette.ATLAS_NEXT);
-        test.assertTrue(draft.swatches().equals(expected), "Browsing must keep the current palette intact");
-        expected.set(selected, chosen);
-        test.assertTrue(menu.clickMenuButton(player, PigmentPalette.ATLAS_PICK + index % 40)
-                        && !draft.atlasOpen() && draft.swatches().equals(expected),
-                "Picking a face must return to the editor with only the selected swatch replaced");
-        test.assertTrue(PaintMaterials.savePigments(player, seed, draft), "Expected the personal palette to save");
-        var saved = PaintMaterials.palette(player, brush, stairs);
-        var reopened = PigmentPalette.open(saved.copy());
-        test.assertTrue(reopened != null && reopened.source().equals(draft.source())
-                        && reopened.swatches().equals(expected) && Pigments.state(reopened.swatches().get(selected)) == barrel,
-                "Saved palette must preserve the exact sampled stairs and chosen barrel lid");
+        var original = Compat.ItemStack_save(saved, test.getLevel());
+        PaletteItem.openPaletteMenu(player);
+        test.assertTrue(original.equals(Compat.ItemStack_save(saved, test.getLevel())),
+                "Opening a legacy Palette should preserve its original serialized data");
+        var menu = (PaletteMenu) player.containerMenu;
+        test.assertTrue(menu.physical.face(0).equals(stairFace) && menu.physical.face(1).equals(barrelLid),
+                "The editor must load the original stairs and oriented barrel lid");
+        menu.clickMenuButton(player, 1);
+        test.assertTrue(menu.clickMenuButton(player, PhysicalPaletteEditor.LEFT)
+                        && menu.clickMenuButton(player, PhysicalPaletteEditor.SAVE),
+                "The barrel lid should move to the first swatch and save to the original Palette");
+        PaletteItem.openPaletteMenu(player);
+        var reopened = ((PaletteMenu) player.containerMenu).physical;
+        test.assertTrue(player.getMainHandItem() == saved && player.getInventory().countItem(saved.getItem()) == 1
+                        && stairFace.equals(reopened.source) && barrelLid.equals(reopened.face(0))
+                        && stairFace.equals(reopened.face(1)) && Pigments.state(reopened.face(0)) == barrel,
+                "Reordering the saved Palette must retain the sampled stairs and the exact west-facing barrel state");
+        test.succeed();
     }
 
     @GameTest(template = EMPTY_STRUCTURE)

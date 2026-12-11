@@ -43,9 +43,9 @@ title: Palette
 subtitle: Sample and save block combinations for building or painting.
 ```
 
-Hold a {item:wands:palette} in your main hand and right-click a block face to suggest swatches from its colors. **Inventory only** draws suggestions from usable stock in your inventory, carried containers, and reachable networks linked to carried wands. Uncheck it to suggest from the full atlas. Press {key:palette_menu} or right-click the air to open the current palette.
+Hold a {item:wands:palette} in your main hand and right-click a block face to sample its color and generate swatches. Press {key:palette_menu} or right-click the air to open the current Palette.
 
-Use **Inventory** to move real stacks or search available stock. Use **All Blocks** to search the full block list. Click a search result to add it as a swatch. You can also pick up a block and click **Add block** to add a swatch, or click a swatch to replace it. Hover over a swatch to see how many blocks you can use.
+On an Automatic Palette, **Inventory** draws suggestions from usable blocks in your inventory, carried containers, and reachable networks linked to carried wands. **All Blocks** draws from the full block catalog and marks missing materials. **Similar** shows blocks close in color to the selected swatch. Click a block in any tab or drag it onto the outline at the end of the swatch row. Hover over a swatch to see its available count.
 
 The sparkle identifies an **Automatic** Palette. It keeps the last sample you chose, and its history lets you return to a recent sample. **Save as New Palette** creates a separate item with the chosen swatches and placement settings. Saved items show their swatch colors in the hotbar. Hover over a Palette in your inventory to see its blocks. Edit a saved Palette and choose **Save** to update it, or save a separate copy. Swatches are material choices. The wand still draws blocks from your supplies when building.
 
@@ -133,23 +133,21 @@ id: wands:paintbrush
 title: Paintbrush Recipe
 ```
 
-Equip a fresh brush and aim at a wall with your offhand empty. The brush builds a palette around the color of the face you see. Aim at the top of a block to use its floor color. For an explicit material, hold a replacement block or a Palette in your offhand.
+Hold a Palette in your offhand to apply it with the brush, or press {key:cycle_palette} to select a carried Palette. Press {key:palette_menu} or use Pick Block (middle-click by default) with the brush to open that item's Palette editor. Save your changes there, then use the brush to apply them. To take a new sample, right-click a block with the Palette itself.
 
-Press {key:palette_menu} to inspect the tones. Select a tone to see its ten closest face colors, or open the atlas to browse by hue, from dark to light. Suggestions include full blocks (including workstations), stairs, slabs and trapdoors. Click an atlas face to replace the selected tone, then save your palette.
+With a replacement block in your offhand, the brush paints with that material. With no selected material or Palette, the brush can use colors matched to the surface you aim at.
 
-With the brush in hand, use Pick Block (middle-click by default) or Shift + {key:palette_menu} to open the brush editor. Choose Automatic for built-in colors matched to each surface, or choose a personal palette from your inventory. Equipping a palette in your offhand temporarily overrides the brush's choice. With the wall locked, editing a swatch updates the preview. Choose **Preview on Wall** to walk around and inspect your edits. Reopen the editor to adjust the tones or save them to a palette before painting. Escape discards edits made since your last preview. Press {key:clear_wand} outside the editor to clear the wall and its draft.
+In Survival, the brush checks your inventory, carried shulker boxes and magic bags, and supported storage such as a linked AE2 network in wireless range. Painting checks the supply again and skips changes you cannot pay for.
 
-In Survival, the Automatic editor marks each swatch with a plus when material is available and a minus when it is missing. Hover over a swatch to see its count. The brush checks your inventory, carried shulker boxes and magic bags, and supported storage such as a linked AE2 network in wireless range. Painting checks the supply again and skips changes you cannot pay for.
-
-Automatic Texture starts with up to three close colors. Expand the swatch window to allow more of the palette on the wall. Amount controls how much of the wall receives texture.
+Automatic Texture starts with up to three close colors. Amount controls how much of the wall receives texture.
 
 The brush can target a visible surface from the same distance as Chalk (40 blocks by default). It outlines connected, exposed blocks of the same type on the targeted face. Right-click to lock that area and preview its new textures. You can look away while adjusting it. Scroll to adjust Amount in steps of 5%, then right-click to paint. Use {key:clear_wand} to cancel.
 
 Aim at the same face of your last surface and right-click to reuse its outline, even after painting it with several materials. Shift + right-click finds a fresh surface from the block under your crosshair.
 
-The atlas heading shows which face you sampled. A barrel lid can turn to face a wall. A smithing table's bottom can only face down, so aim at a ceiling from below to choose that texture. When painting another side with a saved palette, the brush skips swatches it cannot turn toward that side.
+The Palette editor shows the face you sampled. A barrel lid can turn to face a wall. A smithing table's bottom can only face down, so aim at a ceiling from below to choose that texture. When painting another side with a saved Palette, the brush skips swatches it cannot turn toward that side.
 
-A fresh brush starts in Texture. Small walls, floors and ceilings start at 20% Amount. Larger walls start lower to keep the texture subtle. Once you adjust Amount on a locked surface, the brush remembers your setting for later surfaces.
+With no Palette selected, a fresh brush starts in Texture. Small walls, floors and ceilings start at 20% Amount. Larger walls start lower to keep the texture subtle. Once you adjust Amount on a locked surface, the brush remembers your setting for later surfaces.
 
 Hold Alt and scroll to cycle the standard styles. Shadow darkens blocks beneath projecting beams or eaves. Runoff leaves trails under projecting edges. Ground Weathering follows nearby outdoor terrain. These wall treatments start at 35% Amount.
 
@@ -159,9 +157,7 @@ Use {key:wand_mode} to switch to Rectangle for small accents or sections divided
 
 On a small wall, automatic Shadow and Gradient use tones close to the wall color. Larger walls gradually open up the full palette range. A hand-picked palette keeps its chosen range.
 
-Press {key:cycle_palette} to choose a carried palette for this brush. Press {key:palette_menu} to edit that palette. To change to a single material, equip the replacement block in your offhand.
-
-Carry the appropriate mining tool in Survival or select specific tool slots with {key:wand_menu}.
+Carry the appropriate mining tool in Survival.
 
 Hold Shift and Alt while scrolling to choose advanced modes, including Random speckles, Organic Patches, Gradient and Organic Blend. Alt-scroll returns to the standard modes. Gradient uses the full extent of the locked surface along the chosen direction. Neighboring tones overlap in irregular patches, and larger weights give a material more room. Set the direction and swatch order in the Palette editor. Amount controls how much of the surface the brush covers.
 
@@ -169,11 +165,11 @@ Use Organic Blend for broad patches of related tones on walls, floors or ceiling
 
 In advanced wall treatments, lock the surface and scroll to change how far the effect reaches. Shift-scroll adjusts its strength.
 
-Arrange the palette from dark to light, reading across each row. Include the wall's original block where it belongs in that order. If it is absent, the brush treats it as lighter than the listed tones. The bottom-right slot can hold an optional accent for runoff and ground weathering. The brush reads the same order on the server, including when players use different resource packs.
+For wall treatments, arrange the Palette swatches from dark to light. Include the wall's original block where it belongs in that order. If it is absent, the brush treats it as lighter than the listed tones. The brush reads the same order on the server, including when players use different resource packs.
 
 Try these dark-to-light arrangements with the vanilla textures:
 
-* Stone brick: cracked stone bricks, stone bricks. Put mossy stone bricks in the accent slot.
+* Stone brick: cracked stone bricks, stone bricks and mossy stone bricks.
 * Natural stone: tuff, cobblestone, andesite.
 * Deepslate: deepslate tiles, deepslate bricks, polished deepslate.
 * Brick: red terracotta, terracotta, bricks.

@@ -13,12 +13,12 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.paint.PaintMaterials;
 import net.nicguzzo.wands.paint.PigmentPalette;
 import net.nicguzzo.wands.menues.PaletteMenu;
-import net.nicguzzo.wands.menues.PaletteMenuData;
 import net.nicguzzo.wands.menues.PhysicalPaletteEditor;
 import net.nicguzzo.wands.paint.Pigments;
 import net.nicguzzo.wands.paint.PaintStyle;
@@ -89,12 +89,22 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         var active = PaintMaterials.palette(player, brush);
         test.assertTrue(active.getItem() instanceof PaletteItem && !PaletteItem.getId(active).isBlank(),
                 "The stored physical palette must get a stable identity");
-        PaletteItem.setMode(active, PaletteItem.PaletteMode.ORGANIC_PATCHES);
-        PaintMaterials.savePaletteEdits(player, active);
+        WandsMod.process_keys(player, WandsMod.WandKeys.PALETTE_MENU.ordinal(), false, false);
+        var menu = (PaletteMenu) player.containerMenu;
+        test.assertTrue(menu.slots.isEmpty() && menu.physical.swatches().size() == 1
+                        && menu.physical.swatches().getFirst().is(Items.STONE),
+                "The brush must open the actual shulker Palette in the shared editor");
+        menu.clickMenuButton(player, PhysicalPaletteEditor.PATTERN_ORGANIC);
+        menu.pickCatalogItem(player, "minecraft:calcite");
+        menu.clickMenuButton(player, PhysicalPaletteEditor.SAVE);
         var retained = Compat.get_shulker_contents(shulker).get(4);
         test.assertTrue(PaletteItem.getMode(retained) == PaletteItem.PaletteMode.ORGANIC_PATCHES
                         && PaintMaterials.resolve(player, brush.copy()).distribution() == Distribution.ORGANIC_PATCHES
-                        && player.getInventory().getItem(17) == shulker && player.getOffhandItem().isEmpty(),
+                        && PaletteItem.getId(retained).equals(PaletteItem.getId(active))
+                        && PigmentPalette.tones(retained).stream().map(face -> Pigments.state(face).getBlock()).toList()
+                                .equals(java.util.List.of(Blocks.STONE, Blocks.CALCITE))
+                        && player.getInventory().getItem(17) == shulker && player.getOffhandItem().isEmpty()
+                        && menu.getCarried().isEmpty() && player.getInventory().countItem(retained.getItem()) == 0,
                 "Shared edits must stay in the original nested palette rather than a duplicate in the brush");
         test.succeed();
     }
@@ -143,6 +153,9 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         }
         player.setItemInHand(InteractionHand.OFF_HAND, palette);
         PaintMaterials.setDistribution(brush, Distribution.RANDOM);
+        test.assertTrue(PaintMaterials.resolve(player, brush).distribution() == Distribution.VERTICAL_GRADIENT,
+                "A legacy brush distribution must not override the equipped Palette's gradient");
+        PaletteItem.setPattern(palette, PaletteItem.PaletteMode.RANDOM);
         var random = PaintMaterials.resolve(player, brush);
         int stone = 0;
         for (int x = -64; x < 64; x++) {
@@ -153,8 +166,6 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         }
         test.assertTrue(stone > 11_795 && stone < 12_780,
                 "Weighted Random should choose stone roughly 75% of the 16,384 spatial samples, got " + stone);
-        test.assertTrue(PaletteItem.getMode(palette) == PaletteItem.PaletteMode.VERTICAL_GRADIENT,
-                "The brush distribution override must preserve the source palette mode");
         test.succeed();
     }
 
@@ -263,68 +274,34 @@ public class PaintMaterialsGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void pigmentEditorSavesOrderedFacesWithoutOverwritingWeightedPalette(GameTestHelper test) {
+    public void brushOpensTheSamePaletteAndDiscardsUnsavedEdits(GameTestHelper test) {
         var player = test.makeMockServerPlayerInLevel();
-        player.getAbilities().instabuild = false;
         var brush = item("paintbrush");
-        player.setItemInHand(InteractionHand.MAIN_HAND, brush);
         var weighted = palette(test, new ItemStack(Items.BRICKS, 7), ItemStack.EMPTY);
+        weighted.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal("Facade study"));
+        player.setItemInHand(InteractionHand.MAIN_HAND, brush);
         player.setItemInHand(InteractionHand.OFF_HAND, weighted);
-        var barrel = Blocks.BARREL.defaultBlockState().setValue(
-                net.minecraft.world.level.block.BarrelBlock.FACING, Direction.NORTH);
-        var generated = PigmentPalette.automatic(barrel, Direction.NORTH);
-        var menu = new PaletteMenu(8, player.getInventory(), new PaletteMenuData(generated));
-        player.containerMenu = menu;
-        var editor = menu.pigments;
-        var original = java.util.List.copyOf(editor.swatches());
-        var seed = editor.source();
-        int initial = editor.selected();
-        test.assertTrue(menu.slots.isEmpty() && original.get(initial).equals(seed) && editor.alternatives().size() == 10,
-                "Automatic palette must select the clicked barrel top and show ten alternatives");
-        test.assertTrue(!PaintMaterials.savePigments(player, generated, editor)
-                        && PaletteItem.getInventory(weighted, test.getLevel()).getItem(3).getCount() == 7,
-                "Survival must keep the weighted palette when no blank palette is available");
-        var blank = item("palette");
-        blank.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal("Facade study"));
-        var shulker = new ItemStack(Items.SHULKER_BOX);
-        var contents = Compat.get_shulker_contents(shulker);
-        contents.set(4, blank);
-        Compat.set_shulker_contents(shulker, contents);
-        player.getInventory().setItem(12, shulker);
-
-        var addition = editor.alternatives().get(4);
-        menu.clickMenuButton(player, PigmentPalette.CHOOSE + 4);
-        menu.clickMenuButton(player, PigmentPalette.ADD);
-        test.assertTrue(editor.swatches().get(initial + 1).equals(addition), "Add should insert the chosen face after the tone");
-        var replacement = editor.alternatives().get(2);
-        menu.clickMenuButton(player, PigmentPalette.CHOOSE + 2);
-        menu.clickMenuButton(player, PigmentPalette.REPLACE);
-        menu.clickMenuButton(player, PigmentPalette.LEFT);
-        test.assertTrue(editor.swatches().get(initial).equals(replacement)
-                        && editor.swatches().get(initial + 1).equals(seed), "Replace and move must preserve both face identities");
-
-        test.assertTrue(PaintMaterials.savePigments(player, generated, editor), "Expected a personal copy in the blank slot");
-        var saved = Compat.get_shulker_contents(shulker).get(4);
-        var reopened = PigmentPalette.open(saved.copy());
-        test.assertTrue(reopened.swatches().equals(editor.swatches()) && reopened.source().equals(seed)
-                        && !seed.properties().isEmpty() && saved.getHoverName().getString().equals("Facade study")
-                        && player.getOffhandItem() == weighted && PaletteItem.getInventory(weighted, test.getLevel()).getItem(3).getCount() == 7
-                        && PaintMaterials.palette(player, brush, barrel) == weighted,
-                "Saving should preserve the named nested copy and the explicitly held weighted palette");
-        reopened.edit(PigmentPalette.SELECT + initial);
-        reopened.edit(PigmentPalette.RIGHT);
-        reopened.edit(PigmentPalette.REMOVE);
-        test.assertTrue(reopened.swatches().equals(original), "Move and remove should restore the original slot order");
-        reopened.edit(PigmentPalette.LEFT);
-        reopened.edit(PigmentPalette.SORT);
-        for (int i = 1; i < reopened.swatches().size(); i++) {
-            test.assertTrue(reopened.swatches().get(i).l() >= reopened.swatches().get(i - 1).l(), "Sort must use face lightness");
-        }
-        reopened.edit(PigmentPalette.REMOVE);
-        reopened.edit(PigmentPalette.RESET);
-        test.assertTrue(reopened.swatches().equals(original) && PaintMaterials.savePigments(player, saved, reopened)
-                        && PigmentPalette.tones(Compat.get_shulker_contents(shulker).get(4)).equals(original),
-                "Reset must restore and persist the automatic suggestion to the same personal Palette");
+        WandsMod.process_keys(player, WandsMod.WandKeys.PALETTE_MENU.ordinal(), true, false);
+        var menu = (PaletteMenu) player.containerMenu;
+        test.assertTrue(menu.slots.isEmpty() && menu.physical.swatches().size() == 1
+                        && menu.physical.swatches().getFirst().getCount() == 7,
+                "The shared brush shortcut should open the weighted offhand Palette");
+        menu.pickCatalogItem(player, "minecraft:calcite");
+        player.closeContainer();
+        PaletteItem.openPaletteMenu(player);
+        var reopened = (PaletteMenu) player.containerMenu;
+        test.assertTrue(reopened.physical.swatches().size() == 1 && reopened.physical.swatches().getFirst().getCount() == 7,
+                "Closing from the brush should discard the unsaved draft when the Palette item opens again");
+        reopened.pickCatalogItem(player, "minecraft:calcite");
+        reopened.clickMenuButton(player, PhysicalPaletteEditor.SAVE);
+        WandsMod.process_keys(player, WandsMod.WandKeys.PALETTE_MENU.ordinal(), false, false);
+        var saved = (PaletteMenu) player.containerMenu;
+        test.assertTrue(saved.physical.swatches().stream().map(ItemStack::getItem).toList()
+                        .equals(java.util.List.of(Items.BRICKS, Items.CALCITE))
+                        && saved.physical.swatches().getFirst().getCount() == 7
+                        && weighted.getHoverName().getString().equals("Facade study")
+                        && player.getOffhandItem() == weighted && player.getMainHandItem() == brush && saved.getCarried().isEmpty(),
+                "Both entry points must edit the same named Palette and leave its weighted bricks intact");
         test.succeed();
     }
 
@@ -414,7 +391,7 @@ public class PaintMaterialsGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void physicalPaletteSamplesOnlyObtainableStockAndRemembersItsFilter(GameTestHelper test) {
+    public void physicalPaletteGeneratesFromTheSelectedSourceTab(GameTestHelper test) {
         var player = test.makeMockServerPlayerInLevel();
         player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
         var held = item("palette");
@@ -431,21 +408,31 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         menu = sample(test, player, source);
         var stock = menu.physical.swatches();
         test.assertTrue(stock.size() == 1 && stock.getFirst().is(Items.BRICKS) && menu.physical.catalogCount(Items.BRICKS) == 13,
-                "The default filter should find the thirteen nested bricks and exclude unowned materials");
-        menu.clickMenuButton(player, PhysicalPaletteEditor.INVENTORY_ONLY);
+                "The Inventory tab should find the thirteen nested bricks and exclude unowned materials");
+        menu.clickMenuButton(player, PhysicalPaletteEditor.SOURCE_ALL_BLOCKS);
         var fullRamp = menu.physical.swatches().stream().map(ItemStack::getItem).toList();
         test.assertTrue(fullRamp.stream().anyMatch(i -> i != Items.BRICKS),
-                "Disabling Inventory only should regenerate the current sample from the atlas");
+                "Selecting All Blocks should regenerate the current sample from the atlas");
         player.closeContainer();
         var restored = Compat.ItemStack_read(Compat.ItemStack_save(held, test.getLevel()), test.getLevel()).orElseThrow();
         player.setItemInHand(InteractionHand.MAIN_HAND, restored);
         menu = sample(test, player, source);
         test.assertTrue(menu.physical.swatches().stream().map(ItemStack::getItem).toList().equals(fullRamp),
                 "The full-atlas preference should survive serializing and resampling the same Palette");
-        menu.clickMenuButton(player, PhysicalPaletteEditor.INVENTORY_ONLY);
+        menu.clickMenuButton(player, PhysicalPaletteEditor.SOURCE_INVENTORY);
         test.assertTrue(menu.physical.swatches().size() == 1 && menu.physical.swatches().getFirst().is(Items.BRICKS)
                         && Compat.get_shulker_contents(player.getInventory().getItem(12)).get(6).getCount() == 13,
-                "Restoring Inventory only should refit the swatches while all thirteen bricks stay in their shulker");
+                "Selecting Inventory again should refit the swatches while all thirteen bricks stay in their shulker");
+        menu.pickCatalogItem(player, "minecraft:calcite");
+        menu.clickMenuButton(player, PhysicalPaletteEditor.SOURCE_ALL_BLOCKS);
+        test.assertTrue(!menu.physical.inventorySource() && menu.physical.swatches().stream().map(ItemStack::getItem).toList()
+                        .equals(java.util.List.of(Items.BRICKS, Items.CALCITE)),
+                "Changing catalogs must preserve player edits to the open draft");
+        player.closeContainer();
+        PaletteItem.openPaletteMenu(player);
+        var reopened = ((PaletteMenu) player.containerMenu).physical;
+        test.assertTrue(!reopened.inventorySource() && reopened.swatches().stream().map(ItemStack::getItem).toList().equals(fullRamp),
+                "Reopening should use the latest source tab and discard the uncommitted calcite swatch");
         test.succeed();
     }
 
@@ -583,38 +570,21 @@ public class PaintMaterialsGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void creativePigmentCopyWorksWithoutBlankPalette(GameTestHelper test) {
-        var player = test.makeMockServerPlayerInLevel();
-        player.getAbilities().instabuild = true;
-        var brush = item("paintbrush");
-        player.setItemInHand(InteractionHand.MAIN_HAND, brush);
-        var generated = PigmentPalette.automatic(Blocks.CLAY.defaultBlockState(), Direction.UP);
-        var draft = PigmentPalette.open(generated);
-        test.assertTrue(PaintMaterials.savePigments(player, generated, draft), "Creative must be able to save a first palette");
-        var saved = PaintMaterials.palette(player, brush, Blocks.CLAY.defaultBlockState());
-        test.assertTrue(!PaletteItem.getId(saved).isEmpty() && PigmentPalette.tones(saved).equals(draft.swatches()),
-                "The physical Creative palette must retain its ID and all selected faces");
-        test.succeed();
-    }
-
-    @GameTest(template = EMPTY_STRUCTURE)
-    public void savingIntoHeldBlankPaletteOnlySelectsItsSourceMaterial(GameTestHelper test) {
+    public void brushWithoutPaletteNeverOpensAnItemEditor(GameTestHelper test) {
         var player = test.makeMockServerPlayerInLevel();
         var brush = item("paintbrush");
+        var sticks = new ItemStack(Items.STICK, 7);
         player.setItemInHand(InteractionHand.MAIN_HAND, brush);
-        player.setItemInHand(InteractionHand.OFF_HAND, item("palette"));
-        var stone = Blocks.STONE.defaultBlockState();
-        var oak = Blocks.OAK_PLANKS.defaultBlockState();
-        var generated = PigmentPalette.automatic(stone, Direction.NORTH);
-        test.assertTrue(PaintMaterials.savePigments(player, generated, PigmentPalette.open(generated)),
-                "The blank already held should accept the personal stone palette");
-        PaintMaterials.rememberOffhand(player, brush);
-        test.assertTrue(PaintMaterials.palette(player, brush, stone) == player.getOffhandItem()
-                        && PaintMaterials.palette(player, brush, oak).isEmpty(),
-                "Saving into an offhand blank must not force the stone palette onto oak");
-        test.assertTrue(PaintMaterials.cyclePalette(player, brush)
-                        && PaintMaterials.palette(player, brush, oak) == player.getOffhandItem(),
-                "An explicit palette selection should still override the target material");
+        player.setItemInHand(InteractionHand.OFF_HAND, sticks);
+        for (var mode : java.util.List.of(net.minecraft.world.level.GameType.SURVIVAL, net.minecraft.world.level.GameType.CREATIVE)) {
+            player.setGameMode(mode);
+            WandsMod.process_keys(player, WandsMod.WandKeys.PALETTE_MENU.ordinal(), true, false);
+            WandsMod.process_keys(player, WandsMod.WandKeys.PALETTE_MENU.ordinal(), false, false);
+            test.assertTrue(player.containerMenu == player.inventoryMenu && player.getMainHandItem() == brush
+                            && player.getOffhandItem() == sticks && sticks.getCount() == 7
+                            && player.getInventory().countItem(item("palette").getItem()) == 0,
+                    "The brush shortcut must preserve the hands and require a physical Palette in " + mode);
+        }
         test.succeed();
     }
 

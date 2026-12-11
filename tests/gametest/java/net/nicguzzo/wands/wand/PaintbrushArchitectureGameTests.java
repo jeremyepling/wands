@@ -30,6 +30,7 @@ import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.WandsMod.WandKeys;
 import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.paint.ArchitecturalEffects;
+import net.nicguzzo.wands.paint.PaintMaterials;
 import net.nicguzzo.wands.paint.PaintSelection;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.PaintStyle;
@@ -147,7 +148,7 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
         BlockPos first = test.absolutePos(new BlockPos(1, 160, 5));
         try {
             var small = measureWallTones(test, player, first, 6, 3);
-            var large = measureWallTones(test, player, first, 16, 12);
+            var large = measureWallTones(test, player, interlockingWallOrigin(test, first, 16, 12), 16, 12);
             test.assertTrue(small.simpleShadow() > 0 && small.advancedShadow() > 0
                             && small.simpleShadow() <= .055 + 1e-6 && small.advancedShadow() <= .055 + 1e-6
                             && small.simpleShadow() < large.simpleShadow() && small.advancedShadow() < large.advancedShadow()
@@ -158,6 +159,28 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
         } finally {
             PlayerWand.remove_player(player);
         }
+    }
+
+    // The painterly edge varies with world coordinates. A narrow facade can cross a nearly level part.
+    private static BlockPos interlockingWallOrigin(GameTestHelper test, BlockPos first, int width, int height) {
+        int[] thresholds = {3, 4};
+        for (int offset = 0; offset < 64; offset++) {
+            var origin = first.east(offset * width);
+            boolean previousMixed = false;
+            for (int y = 1; y < height - 1; y++) {
+                int tones = 0;
+                for (int x = 0; x < width; x++) {
+                    int index = PaintMaterials.gradientIndex(thresholds, origin.offset(x, y, 0), Direction.UP,
+                            origin.getY(), origin.getY() + height - 1, false);
+                    tones |= 1 << index;
+                }
+                boolean mixed = tones == 3;
+                if (mixed && previousMixed) return origin;
+                previousMixed = mixed;
+            }
+        }
+        test.fail("Could not find a 16x12 facade with interlocking rows in the 3:1 gradient");
+        return first;
     }
 
     private record TonalSpans(double simpleShadow, double advancedShadow, double gradient) {}
@@ -219,6 +242,7 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
             chosen.setItem(1, new ItemStack(Items.QUARTZ_BLOCK));
             var palette = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "palette")));
             PaletteItem.setInventory(palette, chosen, level);
+            PaletteItem.setMode(palette, PaletteItem.PaletteMode.VERTICAL_GRADIENT);
             player.setItemInHand(InteractionHand.OFF_HAND, palette);
             var manual = PaintService.plan(player, lock);
             var manualBands = gradientBands(manual, first, width, height, bricks);

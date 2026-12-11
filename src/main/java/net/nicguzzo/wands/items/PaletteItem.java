@@ -278,7 +278,6 @@ public class PaletteItem extends Item {
         return id;
     }
 
-    // Used by CycleToggle in PaletteScreen (needs direct set for bidirectional cycling and filtering)
     static public void setMode(ItemStack stack, PaletteMode mode) {
         if (stack != null && !stack.isEmpty()) {
             CompoundTag tag = Compat.getTags(stack);
@@ -353,6 +352,12 @@ public class PaletteItem extends Item {
                         inventory.setItem(slot, is.get());
                     }
                 }
+            }
+        } else if (!tag.contains("Palette")) {
+            // Early pigment palettes stored their ordered faces without a separate slot list.
+            var tones = net.nicguzzo.wands.paint.PigmentPalette.tones(stack);
+            for (int i = 0; i < tones.size(); i++) {
+                inventory.setItem(i, new ItemStack(net.nicguzzo.wands.paint.Pigments.state(tones.get(i)).getBlock()));
             }
         }
         return inventory;

@@ -17,7 +17,6 @@ import net.nicguzzo.wands.compat.RcId;
 import net.nicguzzo.wands.mixin.KeyMappingAccessor;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.PaintbrushItem;
-import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.networking.ClientNetworking;
 import net.nicguzzo.wands.paint.ArchitecturalEffects;
 import net.nicguzzo.wands.paint.PaintMaterials;
@@ -205,7 +204,7 @@ public final class PaintClient {
     private static void update(Minecraft mc, boolean force) {
         ItemStack brush = mc.player.getMainHandItem();
         if (pending) return;
-        ItemStack draft = mc.player.containerMenu instanceof PaletteMenu menu ? menu.previewDraft() : wallDraft;
+        ItemStack draft = wallDraft;
         if (lock == null) {
             BlockHitResult hit = PaintService.targetHit(mc.player, ChalkClient.targetingRange());
             BlockPos point = hit == null ? null : hit.getBlockPos();
@@ -243,7 +242,7 @@ public final class PaintClient {
         PaintSelection selected = selection();
         var surface = selected == null ? null : selected.anchorState();
         ItemStack currentPalette = draft.isEmpty() ? PaintMaterials.palette(mc.player, brush, surface) : draft;
-        PaintStyle nextStyle = PaintStyle.current(mc.player, brush);
+        PaintStyle nextStyle = PaintStyle.current(brush, currentPalette);
         boolean observesGeometry = locked() && nextStyle.usesGeometry(lock.face());
         boolean geometryCurrent = !observesGeometry
                 || geometry != null && geometry.matches(mc.level, lock, nextStyle, nextStyle.reach(brush));
@@ -256,8 +255,8 @@ public final class PaintClient {
         if (locked()) {
             previewBrush = brush.copy();
             previewOffhand = offhand.copy();
-            previewPalette = currentPalette.copy();
         }
+        previewPalette = currentPalette.copy();
         style = nextStyle;
         boolean simple = style.simple(brush);
         material = PaintMaterials.resolve(mc.player, brush, surface);
@@ -361,7 +360,7 @@ public final class PaintClient {
         }
         if (!locked()) return false;
         ItemStack brush = mc.player.getMainHandItem();
-        PaintStyle current = PaintStyle.current(mc.player, brush);
+        PaintStyle current = style;
         boolean shiftAction = !current.simple(brush) && current.hasStrength() && Compat.hasShiftDown();
         WandKeys adjustment = shiftAction
                 ? (amount > 0 ? WandKeys.PAINT_STRENGTH_UP : WandKeys.PAINT_STRENGTH_DOWN)
@@ -435,7 +434,7 @@ public final class PaintClient {
             } else if (!automaticName.isEmpty()) {
                 settings = Compat.translatable("paint.wands.material", automaticName, material.distribution().label(), PaintService.intensity(brush));
             } else settings = palette ? Compat.translatable("paint.wands.material", material.name(),
-                    material.distribution().label(), PaintService.intensity(brush))
+                    net.nicguzzo.wands.items.PaletteItem.getMode(previewPalette).label(), PaintService.intensity(brush))
                     : Compat.translatable("paint.wands.intensity", PaintService.intensity(brush));
             draw(gui, mc, settings, y, TEXT);
         }

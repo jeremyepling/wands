@@ -73,6 +73,10 @@ public final class PaintMaterials {
             return index < 0 ? ItemStack.EMPTY : entries.get(index).copyWithCount(1);
         }
 
+        int patternIndex(BlockPos cell) {
+            return weightedIndex(weights, materialValue(distribution, weights[weights.length - 1], cell));
+        }
+
         int gradientAt(BlockPos pos, Direction axis, int min, int max, boolean reverse) {
             return gradientIndex(weights, pos, axis, min, max, reverse);
         }
@@ -87,10 +91,27 @@ public final class PaintMaterials {
         }
     }
 
-    private record PaletteLocation(int slot, int nestedSlot, ItemStack stack) {
-        void save(Player player) {
+    public record PaletteLocation(int slot, int nestedSlot, ItemStack stack) {
+        public ItemStack holder(Player player) {
+            return slot < 0 ? player.getOffhandItem() : player.getInventory().getItem(slot);
+        }
+
+        public static PaletteLocation at(Player player, int slot, int nestedSlot) {
+            if (slot < -1 || slot >= 36 || nestedSlot < -1) return null;
+            ItemStack parent = slot < 0 ? player.getOffhandItem() : player.getInventory().getItem(slot);
+            ItemStack stack = parent;
+            if (nestedSlot >= 0) {
+                if (!WandUtils.is_shulker(parent)) return null;
+                var contents = Compat.get_shulker_contents(parent);
+                if (nestedSlot >= contents.size()) return null;
+                stack = contents.get(nestedSlot);
+            }
+            return stack.getItem() instanceof PaletteItem ? new PaletteLocation(slot, nestedSlot, stack) : null;
+        }
+
+        public void save(Player player) {
             if (nestedSlot < 0) return;
-            ItemStack shulker = player.getInventory().getItem(slot);
+            ItemStack shulker = holder(player);
             var contents = Compat.get_shulker_contents(shulker);
             contents.set(nestedSlot, stack);
             Compat.set_shulker_contents(shulker, contents);
@@ -101,12 +122,6 @@ public final class PaintMaterials {
 
     public static int textureWindow(ItemStack brush) {
         return Math.max(1, Math.min(PigmentPalette.MAX_TONES, Compat.getInt(Compat.getTags(brush), TEXTURE_WINDOW).orElse(3)));
-    }
-
-    public static void setTextureWindow(ItemStack brush, int size) {
-        CompoundTag data = Compat.getTags(brush);
-        data.putInt(TEXTURE_WINDOW, Math.max(1, Math.min(PigmentPalette.MAX_TONES, size)));
-        Compat.saveCustomData(brush, data);
     }
 
     public static boolean builtInOnly(ItemStack brush) {
@@ -121,15 +136,17 @@ public final class PaintMaterials {
         return distribution(brush, palette(player, brush));
     }
 
-    private static Distribution distribution(ItemStack brush, ItemStack palette) {
+    static Distribution distribution(ItemStack brush, ItemStack palette) {
+        if (palette.getItem() instanceof PaletteItem) {
+            return switch (PaletteItem.getMode(palette)) {
+                case ORGANIC_PATCHES -> Distribution.ORGANIC_PATCHES;
+                case GRADIENT, VERTICAL_GRADIENT -> Distribution.VERTICAL_GRADIENT;
+                default -> Distribution.RANDOM;
+            };
+        }
         int stored = Compat.getInt(Compat.getTags(brush), DISTRIBUTION).orElse(-1);
         Distribution[] choices = Distribution.values();
-        if (stored >= 0 && stored < choices.length) return choices[stored];
-        return switch (PaletteItem.getMode(palette)) {
-            case ORGANIC_PATCHES -> Distribution.ORGANIC_PATCHES;
-            case GRADIENT, VERTICAL_GRADIENT -> Distribution.VERTICAL_GRADIENT;
-            default -> Distribution.RANDOM;
-        };
+        return stored >= 0 && stored < choices.length ? choices[stored] : Distribution.RANDOM;
     }
 
     public static void setDistribution(ItemStack brush, Distribution distribution) {
@@ -337,8 +354,22 @@ public final class PaintMaterials {
         return true;
     }
 
-    public static List<ItemStack> personalPalettes(Player player) {
-        return palettes(player).stream().map(PaletteLocation::stack).filter(stack -> PigmentPalette.isPersonal(stack) && !PaletteItem.isAutomatic(stack)).toList();
+    public static PaletteLocation editorPalette(ServerPlayer player, ItemStack brush, BlockState surface) {
+        ItemStack active = palette(player, brush, surface);
+        var locations = palettes(player);
+        if (locations.isEmpty()) return null;
+        for (var location : locations) {
+            if (location.stack() == active) return location;
+        }
+        // Shulker reads return copies. Prefer an actual carried stack before matching a nested copy.
+        for (var location : locations) {
+            if (location.nestedSlot() >= 0 && Compat.is_same_with_components(location.stack(), active)) return location;
+        }
+        var first = locations.get(0);
+        String id = PaletteItem.getOrCreateId(first.stack());
+        first.save(player);
+        selectPalette(player, brush, id);
+        return first;
     }
 
     public static void savePaletteEdits(Player player, ItemStack palette) {
@@ -346,53 +377,6 @@ public final class PaintMaterials {
         if (location != null && location.nestedSlot() >= 0) {
             new PaletteLocation(location.slot(), location.nestedSlot(), palette).save(player);
         }
-    }
-
-    /** Save to the original personal palette or to an unused physical palette for a first copy. */
-    public static boolean savePigments(ServerPlayer player, ItemStack opened, PigmentPalette draft) {
-        String originalId = PaletteItem.getId(opened);
-        PaletteLocation target;
-        if (originalId.isEmpty()) {
-            target = palettes(player).stream()
-                    .filter(p -> !PigmentPalette.isPersonal(p.stack())
-                            && PaletteItem.getInventory(p.stack(), player.level()).isEmpty())
-                    .findFirst().orElse(null);
-            if (target == null && Compat.is_creative(player)) {
-                int free = player.getInventory().getFreeSlot();
-                if (free >= 0) {
-                    var palette = new ItemStack(Compat.getItemById("wands:palette"));
-                    target = new PaletteLocation(free, -1, palette);
-                    player.getInventory().setItem(free, palette);
-                }
-            }
-        } else {
-            target = findPalette(player, originalId);
-            if (target != null && !PigmentPalette.isPersonal(target.stack())) target = null;
-        }
-        if (target == null) {
-            String reason = !originalId.isEmpty() ? "missing" : Compat.is_creative(player) ? "space" : "blank";
-            Compat.displayClientMessage(player, Compat.translatable("paint.wands.pigment." + reason), false);
-            return false;
-        }
-        ItemStack palette = target.stack();
-        draft.store(palette, player.level());
-        if (originalId.isEmpty() && palette == player.getOffhandItem()) {
-            // Filling a blank already held here does not choose it as a global paint source.
-            PaletteItem.setScopedOffhand(palette, true);
-        }
-        String savedId = PaletteItem.getOrCreateId(palette);
-        target.save(player);
-        ItemStack brush = player.getMainHandItem();
-        if (originalId.isEmpty() && PaintService.isBrush(brush)) {
-            CompoundTag settings = Compat.getTags(brush);
-            var preferred = Compat.getCompound(settings, SURFACE_PALETTES).orElseGet(CompoundTag::new);
-            preferred.putString(Compat.getBlockId(Pigments.state(draft.source()).getBlock()), savedId);
-            settings.put(SURFACE_PALETTES, preferred);
-            if (builtInOnly(brush)) settings.remove(SOURCE_CHOICE);
-            Compat.saveCustomData(brush, settings);
-        }
-        player.inventoryMenu.broadcastChanges();
-        return true;
     }
 
     private static PaletteLocation findPalette(Player player, String id) {
@@ -407,10 +391,8 @@ public final class PaintMaterials {
 
     private static List<PaletteLocation> palettes(Player player) {
         List<PaletteLocation> palettes = new ArrayList<>();
-        ItemStack offhand = player.getOffhandItem();
-        if (offhand.getItem() instanceof PaletteItem) palettes.add(new PaletteLocation(-1, -1, offhand));
-        for (int slot = 0; slot < 36; slot++) {
-            ItemStack stack = player.getInventory().getItem(slot);
+        for (int slot = -1; slot < 36; slot++) {
+            ItemStack stack = slot < 0 ? player.getOffhandItem() : player.getInventory().getItem(slot);
             if (stack.getItem() instanceof PaletteItem) {
                 palettes.add(new PaletteLocation(slot, -1, stack));
             } else if (WandUtils.is_shulker(stack)) {

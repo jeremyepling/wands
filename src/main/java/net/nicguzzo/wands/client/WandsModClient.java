@@ -248,7 +248,7 @@ public class WandsModClient {
                 boolean wasPressed = prevKeyState.contains(keyCode);
 
                 // A quick brush shortcut can be released between two raw input polls.
-                boolean brushTap = !pressed && (key == WandsMod.WandKeys.PALETTE_MENU || key == WandsMod.WandKeys.CLEAR
+                boolean brushTap = !pressed && (key == WandsMod.WandKeys.MENU || key == WandsMod.WandKeys.PALETTE_MENU || key == WandsMod.WandKeys.CLEAR
                         || key == WandsMod.WandKeys.UNDO) && PaintClient.equipped(client) && km.consumeClick();
                 boolean paletteTap = !pressed && key == WandsMod.WandKeys.PALETTE_MENU
                         && (holdingPalette || holdingOffhandPalette) && km.consumeClick();

@@ -147,7 +147,7 @@ public final class PaintService {
         if (matchPalette(brush)) {
             BlockState anchor = level.getBlockState(hit.getBlockPos());
             ItemStack source = PaintMaterials.chosenSource(player, brush, anchor);
-            var ramp = ramp(anchor, hit.getDirection(), PaintStyle.current(player, brush), source, source.isEmpty());
+            var ramp = ramp(anchor, hit.getDirection(), PaintStyle.current(brush, source), source, source.isEmpty());
             if (ramp != null) {
                 for (BlockState state : ramp.states()) sources.add(state.getBlock());
             } else {
@@ -226,9 +226,9 @@ public final class PaintService {
         ItemStack brush = player.getMainHandItem();
         if (selection == null || !isBrush(brush) || WandsMod.config.disable_destroy_replace
                 || selection.creative() && !Compat.is_creative(player)) return Map.of();
-        PaintStyle style = PaintStyle.current(player, brush);
         Level level = Compat.player_level(player);
         ItemStack source = draft.isEmpty() ? PaintMaterials.chosenSource(player, brush, selection.anchorState()) : draft;
+        PaintStyle style = PaintStyle.current(brush, source);
         boolean automatic = source.isEmpty();
         PaintRamp ramp = ramp(selection.anchorState(), selection.face(), style, source, automatic);
         if ((style == PaintStyle.SHADOW || style == PaintStyle.GRADIENT) && automatic) {
@@ -277,8 +277,10 @@ public final class PaintService {
         int intensity = intensity(brush);
         if (intensity == 0 || ramp == null && materials.isEmpty()) return Map.of();
         if (selection.cells().isEmpty()) return Map.of();
-        boolean personalGradient = source.getItem() instanceof net.nicguzzo.wands.items.PaletteItem
-                && materials.distribution() == PaintMaterials.Distribution.VERTICAL_GRADIENT && !materials.isEmpty();
+        boolean physical = source.getItem() instanceof net.nicguzzo.wands.items.PaletteItem && !materials.isEmpty();
+        boolean personalGradient = physical && materials.distribution() == PaintMaterials.Distribution.VERTICAL_GRADIENT;
+        boolean sequential = physical && net.nicguzzo.wands.items.PaletteItem.getMode(source)
+                == net.nicguzzo.wands.items.PaletteItem.PaletteMode.ROUND_ROBIN;
         Direction axis = PaintMaterials.gradientAxis(selection.face(), personalGradient
                 && net.nicguzzo.wands.items.PaletteItem.horizontal(source));
         int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
@@ -290,13 +292,16 @@ public final class PaintService {
         if (!personalGradient && materials.distribution() == PaintMaterials.Distribution.VERTICAL_GRADIENT
                 && selection.face().getAxis() == Direction.Axis.Y) return Map.of();
         Map<BlockPos, BlockState> changes = new LinkedHashMap<>();
+        int sequenceIndex = 0;
         for (BlockPos pos : selection.cells()) {
             if (!PaintMaterials.affects(pos, intensity)
                     || !selection.stillEligible(level, pos)) continue;
-            if (personalGradient) {
-                int index = materials.gradientAt(pos, axis, minY, maxY, net.nicguzzo.wands.items.PaletteItem.reversed(source));
-                if (ramp != null && ramp.states().size() == materials.entries().size())
-                    addChange(level, selection, changes, pos, ramp.states().get(index));
+            if (physical) {
+                int index;
+                if (personalGradient) index = materials.gradientAt(pos, axis, minY, maxY, net.nicguzzo.wands.items.PaletteItem.reversed(source));
+                else if (sequential) index = sequenceIndex++ % materials.entries().size();
+                else index = materials.patternIndex(pos);
+                if (ramp != null) addChange(level, selection, changes, pos, ramp.swatchState(index));
                 else addMaterial(level, selection, changes, pos, materials.entries().get(index));
             } else if (ramp != null) {
                 var surface = Pigments.appearance(level.getBlockState(pos), selection.face());
@@ -331,9 +336,6 @@ public final class PaintService {
         return changes;
     }
 
-    public static List<Pigments.Face> textureSwatches(List<Pigments.Face> entries, Pigments.Face source, int window) {
-        return PaintRamp.textureSwatches(entries, source, window);
-    }
 
     private record GroundCell(BlockPos pos, double influence, double priority) {}
 
@@ -526,7 +528,7 @@ public final class PaintService {
                         wand.paintCorner != null ? wand.paintCorner : target(player, null);
                 boolean vertical = selected == null || selected.face().getAxis() != Direction.Axis.Y;
                 if (key == WandKeys.PAINT_ADVANCED_NEXT || key == WandKeys.PAINT_ADVANCED_PREVIOUS)
-                    PaintStyle.cycle(player, brush, step, vertical);
+                    PaintStyle.cycle(brush, PaintMaterials.palette(player, brush, selected == null ? null : selected.anchorState()), step, vertical);
                 else PaintStyle.cycleSimple(player, brush, step, vertical);
             }
             default -> { return; }
@@ -542,7 +544,7 @@ public final class PaintService {
     }
 
     public static void adjust(Player player, ItemStack brush, WandKeys key, PaintSelection selection) {
-        PaintStyle style = PaintStyle.current(player, brush);
+        PaintStyle style = PaintStyle.current(brush, PaintMaterials.palette(player, brush, selection == null ? null : selection.anchorState()));
         int step = key == WandKeys.PAINT_INTENSITY_UP || key == WandKeys.PAINT_STRENGTH_UP ? 1 : -1;
         boolean strength = key == WandKeys.PAINT_STRENGTH_UP || key == WandKeys.PAINT_STRENGTH_DOWN;
         if (style.simple(brush)) {

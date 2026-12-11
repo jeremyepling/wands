@@ -29,7 +29,7 @@ final class PhysicalPalettePanel {
     private static final int SWATCHES_PER_PAGE = 8, SWATCH_TOP = 55, SWATCH_SIZE = 18;
     private static final int DETAILS_TOP = 79, FOOTER_TOP = 172;
     private static final int DROPDOWN_TOP = 33, OPTION_TOP = 52, OPTION_HEIGHT = 16;
-    private static final int PATTERN_WIDTH = 136, REVERSE_LEFT = 154, INVENTORY_ONLY_LEFT = 181;
+    private static final int PATTERN_WIDTH = 136, REVERSE_LEFT = 154;
     static final int SEARCH_LEFT = 181, SEARCH_TOP = 120, SEARCH_WIDTH = RIGHT_EDGE - SEARCH_LEFT;
     private static final int TAB_TOP = 99, CATALOG_TOP = SEARCH_TOP, CATALOG_COLUMNS = 8, PAGE_SIZE = CATALOG_COLUMNS * 2;
     private static final int TAB_ACTION = 200, CATALOG_PREV = 203, CATALOG_NEXT = 204, CATALOG_RESULT = 210;
@@ -42,7 +42,7 @@ final class PhysicalPalettePanel {
     private record Option(Component label, int action, boolean selected, Component help) {}
 
     private enum SourceTab {
-        INVENTORY(12, 67, "inventory_tab"), ALL_BLOCKS(82, 70, "all_blocks"), NEARBY(155, 64, "nearby_short");
+        INVENTORY(12, 67, "inventory_tab"), ALL_BLOCKS(82, 70, "all_blocks"), SIMILAR(155, 64, "similar");
 
         private final int left, width;
         private final String label;
@@ -69,7 +69,7 @@ final class PhysicalPalettePanel {
     private SourceTab tab = SourceTab.INVENTORY;
     private String query = "";
     private List<Item> catalogResults = List.of();
-    private List<Pigments.Face> nearby = List.of();
+    private List<Pigments.Face> similarFaces = List.of();
     private int catalogPage;
 
     PhysicalPalettePanel(PaletteMenu menu, Font font, int x, int y, IntConsumer send) {
@@ -79,6 +79,7 @@ final class PhysicalPalettePanel {
         this.x = x;
         this.y = y;
         this.send = send;
+        tab = editor.inventorySource() ? SourceTab.INVENTORY : SourceTab.ALL_BLOCKS;
         setQuery("");
     }
 
@@ -132,9 +133,6 @@ final class PhysicalPalettePanel {
             button(gui, 154, DROPDOWN_TOP, 47, label("band", editor.targetBand + 1), BAND, label("band_help"));
             button(gui, 205, DROPDOWN_TOP, 67, label("convert"), CONVERT, label("convert_help"));
         }
-        if (editor.automatic) checkbox(gui, mode == PaletteMode.GRADIENT ? LEFT_EDGE : INVENTORY_ONLY_LEFT,
-                mode == PaletteMode.GRADIENT ? 162 : DROPDOWN_TOP);
-
         int missing = swatches(gui, entries);
         if (!entries.isEmpty()) swatchDetails(gui, entries, mode);
         sourceTabs(gui);
@@ -220,7 +218,7 @@ final class PhysicalPalettePanel {
             hits.add(new Hit(left, SWATCH_TOP, SWATCH_SIZE, SWATCH_SIZE, -1, false));
         }
         if (entries.isEmpty()) {
-            caption(gui, label(editor.source != null && editor.inventoryOnly && editor.automatic ? "empty_ramp" : "blank"),
+            caption(gui, label(editor.source != null && editor.inventorySource() && editor.automatic ? "empty_ramp" : "blank"),
                     LEFT_EDGE + 23, SWATCH_TOP + 5, RIGHT_EDGE - LEFT_EDGE - 23);
         }
         return missing;
@@ -262,24 +260,6 @@ final class PhysicalPalettePanel {
                 : mode == PaletteMode.ORGANIC_PATCHES ? "weight_patches_help" : "weight_random_help");
     }
 
-    private void checkbox(GuiGraphicsExtractor gui, int left, int top) {
-        int width = left == LEFT_EDGE ? 77 : RIGHT_EDGE - left;
-        boolean hovered = inside(left, top, width, BUTTON_HEIGHT);
-        int checkTop = top + 4;
-        fill(gui, left, checkTop, left + 10, checkTop + 10, OUTLINE);
-        fill(gui, left + 1, checkTop + 1, left + 9, checkTop + 9, hovered ? 0xfff2f2fc : 0xffdedede);
-        if (editor.inventoryOnly) {
-            fill(gui, left + 2, checkTop + 5, left + 4, checkTop + 7, INK);
-            fill(gui, left + 4, checkTop + 5, left + 5, checkTop + 8, INK);
-            fill(gui, left + 5, checkTop + 4, left + 6, checkTop + 7, INK);
-            fill(gui, left + 6, checkTop + 3, left + 8, checkTop + 5, INK);
-        }
-        var title = label("inventory_only");
-        text(gui, shorten(title, width - 13), left + 13, top + 5, INK);
-        if (hovered) tooltip = List.of(title, label("inventory_only_help1"), label("inventory_only_help2"));
-        hits.add(new Hit(left, top, width, BUTTON_HEIGHT, INVENTORY_ONLY, false));
-    }
-
     private void sourceTabs(GuiGraphicsExtractor gui) {
         fill(gui, LEFT_EDGE, 117, RIGHT_EDGE, 118, DIVIDER);
         for (SourceTab candidate : SourceTab.values()) {
@@ -292,12 +272,12 @@ final class PhysicalPalettePanel {
         }
     }
 
-    boolean showsSearch() { return editor.editing() && tab != SourceTab.NEARBY; }
+    boolean showsSearch() { return editor.editing() && tab != SourceTab.SIMILAR; }
 
     void setQuery(String query) {
         this.query = query.strip().toLowerCase(Locale.ROOT).replace('_', ' ');
         catalogPage = 0;
-        if (tab == SourceTab.NEARBY) return;
+        if (tab == SourceTab.SIMILAR) return;
         catalogResults = PhysicalPaletteEditor.catalog().stream()
                 .filter(item -> tab == SourceTab.ALL_BLOCKS || editor.catalogCount(item) > 0)
                 .filter(this::matchesQuery).toList();
@@ -311,15 +291,15 @@ final class PhysicalPalettePanel {
     }
 
     private void catalog(GuiGraphicsExtractor gui) {
-        boolean similar = tab == SourceTab.NEARBY;
+        boolean similar = tab == SourceTab.SIMILAR;
         if (similar) {
-            var choices = editor.nearby();
-            if (nearby != choices) {
-                nearby = choices;
+            var choices = editor.similar();
+            if (similarFaces != choices) {
+                similarFaces = choices;
                 catalogPage = 0;
             }
         }
-        int size = similar ? nearby.size() : catalogResults.size();
+        int size = similar ? similarFaces.size() : catalogResults.size();
         int pages = Math.max(1, (size + PAGE_SIZE - 1) / PAGE_SIZE);
         int pagerTop = 141;
         button(gui, SEARCH_LEFT, pagerTop, 18, Compat.literal("‹"), CATALOG_PREV,
@@ -329,7 +309,7 @@ final class PhysicalPalettePanel {
         button(gui, RIGHT_EDGE - 18, pagerTop, 18, Compat.literal("›"), CATALOG_NEXT,
                 catalogPage + 1 < pages, false, label("next_page"));
         if (size == 0) {
-            caption(gui, label(similar ? "no_nearby" : query.isEmpty() ? "no_stock" : "no_results"), LEFT_EDGE,
+            caption(gui, label(similar ? "no_similar" : query.isEmpty() ? "no_stock" : "no_results"), LEFT_EDGE,
                     CATALOG_TOP + 6, SEARCH_LEFT - LEFT_EDGE - 4);
             return;
         }
@@ -338,7 +318,7 @@ final class PhysicalPalettePanel {
             int local = index - first;
             int px = LEFT_EDGE + local % CATALOG_COLUMNS * 20;
             int py = CATALOG_TOP + local / CATALOG_COLUMNS * 20;
-            var face = similar ? nearby.get(index) : null;
+            var face = similar ? similarFaces.get(index) : null;
             var item = catalogItem(index);
             var stack = item.getDefaultInstance();
             int count = editor.catalogCount(item);
@@ -353,7 +333,7 @@ final class PhysicalPalettePanel {
     }
 
     private Item catalogItem(int index) {
-        return tab == SourceTab.NEARBY ? Pigments.state(nearby.get(index)).getBlock().asItem() : catalogResults.get(index);
+        return tab == SourceTab.SIMILAR ? Pigments.state(similarFaces.get(index)).getBlock().asItem() : catalogResults.get(index);
     }
 
     private void stepper(GuiGraphicsExtractor gui, Component value, int less, int more,
@@ -629,6 +609,7 @@ final class PhysicalPalettePanel {
     private void action(int id) {
         if (id >= TAB_ACTION && id < CATALOG_PREV) {
             tab = SourceTab.values()[id - TAB_ACTION];
+            if (tab != SourceTab.SIMILAR) action(tab == SourceTab.INVENTORY ? SOURCE_INVENTORY : SOURCE_ALL_BLOCKS);
             setQuery(query);
             return;
         }
@@ -638,8 +619,8 @@ final class PhysicalPalettePanel {
         }
         if (id >= CATALOG_RESULT) {
             int index = id - CATALOG_RESULT;
-            if (tab == SourceTab.NEARBY) {
-                if (index < nearby.size()) action(NEARBY_RESULT + index);
+            if (tab == SourceTab.SIMILAR) {
+                if (index < similarFaces.size()) action(SIMILAR_RESULT + index);
             } else if (index < catalogResults.size()) {
                 pickCatalogItem(catalogResults.get(index));
             }
