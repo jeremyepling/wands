@@ -42,7 +42,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     public void init(){
         super.init();
         inventoryLabelY = titleLabelY = -999;
-        physical = new PhysicalPalettePanel(menu, font, leftPos, topPos, this::sendSettings);
+        physical = new PhysicalPalettePanel(menu, font, leftPos, topPos, this::sendSettings, this::focusCatalogSearch);
         var hint = Compat.translatable("palette.wands.search_blocks");
         catalogSearch = new EditBox(font, leftPos + PhysicalPalettePanel.SEARCH_LEFT,
                 topPos + PhysicalPalettePanel.SEARCH_TOP, PhysicalPalettePanel.SEARCH_WIDTH, 18, hint);
@@ -98,15 +98,14 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     //?}else{
     /*public boolean mouseClicked(double mouseX, double mouseY, int button) {
     *///?}
+        clearCatalogFocus();
         if (button == InputConstants.MOUSE_BUTTON_LEFT && physical.click((int)mouseX, (int)mouseY)) {
-            clearCatalogFocus();
             catalogSearch.setVisible(physical.showsSearch());
             return true;
         }
         if (button != InputConstants.MOUSE_BUTTON_LEFT && physical.dismissDropdown()) return true;
         if (catalogSearch.isVisible() && catalogSearch.isMouseOver(mouseX, mouseY)) {
-            setFocused(catalogSearch);
-            catalogSearch.setFocused(true);
+            focusCatalogSearch();
             //?if >= 1.21.11 {
             catalogSearch.mouseClicked(mouseButtonEvent, bl);
             //?}else{
@@ -114,7 +113,6 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
             *///?}
             return true;
         }
-        clearCatalogFocus();
         return false;
     }
 
@@ -153,6 +151,11 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
         return super.charTyped(character, modifiers);
     }
     *///?}
+
+    private void focusCatalogSearch() {
+        setFocused(catalogSearch);
+        catalogSearch.setFocused(true);
+    }
 
     private void clearCatalogFocus() {
         if (getFocused() == catalogSearch) setFocused(null);
