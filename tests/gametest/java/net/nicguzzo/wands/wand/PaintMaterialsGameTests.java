@@ -10,7 +10,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.SimpleContainer;
-import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -504,7 +503,7 @@ public class PaintMaterialsGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void manualPaletteCopiesNamedSwatchesAndPreservesTheirMaterial(GameTestHelper test) {
+    public void manualPaletteSavesCatalogSwatchesAndPreservesNamedMaterials(GameTestHelper test) {
         var player = test.makeMockServerPlayerInLevel();
         player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
         var held = item("palette");
@@ -515,25 +514,18 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         player.getInventory().setItem(6, new ItemStack(Items.CALCITE, 4));
         PaletteItem.openPaletteMenu(player);
         var menu = (PaletteMenu) player.containerMenu;
-        test.assertTrue(menu.physical.swatches().isEmpty(), "Fresh Palette should open an empty manual draft");
-        menu.clicked(27 + 5, 0, ClickType.PICKUP, player);
-        menu.clickMenuButton(player, PhysicalPaletteEditor.CARRIED_ADD);
-        test.assertTrue(menu.physical.swatches().size() == 1 && menu.physical.swatches().getFirst().getCount() == 1
-                        && ItemStack.isSameItemSameComponents(menu.physical.swatches().getFirst(), reserve)
-                        && menu.getCarried().getCount() == 19 && player.getInventory().getItem(5).isEmpty(),
-                "Adding a sample should copy a single named reference while all nineteen bricks stay on the cursor");
-        menu.clicked(27 + 5, 0, ClickType.PICKUP, player);
+        test.assertTrue(menu.slots.isEmpty() && menu.physical.swatches().isEmpty(),
+                "A fresh Palette should open with no swatches or inventory slots");
+        test.assertTrue(menu.pickCatalogItem(player, "minecraft:bricks"), "The brick catalog entry should add a swatch");
         menu.clickMenuButton(player, PhysicalPaletteEditor.MORE);
-        menu.clicked(27 + 6, 0, ClickType.PICKUP, player);
-        menu.clickMenuButton(player, PhysicalPaletteEditor.CARRIED_ADD);
-        menu.clicked(27 + 6, 0, ClickType.PICKUP, player);
+        test.assertTrue(menu.pickCatalogItem(player, "minecraft:calcite"), "The calcite catalog entry should add a swatch");
         menu.clickMenuButton(player, PhysicalPaletteEditor.LEFT);
         menu.clickMenuButton(player, PhysicalPaletteEditor.SAVE);
         var slots = PaletteItem.getInventory(held, test.getLevel());
         test.assertTrue(!PaletteItem.isAutomatic(held) && slots.getItem(0).is(Items.CALCITE)
                         && slots.getItem(1).is(Items.BRICKS) && slots.getItem(1).getCount() == 2
-                        && slots.getItem(1).getHoverName().getString().equals("Batch 17"),
-                "The manual Saved Palette should keep its edited order, weight, and sample components");
+                        && ItemStack.isSameItemSameComponents(slots.getItem(1), Items.BRICKS.getDefaultInstance()),
+                "The Saved Palette should keep the edited order and weight of plain catalog references");
         test.assertTrue(player.getInventory().countItem(held.getItem()) == 1
                         && player.getInventory().getItem(5).is(Items.BRICKS) && player.getInventory().getItem(5).getCount() == 19
                         && player.getInventory().getItem(5).getHoverName().getString().equals("Batch 17")
@@ -544,82 +536,49 @@ public class PaintMaterialsGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void physicalPaletteTransfersRealStacksAndReturnsTheCursorOnClose(GameTestHelper test) {
+    public void physicalPaletteBrowsesOnlyBlocksAndDiscardsUnsavedSwatches(GameTestHelper test) {
         var player = test.makeMockServerPlayerInLevel();
         player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
         var inventory = player.getInventory();
         var held = item("palette");
         player.setItemInHand(InteractionHand.MAIN_HAND, held);
-        var stock = new ItemStack(Items.BRICKS, 19);
-        stock.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal("Masonry batch"));
-        inventory.setItem(9, stock.copy());
-        inventory.setItem(4, new ItemStack(Items.CALCITE, 4));
+        inventory.setItem(9, new ItemStack(Items.BRICKS, 19));
+        inventory.setItem(4, new ItemStack(Items.STICK, 4));
         PaletteItem.openPaletteMenu(player);
         var menu = (PaletteMenu) player.containerMenu;
-        menu.clicked(0, 1, ClickType.PICKUP, player);
-        test.assertTrue(menu.getCarried().getCount() == 10 && inventory.getItem(9).getCount() == 9,
-                "Right-click should split the nineteen real bricks into ten carried and nine in the backpack");
-        menu.clicked(27 + 4, 0, ClickType.PICKUP, player);
-        test.assertTrue(menu.getCarried().is(Items.CALCITE) && menu.getCarried().getCount() == 4
-                        && inventory.getItem(4).getCount() == 10 && ItemStack.isSameItemSameComponents(stock, inventory.getItem(4)),
-                "A left click on the occupied hotbar slot should exchange its calcite for the named bricks");
-        menu.clickMenuButton(player, PhysicalPaletteEditor.CARRIED_ADD);
-        menu.clicked(1, 0, ClickType.PICKUP, player);
-        menu.clicked(27 + 4, 0, ClickType.QUICK_MOVE, player);
-        test.assertTrue(inventory.getItem(4).isEmpty() && inventory.getItem(9).getCount() == 19
-                        && ItemStack.isSameItemSameComponents(stock, inventory.getItem(9)),
-                "Shift-click should merge the hotbar bricks back into the named backpack stack");
-        menu.clicked(0, 0, ClickType.QUICK_MOVE, player);
-        int hotbar = -1;
-        for (int i = 0; i < 9; i++) if (inventory.getItem(i).is(Items.BRICKS)) hotbar = i;
-        test.assertTrue(inventory.getItem(9).isEmpty() && hotbar >= 0 && inventory.getItem(hotbar).getCount() == 19,
-                "Shift-click from the backpack must move all bricks into the hotbar");
-        menu.clicked(27 + hotbar, 0, ClickType.PICKUP, player);
-        menu.clickMenuButton(player, PhysicalPaletteEditor.CARRIED_REPLACE);
-        test.assertTrue(menu.physical.swatches().size() == 1 && menu.physical.swatches().getFirst().getCount() == 1
-                        && ItemStack.isSameItemSameComponents(stock, menu.physical.swatches().getFirst())
-                        && menu.getCarried().getCount() == 19 && ItemStack.isSameItemSameComponents(stock, menu.getCarried()),
-                "Replacing the calcite swatch must copy one named brick while the cursor keeps all nineteen");
+        test.assertTrue(menu.slots.isEmpty() && menu.physical.catalogCount(Items.BRICKS) == 19
+                        && menu.physical.catalogCount(Items.STICK) == 0,
+                "The material catalog exposes only usable block stock and has no player slots");
+        test.assertTrue(!menu.pickCatalogItem(player, "minecraft:stick") && !menu.pickCatalogItem(player, "wands:palette")
+                        && menu.pickCatalogItem(player, "minecraft:bricks") && menu.pickCatalogItem(player, "minecraft:calcite"),
+                "The catalog must accept owned or unowned block items and reject other items");
         player.closeContainer();
-        int namedBricks = 0;
-        for (int i = 0; i < 36; i++) {
-            if (ItemStack.isSameItemSameComponents(stock, inventory.getItem(i))) namedBricks += inventory.getItem(i).getCount();
-        }
-        test.assertTrue(menu.getCarried().isEmpty() && inventory.countItem(Items.BRICKS) == 19
-                        && namedBricks == 19 && inventory.getItem(10).getCount() == 4
-                        && inventory.getItem(10).is(Items.CALCITE) && player.getMainHandItem() == held,
-                "Closing must return all named bricks, keep all four calcite and leave the Palette in hand");
+        PaletteItem.openPaletteMenu(player);
+        menu = (PaletteMenu) player.containerMenu;
+        test.assertTrue(menu.physical.swatches().isEmpty() && menu.getCarried().isEmpty()
+                        && inventory.countItem(Items.BRICKS) == 19 && inventory.countItem(Items.STICK) == 4
+                        && inventory.countItem(Items.CALCITE) == 0 && player.getMainHandItem() == held,
+                "Closing an unsaved draft must leave all material in its original inventory and grant no missing blocks");
         test.succeed();
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void physicalPaletteProtectsOnlyTheHandBeingEdited(GameTestHelper test) {
+    public void physicalPaletteRequiresTheSameHeldItemForMainAndOffhandCatalogPicks(GameTestHelper test) {
         var player = test.makeMockServerPlayerInLevel();
-        var inventory = player.getInventory();
-        inventory.selected = 3;
-        var held = item("palette");
-        inventory.setItem(9, new ItemStack(Items.BRICKS, 7));
-        player.setItemInHand(InteractionHand.MAIN_HAND, held);
-        PaletteItem.openPaletteMenu(player);
-        var menu = (PaletteMenu) player.containerMenu;
-        menu.clicked(27 + 3, 0, ClickType.PICKUP, player);
-        menu.clicked(27 + 3, 0, ClickType.QUICK_MOVE, player);
-        menu.clicked(27 + 3, 40, ClickType.SWAP, player);
-        menu.clicked(0, 3, ClickType.SWAP, player);
-        test.assertTrue(menu.getCarried().isEmpty() && player.getMainHandItem() == held && player.getOffhandItem().isEmpty()
-                        && inventory.getItem(9).is(Items.BRICKS) && inventory.getItem(9).getCount() == 7,
-                "Pickup, shift-click, F and a number-key swap must leave the open mainhand Palette in slot four");
-        menu.clicked(0, 2, ClickType.SWAP, player);
-        test.assertTrue(inventory.getItem(9).isEmpty() && inventory.getItem(2).is(Items.BRICKS)
-                        && inventory.getItem(2).getCount() == 7, "Other number keys should still swap normally");
-        player.closeContainer();
-        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-        player.setItemInHand(InteractionHand.OFF_HAND, held);
-        PaletteItem.openPaletteMenu(player);
-        menu = (PaletteMenu) player.containerMenu;
-        menu.clicked(27 + 2, 40, ClickType.SWAP, player);
-        test.assertTrue(player.getOffhandItem() == held && inventory.getItem(2).is(Items.BRICKS)
-                        && inventory.getItem(2).getCount() == 7, "F must preserve an open offhand Palette and the hovered stack");
+        for (var hand : InteractionHand.values()) {
+            var held = item("palette");
+            player.setItemInHand(hand, held);
+            PaletteItem.openPaletteMenu(player);
+            var menu = (PaletteMenu) player.containerMenu;
+            test.assertTrue(menu.slots.isEmpty() && menu.stillValid(player) && menu.pickCatalogItem(player, "minecraft:bricks"),
+                    "Opening the " + hand + " Palette should allow catalog picks");
+            player.setItemInHand(hand, ItemStack.EMPTY);
+            test.assertTrue(!menu.stillValid(player) && !menu.pickCatalogItem(player, "minecraft:calcite")
+                            && !menu.clickMenuButton(player, PhysicalPaletteEditor.SAVE_NEW)
+                            && menu.physical.swatches().size() == 1,
+                    "A stale editor must not edit or save after its original Palette leaves the " + hand);
+            player.closeContainer();
+        }
         test.succeed();
     }
 

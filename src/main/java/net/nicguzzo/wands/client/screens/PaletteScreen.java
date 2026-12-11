@@ -10,11 +10,13 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 //?}
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.nicguzzo.wands.client.gui.Btn;
 import net.nicguzzo.wands.client.gui.CycleToggle;
@@ -29,6 +31,7 @@ import net.nicguzzo.wands.networking.ClientNetworking;
 
 import net.nicguzzo.wands.WandsMod;
 import java.util.Arrays;
+import org.jetbrains.annotations.Nullable;
 
 public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
 
@@ -67,8 +70,8 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
             inventoryLabelY = titleLabelY = -999;
             physical = new PhysicalPalettePanel(menu, font, leftPos, topPos, this::sendSettings);
             var hint = Compat.translatable("palette.wands.search_blocks");
-            catalogSearch = new EditBox(font, leftPos + PhysicalPalettePanel.INVENTORY_SEARCH_LEFT,
-                    topPos + PhysicalPalettePanel.SEARCH_TOP, PhysicalPalettePanel.INVENTORY_SEARCH_WIDTH, 18, hint);
+            catalogSearch = new EditBox(font, leftPos + PhysicalPalettePanel.SEARCH_LEFT,
+                    topPos + PhysicalPalettePanel.SEARCH_TOP, PhysicalPalettePanel.SEARCH_WIDTH, 18, hint);
             catalogSearch.setHint(hint);
             catalogSearch.setMaxLength(64);
             catalogSearch.setResponder(physical::setQuery);
@@ -216,7 +219,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     protected void renderBg(GuiGraphicsExtractor gui, float f, int i, int j) {
     *///?}
         if (physical != null) {
-            physical.drawBackground(gui, TEXTURE);
+            physical.drawBackground(gui);
             return;
         }
         if (menu.isPigmentEditor()) return;
@@ -263,7 +266,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
         if (physical != null) {
             if (button == InputConstants.MOUSE_BUTTON_LEFT && physical.click((int)mouseX, (int)mouseY)) {
                 clearCatalogFocus();
-                layoutCatalogSearch();
+                catalogSearch.setVisible(physical.showsSearch());
                 return true;
             }
             if (button != InputConstants.MOUSE_BUTTON_LEFT && physical.dismissDropdown()) return true;
@@ -278,11 +281,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
                 return true;
             }
             clearCatalogFocus();
-            //?if >= 1.21.11 {
-            return super.mouseClicked(mouseButtonEvent, bl);
-            //?}else{
-            /*return super.mouseClicked(mouseX, mouseY, button);
-            *///?}
+            return false;
         }
         if (pigments != null) return button == InputConstants.MOUSE_BUTTON_LEFT && pigments.click((int)mouseX, (int)mouseY);
         btn_rotate.click((int)mouseX, (int)mouseY);
@@ -356,21 +355,13 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
         catalogSearch.setFocused(false);
     }
 
-    private void layoutCatalogSearch() {
-        boolean all = physical.showsAllBlocks();
-        catalogSearch.setVisible(physical.showsCatalog());
-        catalogSearch.setX(leftPos + (all ? PhysicalPalettePanel.SEARCH_LEFT : PhysicalPalettePanel.INVENTORY_SEARCH_LEFT));
-        int searchWidth = all ? PhysicalPalettePanel.SEARCH_WIDTH : PhysicalPalettePanel.INVENTORY_SEARCH_WIDTH;
-        if (catalogSearch.getWidth() != searchWidth) {
-            catalogSearch.setWidth(searchWidth);
-            //?if >= 1.21 {
-            catalogSearch.moveCursorToStart(false);
-            catalogSearch.moveCursorToEnd(false);
-            //?}else{
-            /*catalogSearch.moveCursorToStart();
-            catalogSearch.moveCursorToEnd();
-            *///?}
-        }
+    @Nullable
+    public Rect2i physicalSwatchDropArea(ItemStack stack) {
+        return physical != null && !stack.isEmpty() && stack.getItem() instanceof BlockItem ? physical.dropArea() : null;
+    }
+
+    public void appendPhysicalSwatch(ItemStack stack) {
+        if (physicalSwatchDropArea(stack) != null) physical.pickCatalogItem(stack.getItem());
     }
 
     // Inventory actions use the same IDs on GLFW and SDL, even though native mouse buttons differ.
@@ -387,16 +378,14 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     public boolean mouseReleased(MouseButtonEvent mouseButtonEvent){
         if (physical != null) {
             return mouseButtonEvent.button() == InputConstants.MOUSE_BUTTON_LEFT
-                    && physical.release((int)mouseButtonEvent.x(), (int)mouseButtonEvent.y())
-                    || super.mouseReleased(mouseButtonEvent);
+                    && physical.release((int)mouseButtonEvent.x(), (int)mouseButtonEvent.y());
         }
         return true;
     }
     //?}else{
     /*public boolean mouseReleased(double mouseX, double mouseY, int button){
         if (physical != null) {
-            return button == InputConstants.MOUSE_BUTTON_LEFT && physical.release((int)mouseX, (int)mouseY)
-                    || super.mouseReleased(mouseX, mouseY, button);
+            return button == InputConstants.MOUSE_BUTTON_LEFT && physical.release((int)mouseX, (int)mouseY);
         }
         return true;
     }
@@ -410,13 +399,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     //?}else{
     /*public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY){
     *///?}
-        if (physical != null) {
-            //?if >= 1.21.11 {
-            return physical.controlsPointer() || super.mouseDragged(mouseButtonEvent, d, e);
-            //?}else{
-            /*return physical.controlsPointer() || super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
-            *///?}
-        }
+        if (physical != null) return physical.controlsPointer();
         int menuButton = containerButton(button);
         if (pigments != null || menuButton < 0) return true;
         Slot slot = this.find_slot(mouseX, mouseY);

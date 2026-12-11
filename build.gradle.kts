@@ -51,6 +51,8 @@ repositories {
     maven("https://api.modrinth.com/maven") {
         content {
             includeModule("maven.modrinth", "ae2")
+            includeModule("maven.modrinth", "jei")
+            includeModule("maven.modrinth", "rei")
             includeModule("maven.modrinth", "refined-storage")
             includeModule("maven.modrinth", "yawp")
             includeModule("maven.modrinth", "factions")
@@ -118,6 +120,9 @@ dependencies {
     testImplementation("com.google.code.gson:gson:2.11.0")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 
+    // REI's drag API exposes the geometry library bundled by Cloth Config.
+    compileOnly("me.shedaniel.cloth:basic-math:0.6.1")
+
     modstitch.loom {
         modstitchModImplementation("net.fabricmc.fabric-api:fabric-api:${property("deps.fabric-api")}")
         modstitchModImplementation("com.terraformersmc:modmenu:${property("modmenu_version")}")
@@ -140,6 +145,15 @@ dependencies {
     val flan=property("flan")
     val ftbChunks=property("ftb_chunks")
     val ftbLibrary=property("ftb_library")
+    for (viewer in listOf("jei", "rei")) {
+        val dependency = property(viewer).toString()
+        if (stonecutter.eval(minecraft, ">=26.1")) {
+            // Minecraft ships official names from 26.1 onward, so viewer JARs need no remapping.
+            compileOnly(dependency) { isTransitive = false }
+        } else {
+            modstitchModCompileOnly(dependency) { isTransitive = false }
+        }
+    }
     for (provider in listOf("yawp", "cadmus", "factions", "ae2", "refined_storage",
             "sophisticated_backpacks", "sophisticated_core", "curios")) {
         prop(provider) { dependency ->

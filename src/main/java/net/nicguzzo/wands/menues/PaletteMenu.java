@@ -52,8 +52,6 @@ import net.minecraft.network.codec.StreamCodec;
 
 
 public class PaletteMenu extends AbstractContainerMenu {
-    private static final int MAIN_INVENTORY_SLOTS = 27;
-    private static final int PLAYER_INVENTORY_SLOTS = 36;
     public static final int ROTATE = 32;
     public static final int PICKER_OPEN = 104, PICKER_BACK = 105, PICKER_PREV = 106, PICKER_NEXT = 107,
             WINDOW_LESS = 108, WINDOW_MORE = 109, PICKER_ROW = 110, PAGE_SIZE = 6, PREVIEW_WALL = 116;
@@ -162,7 +160,6 @@ public class PaletteMenu extends AbstractContainerMenu {
             }
         }
         if (physical != null) {
-            addPhysicalInventorySlots(playerInventory);
             saveFailure = addDataSlot(DataSlot.standalone());
             var swatches = physical.swatches();
             for (int i = 0; i < 54; i++) {
@@ -190,32 +187,6 @@ public class PaletteMenu extends AbstractContainerMenu {
         } else {
             Player player = playerInventory.player;
             this.removed(player);
-        }
-    }
-
-    private void addPhysicalInventorySlots(Inventory inventory) {
-        for (int row = 0; row < 4; row++) {
-            for (int column = 0; column < 9; column++) {
-                int inventoryIndex = row == 3 ? column : (row + 1) * 9 + column;
-                int x = PhysicalPaletteEditor.INVENTORY_X + 8 + column * 18;
-                int y = PhysicalPaletteEditor.INVENTORY_Y + 13 + (row == 3 ? 58 : row * 18);
-                addSlot(new Slot(inventory, inventoryIndex, x, y) {
-                    @Override
-                    public boolean isActive() {
-                        return physical.showsPlayerSlots();
-                    }
-
-                    @Override
-                    public boolean mayPickup(Player player) {
-                        return isActive() && !physical.protectsSlot(inventoryIndex);
-                    }
-
-                    @Override
-                    public boolean mayPlace(ItemStack stack) {
-                        return isActive() && !physical.protectsSlot(inventoryIndex);
-                    }
-                });
-            }
         }
     }
 
@@ -503,15 +474,7 @@ public class PaletteMenu extends AbstractContainerMenu {
 
     @Override
     public void clicked(int slotIndex, int button, ContainerInput actionType, Player player) {
-        if (physical != null) {
-            if (physical.showsInventory()
-                    && (!(player instanceof ServerPlayer) || physical.valid(player))
-                    && (actionType != ContainerInput.SWAP || !physical.protectsSlot(button))) {
-                super.clicked(slotIndex, button, actionType, player);
-            }
-            return;
-        }
-        if (isPigmentEditor()) return;
+        if (physical != null || isPigmentEditor()) return;
         //System.out.println("clicked "+button+" index "+slotIndex +" action: "+actionType);
         //return;
         try {
@@ -624,21 +587,7 @@ public class PaletteMenu extends AbstractContainerMenu {
 
     @Override
     public ItemStack quickMoveStack(Player player, int index) {
-        if (physical == null || index < 0 || index >= PLAYER_INVENTORY_SLOTS) return ItemStack.EMPTY;
-        Slot sourceSlot = slots.get(index);
-        if (!sourceSlot.hasItem() || !sourceSlot.mayPickup(player)) return ItemStack.EMPTY;
-
-        ItemStack stack = sourceSlot.getItem();
-        ItemStack original = stack.copy();
-        boolean fromMainInventory = index < MAIN_INVENTORY_SLOTS;
-        int start = fromMainInventory ? MAIN_INVENTORY_SLOTS : 0;
-        int end = fromMainInventory ? PLAYER_INVENTORY_SLOTS : MAIN_INVENTORY_SLOTS;
-        if (!moveItemStackTo(stack, start, end, false)) return ItemStack.EMPTY;
-
-        if (stack.isEmpty()) sourceSlot.set(ItemStack.EMPTY);
-        else sourceSlot.setChanged();
-        sourceSlot.onTake(player, stack);
-        return original;
+        return ItemStack.EMPTY;
     }
 
     //?if < 1.21.11{
