@@ -26,7 +26,7 @@ import net.nicguzzo.wands.paint.Pigments.Face;
 /** The opening message carries a private draft. Only a successful save writes its contents to an owned item. */
 public final class PhysicalPaletteEditor {
     static final String HAND = "PaletteEditorHand";
-    public static final int INVENTORY_X = 46, INVENTORY_Y = 106;
+    public static final int INVENTORY_X = 5, INVENTORY_Y = 111;
     private static final String HISTORY_KEY = "PaletteSamples";
     public static final int LEFT = 90, RIGHT = 91, REMOVE = 92,
             ROTATE = 96, LESS = 97, MORE = 98, REPLACE = 99, SAVE = 100, SAVE_NEW = 101,

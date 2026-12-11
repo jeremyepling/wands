@@ -765,6 +765,7 @@ public final class PaletteClientTest implements ClientModInitializer {
             var stock = new ItemStack(Items.EMERALD_BLOCK, 19);
             stock.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("Studio reserve"));
             player.getInventory().setItem(9, stock);
+            player.getInventory().setItem(10, new ItemStack(Items.EMERALD_BLOCK, 12));
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Compat.getItemById("wands:palette")));
             player.connection.send(new ClientboundSetHeldSlotPacket(0));
             player.level().setBlockAndUpdate(sample, log);
@@ -775,6 +776,12 @@ public final class PaletteClientTest implements ClientModInitializer {
                 && client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
                 && hit.getBlockPos().equals(sample) && hit.getDirection() == Direction.NORTH
                 && client.level.getBlockState(sample).equals(log));
+        step("press J to open the blank Palette", client -> ClientInput.key(client, InputConstants.KEY_J, 'j', InputConstants.PRESS, 0));
+        step("release J", client -> ClientInput.key(client, InputConstants.KEY_J, 'j', InputConstants.RELEASE, 0));
+        waitFor("the empty editor before the first sample", client -> ClientInput.screen(client) instanceof PaletteScreen
+                && menu(client).physical != null && menu(client).physical.swatches().isEmpty());
+        frame("physical-palette-empty", this::locatePhysicalPanel);
+        closePhysicalEditor();
         usePhysicalPalette("sample the log end");
         waitFor("the visible standalone editor opened by sampling", client -> ClientInput.screen(client) instanceof PaletteScreen);
         step("verify the cut-end suggestion and ordered hover items", client -> {
@@ -785,7 +792,7 @@ public final class PaletteClientTest implements ClientModInitializer {
             require(sampledBlocks.size() >= 2 && sampledBlocks.size() <= 7, "Expected a short ordered log-end suggestion");
             checkTooltip(state, sampledBlocks);
         });
-        frame("physical-palette-auto-log-end", image -> panel = locatePanel(image, 0x33322f, 268));
+        frame("physical-palette-auto-log-end", this::locatePhysicalPanel);
         closePhysicalEditor();
         // Keep a different block under the crosshair while J opens the current Palette.
         server("replace the pointed log with bricks", player -> player.level().setBlockAndUpdate(sample, Blocks.BRICKS.defaultBlockState()));
@@ -809,19 +816,19 @@ public final class PaletteClientTest implements ClientModInitializer {
         usePhysicalPalette("sample the brick face");
         waitFor("the physical Palette to remember both samples", client -> ClientInput.screen(client) instanceof PaletteScreen
                 && menu(client).physical != null && menu(client).physical.history().size() == 2);
-        clickControl("recent samples", 235, 11);
-        waitFor("the log end in the second history row", client ->
+        clickControl("recent samples", 242, 16);
+        waitFor("the log end in the second history entry", client ->
                 menu(client).physical.view == net.nicguzzo.wands.menues.PhysicalPaletteEditor.Page.HISTORY
                         && menu(client).physical.choices().get(1).equals(endGrain));
-        frame("physical-palette-sample-history", image -> panel = locatePanel(image, 0x33322f, 268));
-        clickControl("recall the oak log end", 151, 42);
+        frame("physical-palette-sample-history", this::locatePhysicalPanel);
+        clickControl("recall the oak log end", 151, 47);
         waitFor("the recalled log suggestion", client -> ClientInput.screen(client) instanceof PaletteScreen
                 && menu(client).physical.view == net.nicguzzo.wands.menues.PhysicalPaletteEditor.Page.EDIT
                 && endGrain.equals(menu(client).physical.source));
-        clickControl("pick up nineteen named emerald blocks from the backpack", 62, 127);
+        clickControl("pick up nineteen named emerald blocks from the backpack", 20, 132);
         waitFor("the named stack on the cursor", client -> menu(client).getCarried().is(Items.EMERALD_BLOCK)
                 && menu(client).getCarried().getCount() == 19 && client.player.getInventory().getItem(9).isEmpty());
-        clickControl("add a sample of the carried stack", 240, 52);
+        clickControl("add a sample of the carried stack", 237, 75);
         waitFor("one new swatch and nineteen blocks still on the cursor", client -> {
             var swatches = menu(client).physical.swatches();
             var carried = menu(client).getCarried();
@@ -830,7 +837,7 @@ public final class PaletteClientTest implements ClientModInitializer {
                     && carried.getHoverName().getString().equals("Studio reserve");
         });
         frame("physical-palette-real-inventory-carried-sample", image -> {});
-        clickControl("place the named stack in the fourth hotbar slot", 116, 185);
+        clickControl("place the named stack in the fourth hotbar slot", 74, 190);
         waitFor("the sample material moved to the hotbar", client -> client.player.getInventory().getItem(3).is(Items.EMERALD_BLOCK)
                 && client.player.getInventory().getItem(3).getCount() == 19 && menu(client).getCarried().isEmpty());
         server("verify the server draft and the named real stack after sampling", player -> {
@@ -844,23 +851,39 @@ public final class PaletteClientTest implements ClientModInitializer {
         });
         step("include the new emerald swatch in the Saved tooltip check", client ->
                 sampledBlocks = menu(client).physical.swatches().stream().map(ItemStack::getItem).toList());
-        clickControl("open the Pattern dropdown", 52, 30);
+        clickControl("open the Pattern dropdown", 60, 50);
         step("verify opening the pattern list leaves Gradient selected", client -> require(
                 PaletteItem.getMode(menu(client).physical.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT,
                 "Opening the Pattern dropdown changed the draft before an option was selected"));
         frame("physical-palette-pattern-dropdown", image -> {});
-        clickControl("select Random", 52, 49);
+        clickControl("dismiss the Pattern dropdown over the occupied fourth hotbar slot", 74, 190);
+        step("check the outside click left all nineteen blocks in the hotbar", client -> {
+            var stock = client.player.getInventory().getItem(3);
+            require(menu(client).getCarried().isEmpty() && stock.is(Items.EMERALD_BLOCK) && stock.getCount() == 19,
+                    "An outside click on the open dropdown picked up the stack underneath");
+        });
+        clickControl("open Pattern after dismissing it", 60, 50);
+        clickControl("select Random", 60, 69);
         waitFor("the Random pattern", client -> PaletteItem.getMode(menu(client).physical.draft) == PaletteItem.PaletteMode.RANDOM);
-        clickControl("reopen the Pattern dropdown", 52, 30);
-        clickControl("select Gradient", 52, 83);
+        clickControl("reopen the Pattern dropdown", 60, 50);
+        clickControl("select Gradient", 60, 105);
         waitFor("the Gradient pattern", client -> PaletteItem.getMode(menu(client).physical.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT);
-        clickControl("open the Direction dropdown", 134, 30);
-        clickControl("select Horizontal", 134, 66);
+        clickControl("open the Axis dropdown", 160, 50);
+        clickControl("select Horizontal", 160, 87);
         waitFor("the horizontal direction", client -> PaletteItem.horizontal(menu(client).physical.draft));
-        clickControl("open the Order dropdown", 222, 30);
-        clickControl("select Reverse", 222, 66);
+        clickControl("open the Order dropdown", 235, 50);
+        clickControl("select Reverse", 235, 87);
         waitFor("the reverse order", client -> PaletteItem.reversed(menu(client).physical.draft));
-        clickControl("save a separate physical Palette", 171, 212);
+        step("move the pointer outside the editor for a clear layout capture", client -> {
+            ClientInput.clearToasts(client);
+            moveCursor(client, -5, 5);
+        });
+        frame("physical-palette-editor", this::locatePhysicalPanel);
+        waitFor("the swatch to show twelve usable emerald blocks", client ->
+                menu(client).availableCount(sampledBlocks.size() - 1) == 12);
+        step("hover the named emerald swatch", client -> moveCursor(client, 36 + (sampledBlocks.size() - 1) * 19, 75));
+        frame("physical-palette-swatch-tooltip", image -> {});
+        clickControl("save a separate physical Palette", 210, 217);
         waitFor("the separate Saved Palette in the adjacent hotbar slot", client -> ClientInput.screen(client) == null
                 && client.player.getInventory().getItem(1).getItem() instanceof PaletteItem);
         step("check the hotbar icons and the Saved hover blocks", client -> {
@@ -905,6 +928,12 @@ public final class PaletteClientTest implements ClientModInitializer {
                             && current.swatches().stream().map(ItemStack::getItem).toList().equals(sampledBlocks),
                     "Opening the current Palette sampled a new face");
         });
+    }
+
+    private void locatePhysicalPanel(NativeImage image) {
+        panel = locatePanel(image, 0x33322f, 284);
+        require(panel.x + panel.width <= image.getWidth() && panel.y + 232 * panel.scale() <= image.getHeight(),
+                "Part of the standalone Palette editor is outside the framebuffer");
     }
 
     private static void checkTooltip(ItemStack palette, List<Item> blocks) {

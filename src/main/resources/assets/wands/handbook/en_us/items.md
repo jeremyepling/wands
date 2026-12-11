@@ -43,7 +43,7 @@ title: Palette
 subtitle: Sample and save block combinations for building or painting.
 ```
 
-Hold a {item:wands:palette} in your main hand and right-click a block face to suggest swatches from its colors. Press {key:palette_menu} or right-click the air to open the current palette. You can move stacks between your inventory and hotbar in the editor. Pick up a block and click **+** to add a swatch, or click a swatch to replace it. Click an inventory slot to put the stack back. The stock indicators show which blocks you can use and how many are available.
+Hold a {item:wands:palette} in your main hand and right-click a block face to suggest swatches from its colors. Press {key:palette_menu} or right-click the air to open the current palette. You can move stacks between your inventory and hotbar in the editor. Pick up a block and click **Add block** to add a swatch, or click a swatch to replace it. Click an inventory slot to put the stack back. Hover over a swatch to see how many blocks you can use.
 
 The sparkle identifies an **Automatic** Palette. It keeps the last sample you chose, and its history lets you return to a recent sample. **Save as New Palette** creates a separate item with the chosen swatches and placement settings. Saved items show their swatch colors in the hotbar. Hover over a Palette in your inventory to see its blocks. Edit a saved Palette and choose **Save** to update it, or save a separate copy. Swatches are material choices. The wand still draws blocks from your supplies when building.
 
