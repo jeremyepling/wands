@@ -606,11 +606,24 @@ public final class PaletteClientTest implements ClientModInitializer {
                                 + ", held=" + player.getMainHandItem() + ", alive=" + player.isAlive()));
         exerciseCatalogSearch();
         clickControl("use Inventory for the first Survival sample", 43, 107);
+        waitFor("the Inventory source on the actual Palette stack", client -> menu(client).physical.inventorySource()
+                && Compat.getBoolean(Compat.getTags(client.player.getMainHandItem()), "PaletteInventoryOnly").orElse(false));
+        server("verify the Inventory source is committed before closing", player -> {
+            var menu = (PaletteMenu) player.containerMenu;
+            require(menu.physical.inventorySource()
+                            && Compat.getBoolean(Compat.getTags(player.getMainHandItem()), "PaletteInventoryOnly").orElse(false),
+                    "The source tab was not synchronized to the held Palette");
+        });
         closePhysicalEditor();
         server("put away the stocked catalog test shulker before sampling in Survival", player -> {
             player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
             player.inventoryMenu.broadcastChanges();
         });
+        moveToWall("the cut end after the editor releases its cursor", offset);
+        waitFor("the north-facing log end under the crosshair with only emerald stock", client ->
+                client.player.getOffhandItem().isEmpty() && client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
+                        && hit.getBlockPos().equals(sample) && hit.getDirection() == Direction.NORTH
+                        && client.level.getBlockState(sample).equals(log));
         usePhysicalPalette("sample the log end");
         waitFor("the visible standalone editor opened by sampling", client -> ClientInput.screen(client) instanceof PaletteScreen);
         step("verify a single right-click sampled oak and generated the stocked gradient", client -> {
@@ -619,7 +632,9 @@ public final class PaletteClientTest implements ClientModInitializer {
             require(endGrain.equals(editor.source) && editor.history().equals(List.of(endGrain))
                             && PaletteItem.getMode(editor.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT
                             && swatches.size() == 1 && swatches.getFirst().is(Items.EMERALD_BLOCK),
-                    "Sampling the log must immediately show its end grain and a gradient of available materials");
+                    "Sampling the log must show " + endGrain + ", got source=" + editor.source + ", history=" + editor.history()
+                            + ", mode=" + PaletteItem.getMode(editor.draft) + ", swatches=" + swatches
+                            + ", inventorySource=" + editor.inventorySource());
         });
         frame("physical-palette-inventory-source", image -> checkSampleHeader(image, endGrain));
         clickControl("switch to All Blocks to refit the sample to the full atlas", 116, 107);
