@@ -1,6 +1,7 @@
 //?if has_ae2 {
 /*package net.nicguzzo.wands.compat;
 
+import java.util.Map;
 import java.util.function.Consumer;
 import appeng.api.config.Actionable;
 import appeng.api.features.GridLinkables;
@@ -107,6 +108,16 @@ final class Ae2Wireless implements IGridLinkableHandler {
             }
         }
         return null;
+    }
+
+    static void addStock(ServerPlayer player, ItemStack wand, Map<Object, LinkedMaterialStorage.Stock> networks) {
+        var grid = reachableGrid(player, linkedPosition(wand));
+        if (grid == null || networks.containsKey(grid)) return;
+        var energy = grid.getEnergyService();
+        var inventory = grid.getStorageService().getInventory();
+        var source = IActionSource.ofPlayer(player);
+        networks.put(grid, (material, limit) -> (int) StorageHelper.poweredExtraction(
+                energy, inventory, AEItemKey.of(material), limit, source, Actionable.SIMULATE));
     }
 
     static MaterialSource open(ServerPlayer player, ItemStack wand, Consumer<String> report) {

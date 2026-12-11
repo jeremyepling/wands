@@ -2,6 +2,8 @@ package net.nicguzzo.wands.compat;
 
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
+import java.util.Map;
 
 import java.util.List;
 
@@ -44,6 +46,8 @@ public final class SophisticatedBackpacks {
     private SophisticatedBackpacks() {}
 
     public interface Source extends MaterialSource {
+        void countStock(Map<Item, Integer> counts, int limit);
+
         /** Returns the number of loot items accepted by the backpack. */
         int deposit(ItemStack material, int limit);
     }
@@ -147,6 +151,24 @@ public final class SophisticatedBackpacks {
             }
 
             @Override
+            public void countStock(Map<Item, Integer> counts, int limit) {
+                if (contents == null) return;
+                var wrapper = BackpackWrapper.fromStack(backpack);
+                var storage = openTopLevelStorage(wrapper);
+                if (storage == null) return;
+                var inventory = wrapper.getInventoryHandler();
+                for (int slot = 0; slot < inventory.getSlots(); slot++) {
+                    var stack = storage.getStackInSlot(slot);
+                    var item = stack.getItem();
+                    var count = counts.get(item);
+                    if (count == null || count >= limit || item instanceof BackpackItem
+                            || !ItemStack.isSameItemSameComponents(stack, item.getDefaultInstance())) continue;
+                    int extracted = countSlot(storage, inventory, slot, stack, limit - count);
+                    if (extracted > 0) counts.put(item, count + extracted);
+                }
+            }
+
+            @Override
             public int deposit(ItemStack material, int limit) {
                 if (!canTransfer(material, limit)) return 0;
 
@@ -213,18 +235,22 @@ public final class SophisticatedBackpacks {
                 for (int index = 0; index < inventory.getSlots() && remaining > 0; index++) {
                     var available = storage.getStackInSlot(index);
                     if (!ItemStack.isSameItemSameComponents(request, available)) continue;
-                    var extracted = storage.extractItem(index, remaining, true);
-                    int amount = extracted.getCount();
-                    // Normal slots cap each extraction to one vanilla stack. Extrapolate only
-                    // after the filtered handler confirmed that exact item can be extracted.
-                    if (amount == request.getMaxStackSize()
-                            && inventory.getInventoryPartitioner().getPartBySlot(index).getClass()
-                                    == IInventoryPartHandler.Default.class) {
-                        amount = Math.min(available.getCount(), remaining);
-                    }
-                    remaining -= amount;
+                    remaining -= countSlot(storage, inventory, index, available, remaining);
                 }
                 return request.getCount() - remaining;
+            }
+
+            private static int countSlot(ITrackedContentsItemHandler storage, InventoryHandler inventory,
+                                         int index, ItemStack available, int limit) {
+                int amount = storage.extractItem(index, limit, true).getCount();
+                // Normal slots cap each extraction to one vanilla stack. Extrapolate only
+                // after the filtered handler confirmed that exact item can be extracted.
+                if (amount == available.getMaxStackSize()
+                        && inventory.getInventoryPartitioner().getPartBySlot(index).getClass()
+                                == IInventoryPartHandler.Default.class) {
+                    return Math.min(available.getCount(), limit);
+                }
+                return amount;
             }
 
             private static int extractFromSlots(ITrackedContentsItemHandler storage, ItemStack request) {

@@ -35,6 +35,7 @@ import net.nicguzzo.wands.items.BlueprintItem;
 import net.nicguzzo.wands.items.WandItem;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.menues.BlueprintMenu;
+import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.utils.WandUtils;
 import net.nicguzzo.wands.wand.InventoryManager;
 import net.nicguzzo.wands.wand.PlayerWand;
@@ -54,6 +55,8 @@ public class Networking {
     //C2S
     static public RcId KB_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "key_packet");
     static public RcId PALETTE_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "palette_packet");
+    static final RcId PALETTE_CATALOG_PICK_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "palette_catalog_pick");
+    static final int MAX_ITEM_ID_LENGTH = 32767;
     static public RcId WAND_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "wand_packet");
     static public RcId POS_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "pos_packet");
     static public RcId SYNC_ROCK_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "sync_rock_packet");
@@ -306,6 +309,20 @@ public class Networking {
                 ByteBufCodecs.VAR_INT,
                 SyncRockPacket::rz,
                 SyncRockPacket::new
+        );
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record PaletteCatalogPickPacket(int containerId, String itemId) implements CustomPacketPayload {
+        public static final Type<PaletteCatalogPickPacket> TYPE = new Type<>(PALETTE_CATALOG_PICK_PACKET.id());
+        public static final StreamCodec<ByteBuf, PaletteCatalogPickPacket> STREAM_CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, PaletteCatalogPickPacket::containerId,
+                ByteBufCodecs.stringUtf8(MAX_ITEM_ID_LENGTH), PaletteCatalogPickPacket::itemId,
+                PaletteCatalogPickPacket::new
         );
 
         @Override
@@ -583,6 +600,16 @@ public class Networking {
         }
     }
 
+    static boolean validCatalogItemId(String itemId) {
+        return itemId != null && !itemId.isEmpty() && itemId.length() <= MAX_ITEM_ID_LENGTH;
+    }
+
+    public static void ReceivePaletteCatalogPick(ServerPlayer player, int containerId, String itemId) {
+        if (player.containerMenu instanceof PaletteMenu menu && menu.containerId == containerId && validCatalogItemId(itemId)) {
+            menu.pickCatalogItem(player, itemId);
+        }
+    }
+
     public static void ReceiveBlueprintAction(ServerPlayer player, int action, String arg1, String arg2) {
         if (player == null) return;
         Wand wand = PlayerWand.get(player);
@@ -726,6 +753,7 @@ public class Networking {
                 PayloadTypeRegistry.serverboundPlay().register(Networking.PosPacket.TYPE, Networking.PosPacket.STREAM_CODEC);
                 PayloadTypeRegistry.serverboundPlay().register(Networking.KbPacket.TYPE, Networking.KbPacket.STREAM_CODEC);
                 PayloadTypeRegistry.serverboundPlay().register(Networking.WandPacket.TYPE, Networking.WandPacket.STREAM_CODEC);
+                PayloadTypeRegistry.serverboundPlay().register(Networking.PaletteCatalogPickPacket.TYPE, Networking.PaletteCatalogPickPacket.STREAM_CODEC);
                 PayloadTypeRegistry.serverboundPlay().register(Networking.BlueprintActionPacket.TYPE, Networking.BlueprintActionPacket.STREAM_CODEC);
 
                 ServerPlayNetworking.registerGlobalReceiver(Networking.SyncRockPacket.TYPE,(payload, context) -> {
@@ -755,6 +783,9 @@ public class Networking {
                         Networking.ReceiveWandPacket(context.player(), payload.item_stack());
                     });
                 });
+                ServerPlayNetworking.registerGlobalReceiver(Networking.PaletteCatalogPickPacket.TYPE, (payload, context) -> {
+                    context.server().execute(() -> ReceivePaletteCatalogPick(context.player(), payload.containerId(), payload.itemId()));
+                });
                 ServerPlayNetworking.registerGlobalReceiver(Networking.BlueprintActionPacket.TYPE,(payload, context) -> {
                     context.server().execute(()->{
                         Networking.ReceiveBlueprintAction(context.player(), payload.action(), payload.arg1(), payload.arg2());
@@ -766,6 +797,11 @@ public class Networking {
         //? if >= 1.20.5 {
         //?}else{
             /*//?if fabric {
+            ServerPlayNetworking.registerGlobalReceiver(Networking.PALETTE_CATALOG_PICK_PACKET.id(), (server, player, handler, buf, responseSender) -> {
+                int containerId = buf.readVarInt();
+                String itemId = buf.readUtf(MAX_ITEM_ID_LENGTH);
+                server.execute(() -> ReceivePaletteCatalogPick(player, containerId, itemId));
+            });
             ServerPlayNetworking.registerGlobalReceiver(Networking.BLUEPRINT_ACTION_PACKET.id(), (server, player, handler, buf, responseSender) -> {
                 int action = buf.readInt();
                 String arg1 = buf.readUtf();
@@ -857,6 +893,9 @@ public class Networking {
                 context.enqueueWork(()->{
                     Networking.ReceiveWandPacket(context.player(), payload.item_stack());
                 });
+            });
+            registrar.playToServer(Networking.PaletteCatalogPickPacket.TYPE, Networking.PaletteCatalogPickPacket.STREAM_CODEC, (payload, context) -> {
+                context.enqueueWork(() -> ReceivePaletteCatalogPick((ServerPlayer) context.player(), payload.containerId(), payload.itemId()));
             });
             registrar.playToServer(Networking.BlueprintActionPacket.TYPE, Networking.BlueprintActionPacket.STREAM_CODEC, (payload, context) -> {
                 context.enqueueWork(()->{
@@ -976,6 +1015,8 @@ public class Networking {
                     } else if (pid.equals(Networking.WAND_PACKET.id())) {
                         ItemStack item = buf.readItem();
                         Networking.ReceiveWandPacket(player, item);
+                    } else if (pid.equals(Networking.PALETTE_CATALOG_PICK_PACKET.id())) {
+                        Networking.ReceivePaletteCatalogPick(player, buf.readVarInt(), buf.readUtf(MAX_ITEM_ID_LENGTH));
                     } else if (pid.equals(Networking.BLUEPRINT_ACTION_PACKET.id())) {
                         int action = buf.readInt();
                         String arg1 = buf.readUtf();

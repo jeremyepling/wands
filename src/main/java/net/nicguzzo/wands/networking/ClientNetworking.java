@@ -316,6 +316,33 @@ public class ClientNetworking {
         ^///?}
         *///?}
     }
+
+    public static void SendPaletteCatalogPick(int containerId, String itemId) {
+        if (!Networking.validCatalogItemId(itemId)) return;
+        //? if >= 1.20.5 {
+            //? if fabric {
+            ClientPlayNetworking.send(new Networking.PaletteCatalogPickPacket(containerId, itemId));
+            //?}
+            //? if neoforge {
+            /*//? if >= 1.21.11 {
+            net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(new Networking.PaletteCatalogPickPacket(containerId, itemId));
+            //?} else {
+            /^net.neoforged.neoforge.network.PacketDistributor.sendToServer(new Networking.PaletteCatalogPickPacket(containerId, itemId));
+            ^///?}
+            *///?}
+        //?}else{
+        /*FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+        packet.writeVarInt(containerId);
+        packet.writeUtf(itemId, Networking.MAX_ITEM_ID_LENGTH);
+        //? if fabric {
+        ClientPlayNetworking.send(Networking.PALETTE_CATALOG_PICK_PACKET.id(), packet);
+        //?}
+        //? if forge {
+        /^Networking.CHANNEL.sendToServer(new Networking.WandsPacket(Networking.PALETTE_CATALOG_PICK_PACKET.id(), packet));
+        ^///?}
+        *///?}
+    }
+
     public static void SendBlueprintAction(int action, String arg1, String arg2) {
         String a1 = arg1 != null ? arg1 : "";
         String a2 = arg2 != null ? arg2 : "";

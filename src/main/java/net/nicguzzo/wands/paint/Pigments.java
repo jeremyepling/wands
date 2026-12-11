@@ -104,6 +104,25 @@ public final class Pigments {
     public static List<Face> ramp(BlockState state, Direction normal) { return resolve(state, normal).entries; }
     public static String paletteName(BlockState state, Direction normal) { return resolve(state, normal).name; }
 
+    /** Fit the same tonal targets using obtainable material variants, including equivalent textures. */
+    public static List<Face> stockedRamp(Face anchor, Set<net.minecraft.world.item.Item> stock) {
+        if (stock.isEmpty()) return List.of();
+        var candidates = candidates(anchor.face).stream()
+                .filter(face -> stock.contains(state(face).getBlock().asItem())).toList();
+        var targets = ramp(state(anchor), anchor.face);
+        if (targets.isEmpty()) targets = List.of(anchor);
+        var chosen = new LinkedHashMap<String, Face>();
+        if (stock.contains(state(anchor).getBlock().asItem())) chosen.put(anchor.id, anchor);
+        for (Face target : targets) {
+            var closest = candidates.stream().min(Comparator.comparingDouble(f -> f.distance(target.l, target.a, target.b)));
+            closest.filter(f -> f.distance(target.l, target.a, target.b) <= .14 * .14)
+                    .ifPresent(f -> chosen.putIfAbsent(f.id, f));
+        }
+        if (chosen.isEmpty()) candidates.stream().min(Comparator.comparingDouble(f -> f.distance(anchor.l, anchor.a, anchor.b)))
+                .ifPresent(f -> chosen.put(f.id, f));
+        return chosen.values().stream().sorted(TONES).limit(7).toList();
+    }
+
     public static List<Face> ramp(BlockState state, Direction normal, PaintStyle style) {
         return resolve(state, normal, style).entries;
     }

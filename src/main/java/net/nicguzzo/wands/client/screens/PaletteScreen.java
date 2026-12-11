@@ -3,8 +3,10 @@ package net.nicguzzo.wands.client.screens;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 //?if >= 1.21.11{
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 //?}
@@ -39,6 +41,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     private Btn btn_rotate;
     private PigmentEditor pigments;
     private PhysicalPalettePanel physical;
+    private EditBox catalogSearch;
     private CycleToggle<PaletteMode> modeToggle;
     private static final int containerRows=6;
     Spinner gradient_h;
@@ -63,6 +66,13 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
         if (menu.physical != null) {
             inventoryLabelY = titleLabelY = -999;
             physical = new PhysicalPalettePanel(menu, font, leftPos, topPos, this::sendSettings);
+            var hint = Compat.translatable("palette.wands.search_blocks");
+            catalogSearch = new EditBox(font, leftPos + PhysicalPalettePanel.INVENTORY_SEARCH_LEFT,
+                    topPos + PhysicalPalettePanel.SEARCH_TOP, PhysicalPalettePanel.INVENTORY_SEARCH_WIDTH, 18, hint);
+            catalogSearch.setHint(hint);
+            catalogSearch.setMaxLength(64);
+            catalogSearch.setResponder(physical::setQuery);
+            addWidget(catalogSearch);
             return;
         }
         if (menu.isPigmentEditor()) {
@@ -141,6 +151,11 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
         super.render(gui, mouseX, mouseY, delta);
     *///?}
         if (physical != null) {
+            //?if >=26.1 {
+            catalogSearch.extractRenderState(gui, mouseX, mouseY, delta);
+            //?}else{
+            /*catalogSearch.render(gui, mouseX, mouseY, delta);
+            *///?}
             physical.draw(gui, mouseX, mouseY);
             //?if <26.1 {
             /*renderTooltip(gui, mouseX, mouseY);
@@ -246,8 +261,23 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
         boolean hasShiftDown=hasShiftDown();
     *///?}
         if (physical != null) {
-            if (button == InputConstants.MOUSE_BUTTON_LEFT && physical.click((int)mouseX, (int)mouseY)) return true;
+            if (button == InputConstants.MOUSE_BUTTON_LEFT && physical.click((int)mouseX, (int)mouseY)) {
+                clearCatalogFocus();
+                layoutCatalogSearch();
+                return true;
+            }
             if (button != InputConstants.MOUSE_BUTTON_LEFT && physical.dismissDropdown()) return true;
+            if (catalogSearch.isVisible() && catalogSearch.isMouseOver(mouseX, mouseY)) {
+                setFocused(catalogSearch);
+                catalogSearch.setFocused(true);
+                //?if >= 1.21.11 {
+                catalogSearch.mouseClicked(mouseButtonEvent, bl);
+                //?}else{
+                /*catalogSearch.mouseClicked(mouseX, mouseY, button);
+                *///?}
+                return true;
+            }
+            clearCatalogFocus();
             //?if >= 1.21.11 {
             return super.mouseClicked(mouseButtonEvent, bl);
             //?}else{
@@ -289,14 +319,59 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     //?if >= 1.21.11 {
     public boolean keyPressed(KeyEvent event) {
         if (event.key() == Compat.KEY_ESCAPE && physical != null && physical.dismissDropdown()) return true;
+        if (catalogSearch != null && catalogSearch.isFocused()) {
+            if (event.key() == Compat.KEY_ESCAPE) clearCatalogFocus();
+            else catalogSearch.keyPressed(event);
+            return true;
+        }
         return super.keyPressed(event);
     }
     //?}else{
     /*public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (key == Compat.KEY_ESCAPE && physical != null && physical.dismissDropdown()) return true;
+        if (catalogSearch != null && catalogSearch.isFocused()) {
+            if (key == Compat.KEY_ESCAPE) clearCatalogFocus();
+            else catalogSearch.keyPressed(key, scanCode, modifiers);
+            return true;
+        }
         return super.keyPressed(key, scanCode, modifiers);
     }
     *///?}
+
+    @Override
+    //?if >= 1.21.11 {
+    public boolean charTyped(CharacterEvent event) {
+        if (catalogSearch != null && catalogSearch.isFocused()) return catalogSearch.charTyped(event);
+        return super.charTyped(event);
+    }
+    //?}else{
+    /*public boolean charTyped(char character, int modifiers) {
+        if (catalogSearch != null && catalogSearch.isFocused()) return catalogSearch.charTyped(character, modifiers);
+        return super.charTyped(character, modifiers);
+    }
+    *///?}
+
+    private void clearCatalogFocus() {
+        if (getFocused() == catalogSearch) setFocused(null);
+        catalogSearch.setFocused(false);
+    }
+
+    private void layoutCatalogSearch() {
+        boolean all = physical.showsAllBlocks();
+        catalogSearch.setVisible(physical.showsCatalog());
+        catalogSearch.setX(leftPos + (all ? PhysicalPalettePanel.SEARCH_LEFT : PhysicalPalettePanel.INVENTORY_SEARCH_LEFT));
+        int searchWidth = all ? PhysicalPalettePanel.SEARCH_WIDTH : PhysicalPalettePanel.INVENTORY_SEARCH_WIDTH;
+        if (catalogSearch.getWidth() != searchWidth) {
+            catalogSearch.setWidth(searchWidth);
+            //?if >= 1.21 {
+            catalogSearch.moveCursorToStart(false);
+            catalogSearch.moveCursorToEnd(false);
+            //?}else{
+            /*catalogSearch.moveCursorToStart();
+            catalogSearch.moveCursorToEnd();
+            *///?}
+        }
+    }
 
     // Inventory actions use the same IDs on GLFW and SDL, even though native mouse buttons differ.
     private static int containerButton(int mouseButton) {

@@ -340,6 +340,7 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         stock.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal("Facade reserve"));
         var inv = player.getInventory();
         for (int slot = 0; slot < 36; slot++) inv.setItem(slot, new ItemStack(Items.STICK, 64));
+        inv.setItem(9, new ItemStack(Items.BRICKS, 3));
         player.setItemInHand(InteractionHand.MAIN_HAND, automatic);
         player.setItemInHand(InteractionHand.OFF_HAND, stock);
         var menu = sample(test, player, Blocks.BRICKS.defaultBlockState());
@@ -347,8 +348,7 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         menu.clickMenuButton(player, PhysicalPaletteEditor.PATTERN_RANDOM);
         test.assertTrue(PaletteItem.getMode(menu.physical.draft) == PaletteItem.PaletteMode.RANDOM,
                 "Selecting Random should set that pattern on the draft");
-        menu.clickMenuButton(player, PhysicalPaletteEditor.PATTERN_GRADIENT);
-        menu.clickMenuButton(player, PhysicalPaletteEditor.DIRECTION_HORIZONTAL);
+        menu.clickMenuButton(player, PhysicalPaletteEditor.PATTERN_HORIZONTAL);
         menu.clickMenuButton(player, PhysicalPaletteEditor.ORDER_REVERSE);
         var before = Compat.ItemStack_save(automatic, test.getLevel());
         menu.clickMenuButton(player, PhysicalPaletteEditor.SAVE_NEW);
@@ -369,10 +369,84 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         for (int i = 0; i < grid.getContainerSize(); i++) if (!grid.getItem(i).isEmpty()) persisted.add(grid.getItem(i).getItem());
         test.assertTrue(persisted.equals(tones) && PaletteItem.getMode(saved) == PaletteItem.PaletteMode.VERTICAL_GRADIENT
                         && PaletteItem.horizontal(saved) && PaletteItem.reversed(saved)
-                        && player.getOffhandItem() == stock && stock.getCount() == 11
+                        && player.getOffhandItem() == stock && stock.getCount() == 11 && inv.getItem(9).getCount() == 3
                         && stock.getHoverName().getString().equals("Facade reserve")
                         && test.getLevel().getBlockState(test.absolutePos(new BlockPos(1, 2, 1))).is(Blocks.BRICKS),
                 "Save must preserve the entire visible Gradient and keep the sampled block and stock in place");
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void horizontalPatternConvertsLegacyBandsOnlyWhenSaved(GameTestHelper test) {
+        var player = test.makeMockServerPlayerInLevel();
+        var held = item("palette");
+        var grid = new SimpleContainer(54);
+        grid.setItem(1, new ItemStack(Items.CALCITE));
+        grid.setItem(20, new ItemStack(Items.STONE));
+        grid.setItem(47, new ItemStack(Items.DEEPSLATE, 3));
+        grid.setItem(51, new ItemStack(Items.TUFF, 2));
+        PaletteItem.setInventory(held, grid, test.getLevel());
+        PaletteItem.setMode(held, PaletteItem.PaletteMode.GRADIENT);
+        PaletteItem.setGradientHeight(held, 17);
+        player.setItemInHand(InteractionHand.MAIN_HAND, held);
+        var original = Compat.ItemStack_save(held, test.getLevel());
+        PaletteItem.openPaletteMenu(player);
+        var menu = (PaletteMenu) player.containerMenu;
+        var legacyOrder = java.util.List.of(Items.CALCITE, Items.STONE, Items.DEEPSLATE, Items.TUFF);
+        test.assertTrue(PaletteItem.getMode(menu.physical.draft) == PaletteItem.PaletteMode.GRADIENT
+                        && PaletteItem.getGradientHeight(menu.physical.draft) == 17
+                        && menu.physical.swatches().stream().map(ItemStack::getItem).toList().equals(legacyOrder),
+                "Opening the legacy Palette should preserve its seventeen-block height and original band order");
+        menu.clickMenuButton(player, PhysicalPaletteEditor.PATTERN_HORIZONTAL);
+        var bottomToTop = java.util.List.of(Items.DEEPSLATE, Items.TUFF, Items.STONE, Items.CALCITE);
+        test.assertTrue(PaletteItem.getMode(menu.physical.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT
+                        && PaletteItem.horizontal(menu.physical.draft)
+                        && menu.physical.swatches().stream().map(ItemStack::getItem).toList().equals(bottomToTop)
+                        && original.equals(Compat.ItemStack_save(held, test.getLevel())),
+                "Choosing Horizontal gradient should convert the draft bottom-to-top and leave the held item intact");
+        menu.clickMenuButton(player, PhysicalPaletteEditor.SAVE);
+        PaletteItem.openPaletteMenu(player);
+        var saved = ((PaletteMenu) player.containerMenu).physical;
+        test.assertTrue(PaletteItem.getMode(held) == PaletteItem.PaletteMode.VERTICAL_GRADIENT && PaletteItem.horizontal(held)
+                        && saved.swatches().stream().map(ItemStack::getItem).toList().equals(bottomToTop)
+                        && saved.swatches().stream().map(ItemStack::getCount).toList().equals(java.util.List.of(3, 2, 1, 1)),
+                "Reopening the saved horizontal Palette should retain the converted order and original swatch weights");
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void physicalPaletteSamplesOnlyObtainableStockAndRemembersItsFilter(GameTestHelper test) {
+        var player = test.makeMockServerPlayerInLevel();
+        player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+        var held = item("palette");
+        player.setItemInHand(InteractionHand.MAIN_HAND, held);
+        var source = Blocks.BRICKS.defaultBlockState();
+        var menu = sample(test, player, source);
+        test.assertTrue(menu.physical.swatches().isEmpty(), "An empty Survival inventory must produce an empty stocked ramp");
+        player.closeContainer();
+        var shulker = new ItemStack(Items.SHULKER_BOX);
+        var contents = Compat.get_shulker_contents(shulker);
+        contents.set(6, new ItemStack(Items.BRICKS, 13));
+        Compat.set_shulker_contents(shulker, contents);
+        player.getInventory().setItem(12, shulker);
+        menu = sample(test, player, source);
+        var stock = menu.physical.swatches();
+        test.assertTrue(stock.size() == 1 && stock.getFirst().is(Items.BRICKS) && menu.physical.catalogCount(Items.BRICKS) == 13,
+                "The default filter should find the thirteen nested bricks and exclude unowned materials");
+        menu.clickMenuButton(player, PhysicalPaletteEditor.INVENTORY_ONLY);
+        var fullRamp = menu.physical.swatches().stream().map(ItemStack::getItem).toList();
+        test.assertTrue(fullRamp.stream().anyMatch(i -> i != Items.BRICKS),
+                "Disabling Inventory only should regenerate the current sample from the atlas");
+        player.closeContainer();
+        var restored = Compat.ItemStack_read(Compat.ItemStack_save(held, test.getLevel()), test.getLevel()).orElseThrow();
+        player.setItemInHand(InteractionHand.MAIN_HAND, restored);
+        menu = sample(test, player, source);
+        test.assertTrue(menu.physical.swatches().stream().map(ItemStack::getItem).toList().equals(fullRamp),
+                "The full-atlas preference should survive serializing and resampling the same Palette");
+        menu.clickMenuButton(player, PhysicalPaletteEditor.INVENTORY_ONLY);
+        test.assertTrue(menu.physical.swatches().size() == 1 && menu.physical.swatches().getFirst().is(Items.BRICKS)
+                        && Compat.get_shulker_contents(player.getInventory().getItem(12)).get(6).getCount() == 13,
+                "Restoring Inventory only should refit the swatches while all thirteen bricks stay in their shulker");
         test.succeed();
     }
 

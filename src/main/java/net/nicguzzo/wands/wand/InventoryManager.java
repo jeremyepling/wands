@@ -281,6 +281,50 @@ public class InventoryManager {
         return available;
     }
 
+    /** The Palette can inspect several carried wand links. Each network contributes its stock once. */
+    public static Map<Item, Integer> availablePaletteMaterials(ServerPlayer player, Collection<Item> items, int limit) {
+        Map<Item, Integer> counts = new HashMap<>();
+        for (Item item : items) {
+            if (item != Items.AIR) counts.put(item, 0);
+        }
+        if (counts.isEmpty() || limit <= 0) return counts;
+        Level level = Compat.player_level(player);
+        for (int slot = -1; slot < 36; slot++) {
+            var stack = slot == -1 ? player.getOffhandItem() : player.getInventory().getItem(slot);
+            if (WandUtils.is_shulker(stack)) {
+                for (var stored : Compat.get_shulker_contents(stack)) countPaletteStack(level, counts, stored, limit);
+            } else {
+                countPaletteStack(level, counts, stack, limit);
+            }
+        }
+        for (var backpack : SophisticatedBackpacks.open(player)) backpack.countStock(counts, limit);
+        var networks = LinkedMaterialStorage.carriedNetworks(player);
+        if (!networks.isEmpty()) {
+            counts.replaceAll((item, count) -> {
+                if (count >= limit) return count;
+                var material = item.getDefaultInstance();
+                for (var network : networks) {
+                    count += network.count(material, limit - count);
+                    if (count == limit) break;
+                }
+                return count;
+            });
+        }
+        return counts;
+    }
+
+    private static void countPaletteStack(Level level, Map<Item, Integer> counts, ItemStack stack, int limit) {
+        if (stack.isEmpty()) return;
+        boolean bag = WandUtils.is_magicbag(stack);
+        // Legacy empty bags create an NBT tag when read with MagicBagItem.getItem.
+        if (bag && Compat.getExistingTags(stack) == null) return;
+        Item item = accountedItem(level, stack, bag);
+        Integer count = counts.get(item);
+        if (count == null || count >= limit) return;
+        int amount = bag ? MagicBagItem.getTotal(stack) : stack.getCount();
+        if (amount > 0) counts.put(item, count + Math.min(amount, limit - count));
+    }
+
     private void countExternalMaterials(Player player, ItemStack wand, Map<Item, BlockAccounting> counts, boolean reportFailures) {
         MaterialSource linkedStorage = null;
         for (var entry : counts.entrySet()) {
@@ -365,11 +409,16 @@ public class InventoryManager {
         }
     }
 
+    private static Item accountedItem(Level level, ItemStack stack, boolean bag) {
+        if (bag) return MagicBagItem.getItem(stack, level).getItem();
+        return Compat.has_no_custom_data(stack) ? stack.getItem() : Items.AIR;
+    }
+
     private ItemStack accountStack(Level level, Map<Item, BlockAccounting> counts, ItemStack stack, boolean consume) {
         if (stack.isEmpty()) return null;
         boolean bag = WandUtils.is_magicbag(stack);
-        if (!bag && !Compat.has_no_custom_data(stack)) return null;
-        Item item = bag ? MagicBagItem.getItem(stack, level).getItem() : stack.getItem();
+        Item item = accountedItem(level, stack, bag);
+        if (item == Items.AIR) return null;
         BlockAccounting count = counts.get(item);
         if (count == null) return null;
         if (!consume) {

@@ -781,9 +781,20 @@ public final class PaletteClientTest implements ClientModInitializer {
         waitFor("the empty editor before the first sample", client -> ClientInput.screen(client) instanceof PaletteScreen
                 && menu(client).physical != null && menu(client).physical.swatches().isEmpty());
         frame("physical-palette-empty", this::locatePhysicalPanel);
+        exerciseCatalogSearch();
         closePhysicalEditor();
         usePhysicalPalette("sample the log end");
         waitFor("the visible standalone editor opened by sampling", client -> ClientInput.screen(client) instanceof PaletteScreen);
+        step("check that the first sample uses only stocked emerald blocks", client -> {
+            var swatches = menu(client).physical.swatches();
+            require(swatches.size() == 1 && swatches.getFirst().is(Items.EMERALD_BLOCK),
+                    "A fresh Automatic Palette must suggest only the available material");
+        });
+        frame("physical-palette-inventory-only", this::locatePhysicalPanel);
+        clickControl("uncheck Inventory only to refit the log sample to the full atlas", 226, 50);
+        waitFor("the full log ramp to reach both draft and held Palette", client ->
+                menu(client).physical.swatches().size() > 1 && PigmentPalette.tones(client.player.getMainHandItem()).size()
+                    == menu(client).physical.swatches().size());
         step("verify the cut-end suggestion and ordered hover items", client -> {
             var state = client.player.getMainHandItem();
             var editor = menu(client).physical;
@@ -816,6 +827,9 @@ public final class PaletteClientTest implements ClientModInitializer {
         usePhysicalPalette("sample the brick face");
         waitFor("the physical Palette to remember both samples", client -> ClientInput.screen(client) instanceof PaletteScreen
                 && menu(client).physical != null && menu(client).physical.history().size() == 2);
+        step("check the next sample remembered the full-atlas preference", client -> require(
+                menu(client).physical.swatches().stream().anyMatch(stack -> !stack.is(Items.EMERALD_BLOCK)),
+                "Full-atlas sampling preference was lost after reopening the Palette"));
         clickControl("recent samples", 242, 16);
         waitFor("the log end in the second history entry", client ->
                 menu(client).physical.view == net.nicguzzo.wands.menues.PhysicalPaletteEditor.Page.HISTORY
@@ -825,7 +839,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         waitFor("the recalled log suggestion", client -> ClientInput.screen(client) instanceof PaletteScreen
                 && menu(client).physical.view == net.nicguzzo.wands.menues.PhysicalPaletteEditor.Page.EDIT
                 && endGrain.equals(menu(client).physical.source));
-        clickControl("pick up nineteen named emerald blocks from the backpack", 20, 132);
+        clickControl("pick up nineteen named emerald blocks from the Inventory tab", 20, 140);
         waitFor("the named stack on the cursor", client -> menu(client).getCarried().is(Items.EMERALD_BLOCK)
                 && menu(client).getCarried().getCount() == 19 && client.player.getInventory().getItem(9).isEmpty());
         clickControl("add a sample of the carried stack", 237, 75);
@@ -837,7 +851,7 @@ public final class PaletteClientTest implements ClientModInitializer {
                     && carried.getHoverName().getString().equals("Studio reserve");
         });
         frame("physical-palette-real-inventory-carried-sample", image -> {});
-        clickControl("place the named stack in the fourth hotbar slot", 74, 190);
+        clickControl("place the named stack in the fourth hotbar slot", 74, 198);
         waitFor("the sample material moved to the hotbar", client -> client.player.getInventory().getItem(3).is(Items.EMERALD_BLOCK)
                 && client.player.getInventory().getItem(3).getCount() == 19 && menu(client).getCarried().isEmpty());
         server("verify the server draft and the named real stack after sampling", player -> {
@@ -856,7 +870,7 @@ public final class PaletteClientTest implements ClientModInitializer {
                 PaletteItem.getMode(menu(client).physical.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT,
                 "Opening the Pattern dropdown changed the draft before an option was selected"));
         frame("physical-palette-pattern-dropdown", image -> {});
-        clickControl("dismiss the Pattern dropdown over the occupied fourth hotbar slot", 74, 190);
+        clickControl("dismiss the Pattern dropdown over the occupied fourth hotbar slot", 74, 198);
         step("check the outside click left all nineteen blocks in the hotbar", client -> {
             var stock = client.player.getInventory().getItem(3);
             require(menu(client).getCarried().isEmpty() && stock.is(Items.EMERALD_BLOCK) && stock.getCount() == 19,
@@ -866,14 +880,16 @@ public final class PaletteClientTest implements ClientModInitializer {
         clickControl("select Random", 60, 69);
         waitFor("the Random pattern", client -> PaletteItem.getMode(menu(client).physical.draft) == PaletteItem.PaletteMode.RANDOM);
         clickControl("reopen the Pattern dropdown", 60, 50);
-        clickControl("select Gradient", 60, 105);
-        waitFor("the Gradient pattern", client -> PaletteItem.getMode(menu(client).physical.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT);
-        clickControl("open the Axis dropdown", 160, 50);
-        clickControl("select Horizontal", 160, 87);
-        waitFor("the horizontal direction", client -> PaletteItem.horizontal(menu(client).physical.draft));
-        clickControl("open the Order dropdown", 235, 50);
-        clickControl("select Reverse", 235, 87);
-        waitFor("the reverse order", client -> PaletteItem.reversed(menu(client).physical.draft));
+        clickControl("select Vertical gradient", 60, 100);
+        waitFor("the vertical gradient", client -> PaletteItem.getMode(menu(client).physical.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT
+                && !PaletteItem.horizontal(menu(client).physical.draft));
+        clickControl("open Pattern to choose the other gradient direction", 60, 50);
+        clickControl("select Horizontal gradient", 60, 116);
+        waitFor("the horizontal gradient", client -> PaletteItem.getMode(menu(client).physical.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT
+                && PaletteItem.horizontal(menu(client).physical.draft));
+        clickControl("reverse the gradient using its icon", 163, 50);
+        waitFor("a single click to reverse the order", client -> PaletteItem.reversed(menu(client).physical.draft));
+        frame("physical-palette-reverse-tooltip", image -> {});
         step("move the pointer outside the editor for a clear layout capture", client -> {
             ClientInput.clearToasts(client);
             moveCursor(client, -5, 5);
@@ -883,7 +899,7 @@ public final class PaletteClientTest implements ClientModInitializer {
                 menu(client).availableCount(sampledBlocks.size() - 1) == 12);
         step("hover the named emerald swatch", client -> moveCursor(client, 36 + (sampledBlocks.size() - 1) * 19, 75));
         frame("physical-palette-swatch-tooltip", image -> {});
-        clickControl("save a separate physical Palette", 210, 217);
+        clickControl("save a separate physical Palette", 210, 223);
         waitFor("the separate Saved Palette in the adjacent hotbar slot", client -> ClientInput.screen(client) == null
                 && client.player.getInventory().getItem(1).getItem() instanceof PaletteItem);
         step("check the hotbar icons and the Saved hover blocks", client -> {
@@ -920,6 +936,46 @@ public final class PaletteClientTest implements ClientModInitializer {
         frame("physical-palette-saved-inventory-tooltip", image -> {});
     }
 
+    private void exerciseCatalogSearch() {
+        // Inventory opens on the left with the connected-stock browser at the right.
+        searchCatalog("emerald");
+        frame("physical-palette-inventory-search", this::locatePhysicalPanel);
+        clickControl("add the filtered emerald block from Inventory", 198, 163);
+        waitFor("one emerald catalog reference", client -> {
+            var swatches = menu(client).physical.swatches();
+            return swatches.size() == 1 && swatches.getFirst().is(Items.EMERALD_BLOCK);
+        });
+        searchCatalog("minecraft:diamond_block");
+        clickControl("click the empty filtered Inventory results", 198, 163);
+        step("verify unavailable diamonds could not be selected in Inventory", client ->
+                require(menu(client).physical.swatches().size() == 1, "Inventory search offered an unowned diamond block"));
+        clickControl("open All Blocks with the same diamond search", 116, 121);
+        frame("physical-palette-catalog-search", this::locatePhysicalPanel);
+        clickControl("add the filtered diamond block from All Blocks", 20, 165);
+        waitFor("the atlas-only diamond block to join the draft", client -> {
+            var swatches = menu(client).physical.swatches();
+            return swatches.size() == 2 && swatches.getLast().is(Items.DIAMOND_BLOCK);
+        });
+        server("verify both catalog picks and the unchanged real inventory", player -> {
+            var menu = (PaletteMenu) player.containerMenu;
+            var swatches = menu.physical.swatches();
+            var inv = player.getInventory();
+            require(swatches.size() == 2 && swatches.getFirst().is(Items.EMERALD_BLOCK)
+                            && swatches.getLast().is(Items.DIAMOND_BLOCK) && menu.getCarried().isEmpty()
+                            && inv.getItem(9).getCount() == 19 && inv.getItem(10).getCount() == 12
+                            && inv.countItem(Items.DIAMOND_BLOCK) == 0, "Catalog picks must create only draft references");
+        });
+    }
+
+    private void searchCatalog(String query) {
+        clickControl("focus the Inventory catalog search field", 226, 144);
+        step("type the catalog query " + query, client -> {
+            ClientInput.key(client, InputConstants.KEY_A, 'a', InputConstants.PRESS, InputConstants.MOD_CONTROL);
+            ClientInput.key(client, InputConstants.KEY_A, 'a', InputConstants.RELEASE, InputConstants.MOD_CONTROL);
+            ClientInput.type(client, query);
+        });
+    }
+
     private void checkPhysicalReopen(Pigments.Face sampledFace) {
         waitFor("the standalone editor to reopen", client -> ClientInput.screen(client) instanceof PaletteScreen);
         step("verify reopening kept the prior sample and ordered swatches", client -> {
@@ -932,7 +988,7 @@ public final class PaletteClientTest implements ClientModInitializer {
 
     private void locatePhysicalPanel(NativeImage image) {
         panel = locatePanel(image, 0x33322f, 284);
-        require(panel.x + panel.width <= image.getWidth() && panel.y + 232 * panel.scale() <= image.getHeight(),
+        require(panel.x + panel.width <= image.getWidth() && panel.y + 236 * panel.scale() <= image.getHeight(),
                 "Part of the standalone Palette editor is outside the framebuffer");
     }
 

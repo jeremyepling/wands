@@ -2,8 +2,11 @@ package net.nicguzzo.wands.menues;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerPlayer;
@@ -12,37 +15,40 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.items.PaletteItem.PaletteMode;
-import net.nicguzzo.wands.paint.PigmentAtlas;
 import net.nicguzzo.wands.paint.PigmentPalette;
 import net.nicguzzo.wands.paint.Pigments;
 import net.nicguzzo.wands.paint.Pigments.Face;
+import net.nicguzzo.wands.wand.InventoryManager;
 
-/** The opening message carries a private draft. Only a successful save writes its contents to an owned item. */
+/** The opening message carries a private draft. Automatic sampling repeats independently of saved edits. */
 public final class PhysicalPaletteEditor {
     static final String HAND = "PaletteEditorHand";
-    public static final int INVENTORY_X = 5, INVENTORY_Y = 111;
+    public static final int INVENTORY_X = 5, INVENTORY_Y = 119;
     private static final String HISTORY_KEY = "PaletteSamples";
+    private static final String STOCK_KEY = "PaletteCatalogStock";
+    private static final String INVENTORY_ONLY_KEY = "PaletteInventoryOnly";
     public static final int LEFT = 90, RIGHT = 91, REMOVE = 92,
             ROTATE = 96, LESS = 97, MORE = 98, REPLACE = 99, SAVE = 100, SAVE_NEW = 101,
-            HISTORY = 102, SUGGEST = 103, ATLAS = 104, PREVIOUS = 105, NEXT = 106, BACK = 107,
-            HUE = 108, CONVERT = 109, SAMPLE = 110, BAND = 111, HEIGHT_LESS = 112, HEIGHT_MORE = 113,
+            HISTORY = 102, SUGGEST = 103, PREVIOUS = 105, NEXT = 106, BACK = 107,
+            CONVERT = 109, SAMPLE = 110, BAND = 111, HEIGHT_LESS = 112, HEIGHT_MORE = 113,
             CARRIED_ADD = 114, CARRIED_REPLACE = 115, PATTERN_RANDOM = 116, PATTERN_SEQUENTIAL = 117,
             PATTERN_GRADIENT = 118, PATTERN_ORGANIC = 119, DIRECTION_VERTICAL = 120, DIRECTION_HORIZONTAL = 121,
-            ORDER_FORWARD = 122, ORDER_REVERSE = 123;
-    public enum Page { EDIT, HISTORY, NEARBY, ATLAS }
+            ORDER_FORWARD = 122, ORDER_REVERSE = 123, INVENTORY_ONLY = 124, PATTERN_HORIZONTAL = 125;
+    public enum Page { EDIT, HISTORY, NEARBY }
     public final ItemStack draft;
     public final boolean automatic;
     public Face source;
     public int selected, page, targetBand;
     public boolean replace;
+    public boolean inventoryOnly, browseCatalog;
     public Page view = Page.EDIT;
-    public PigmentAtlas.Hue hue = PigmentAtlas.Hue.NEUTRAL;
     private final InteractionHand hand;
     private final ItemStack held;
     private final int protectedInventorySlot;
@@ -51,25 +57,53 @@ public final class PhysicalPaletteEditor {
     private final List<Face> faces = new ArrayList<>();
     private List<Face> recent;
     private List<Face> suggestions = List.of();
+    private final Map<Item, Integer> catalogStock;
+
+    private static class BlockCatalog {
+        private static final List<Item> ITEMS = java.util.stream.StreamSupport.stream(BuiltInRegistries.ITEM.spliterator(), false)
+                .filter(BlockItem.class::isInstance)
+                .sorted(java.util.Comparator.comparing(item -> BuiltInRegistries.ITEM.getKey(item).toString())).toList();
+    }
+
+    public static List<Item> catalog() { return BlockCatalog.ITEMS; }
 
     public static void open(ServerPlayer player, ItemStack item, Face sample) {
         if (!(item.getItem() instanceof PaletteItem) || player.isSpectator() || !player.isAlive()) return;
         var hand = player.getMainHandItem() == item ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
         if (player.getItemInHand(hand) != item) return;
         ItemStack draft = item.copy();
+        var stock = InventoryManager.availablePaletteMaterials(player, catalog(), PaletteMenu.STOCK_LIMIT);
+        boolean automatic = PaletteItem.isAutomatic(item);
         if (sample != null) {
-            applySample(draft, sample, player.level(), PaletteItem.isAutomatic(item));
-            if (PaletteItem.isAutomatic(item)) Compat.saveCustomData(item, Compat.getTags(draft).copy());
+            applySample(draft, sample, player.level(), automatic, automatic && inventoryOnly(item), stock);
+            if (automatic) storeAutomatic(item, draft);
         }
         var tag = Compat.getTags(draft);
         tag.putInt(HAND, hand.ordinal());
+        tag.putIntArray(STOCK_KEY, stock.entrySet().stream().filter(entry -> entry.getValue() > 0)
+                .flatMapToInt(entry -> java.util.stream.IntStream.of(BuiltInRegistries.ITEM.getId(entry.getKey()), entry.getValue()))
+                .toArray());
         Compat.saveCustomData(draft, tag);
         player.inventoryMenu.broadcastChanges();
         Compat.open_menu(player, draft, 1);
     }
 
-    private static void applySample(ItemStack item, Face face, Level level, boolean automatic) {
-        var ramp = Pigments.ramp(Pigments.state(face), face.face());
+    private static boolean inventoryOnly(ItemStack item) {
+        return Compat.getBoolean(Compat.getTags(item), INVENTORY_ONLY_KEY).orElse(true);
+    }
+
+    private static void storeAutomatic(ItemStack held, ItemStack draft) {
+        var stored = Compat.getTags(draft).copy();
+        stored.remove(HAND);
+        stored.remove(STOCK_KEY);
+        Compat.saveCustomData(held, stored);
+    }
+
+    private static void applySample(ItemStack item, Face face, Level level, boolean automatic,
+            boolean fromInventory, Map<Item, Integer> stock) {
+        var ramp = fromInventory ? Pigments.stockedRamp(face, stock.entrySet().stream()
+                .filter(entry -> entry.getValue() > 0).map(Map.Entry::getKey).collect(java.util.stream.Collectors.toSet()))
+                : Pigments.ramp(Pigments.state(face), face.face());
         // Include both ends of long catalog ramps in a compact initial suggestion.
         int size = Math.min(7, ramp.size());
         var grid = new SimpleContainer(54);
@@ -120,6 +154,14 @@ public final class PhysicalPaletteEditor {
         *///?}
         this.protectedInventorySlot = hand == InteractionHand.MAIN_HAND ? selectedSlot : Inventory.SLOT_OFFHAND;
         this.automatic = PaletteItem.isAutomatic(held);
+        this.inventoryOnly = inventoryOnly(draft);
+        var counts = new HashMap<Item, Integer>();
+        var packed = Compat.getIntArray(Compat.getTags(draft), STOCK_KEY).orElseGet(() -> new int[0]);
+        for (int i = 0; i + 1 < packed.length; i += 2) {
+            Item item = Item.byId(packed[i]);
+            if (item instanceof BlockItem && packed[i + 1] > 0) counts.put(item, packed[i + 1]);
+        }
+        this.catalogStock = Map.copyOf(counts);
         reload(player.level());
     }
 
@@ -146,6 +188,8 @@ public final class PhysicalPaletteEditor {
 
     public boolean valid(Player player) { return player.isAlive() && !player.isSpectator() && player.getItemInHand(hand) == held; }
     public boolean showsInventory() { return view == Page.EDIT; }
+    public boolean showsPlayerSlots() { return showsInventory() && !browseCatalog; }
+    public int catalogCount(Item item) { return catalogStock.getOrDefault(item, 0); }
     public boolean protectsSlot(int inventoryIndex) { return inventoryIndex == protectedInventorySlot; }
     public List<ItemStack> swatches() { return Collections.unmodifiableList(entries); }
     public Face face(int index) { return faces.get(index); }
@@ -157,7 +201,6 @@ public final class PhysicalPaletteEditor {
         return switch (view) {
             case HISTORY -> recent;
             case NEARBY -> suggestions;
-            case ATLAS -> PigmentAtlas.faces(side(), hue);
             default -> List.of();
         };
     }
@@ -166,11 +209,7 @@ public final class PhysicalPaletteEditor {
         if (player instanceof ServerPlayer && (player.containerMenu != menu || !valid(player))) return false;
         if (view != Page.EDIT) {
             if (id == BACK) view = Page.EDIT;
-            else if (id == HUE && view == Page.ATLAS) {
-                var hues = PigmentAtlas.Hue.values();
-                hue = hues[(hue.ordinal() + 1) % hues.length];
-                page = 0;
-            } else if (id == NEXT && (page + 1) * 12 < choices().size()) page++;
+            else if (id == NEXT && (page + 1) * 12 < choices().size()) page++;
             else if (id == PREVIOUS && page > 0) page--;
             else if (id >= 0 && id < 12 && page * 12 + id < choices().size()) {
                 Face face = choices().get(page * 12 + id);
@@ -205,7 +244,12 @@ public final class PhysicalPaletteEditor {
             }
             case PATTERN_RANDOM -> PaletteItem.setPattern(draft, PaletteMode.RANDOM);
             case PATTERN_SEQUENTIAL -> PaletteItem.setPattern(draft, PaletteMode.ROUND_ROBIN);
-            case PATTERN_GRADIENT -> PaletteItem.setPattern(draft, PaletteMode.VERTICAL_GRADIENT);
+            case PATTERN_GRADIENT, PATTERN_HORIZONTAL -> {
+                if (PaletteItem.getMode(draft) == PaletteMode.GRADIENT
+                        || Compat.getBoolean(Compat.getTags(draft), "PaletteHeightBands").orElse(false)) convertBands();
+                else PaletteItem.setMode(draft, PaletteMode.VERTICAL_GRADIENT);
+                PaletteItem.setHorizontal(draft, id == PATTERN_HORIZONTAL);
+            }
             case PATTERN_ORGANIC -> PaletteItem.setPattern(draft, PaletteMode.ORGANIC_PATCHES);
             case DIRECTION_VERTICAL, DIRECTION_HORIZONTAL -> {
                 if (PaletteItem.getMode(draft) != PaletteMode.VERTICAL_GRADIENT) return false;
@@ -231,26 +275,31 @@ public final class PhysicalPaletteEditor {
                 suggestions = Pigments.nearest(faces.get(selected), side(), 12);
                 view = Page.NEARBY; page = 0;
             }
-            case ATLAS -> {
-                if (!faces.isEmpty() && faces.get(selected) != null) hue = PigmentAtlas.hue(faces.get(selected));
-                view = Page.ATLAS; page = 0;
-            }
             case BAND -> targetBand = (targetBand+1)%6;
             case HEIGHT_LESS, HEIGHT_MORE -> PaletteItem.setGradientHeight(draft, Math.max(1, Math.min(1000,
                     PaletteItem.getGradientHeight(draft) + (id == HEIGHT_MORE ? 1 : -1))));
             case CONVERT -> {
                 if (PaletteItem.getMode(draft) != PaletteItem.PaletteMode.GRADIENT) return false;
-                // The old top row is the high endpoint. Preserve order within each band.
-                var order = java.util.stream.IntStream.range(0, slots.size()).boxed()
-                        .sorted(java.util.Comparator.comparingInt((Integer i) -> band(i)).reversed()).toList();
-                var sorted = order.stream().map(entries::get).toList();
-                var oriented = order.stream().map(faces::get).toList();
-                entries.clear(); entries.addAll(sorted);
-                faces.clear(); faces.addAll(oriented);
-                var data = Compat.getTags(draft); data.remove("PaletteHeightBands"); Compat.saveCustomData(draft, data);
-                PaletteItem.setMode(draft, PaletteItem.PaletteMode.VERTICAL_GRADIENT);
+                convertBands();
             }
             case SAMPLE -> { if (player instanceof ServerPlayer server) server.closeContainer(); }
+            case INVENTORY_ONLY -> {
+                if (!automatic) return false;
+                inventoryOnly = !inventoryOnly;
+                setInventoryOnly(draft, inventoryOnly);
+                if (source != null) {
+                    applySample(draft, source, player.level(), true, inventoryOnly, catalogStock);
+                    reload(player.level());
+                }
+                if (player instanceof ServerPlayer) {
+                    // Update the generated swatches without copying unsaved settings from the draft.
+                    var updated = held.copy();
+                    setInventoryOnly(updated, inventoryOnly);
+                    if (source != null) applySample(updated, source, player.level(), true, inventoryOnly, catalogStock);
+                    storeAutomatic(held, updated);
+                    player.inventoryMenu.broadcastChanges();
+                }
+            }
             case SAVE, SAVE_NEW -> {
                 if (entries.isEmpty() || id == SAVE && automatic && source != null) return false;
                 if (player instanceof ServerPlayer server) {
@@ -262,6 +311,34 @@ public final class PhysicalPaletteEditor {
             default -> { return false; }
         }
         return true;
+    }
+
+    boolean pickCatalogItem(Player player, Item item) {
+        if (!showsInventory() || !(item instanceof BlockItem) || player instanceof ServerPlayer && !valid(player)) return false;
+        var stack = new ItemStack(item);
+        return put(stack, appearance(stack), false);
+    }
+
+    private static void setInventoryOnly(ItemStack stack, boolean value) {
+        var data = Compat.getTags(stack);
+        data.putBoolean(INVENTORY_ONLY_KEY, value);
+        Compat.saveCustomData(stack, data);
+    }
+
+    private void convertBands() {
+        // The old top row is the high endpoint. Preserve order within each band.
+        var order = java.util.stream.IntStream.range(0, slots.size()).boxed()
+                .sorted(java.util.Comparator.comparingInt((Integer i) -> band(i)).reversed()).toList();
+        var sorted = order.stream().map(entries::get).toList();
+        var oriented = order.stream().map(faces::get).toList();
+        entries.clear();
+        entries.addAll(sorted);
+        faces.clear();
+        faces.addAll(oriented);
+        var data = Compat.getTags(draft);
+        data.remove("PaletteHeightBands");
+        Compat.saveCustomData(draft, data);
+        PaletteItem.setMode(draft, PaletteItem.PaletteMode.VERTICAL_GRADIENT);
     }
 
     private boolean put(ItemStack sample, Face face, boolean replaceSelected) {
@@ -294,6 +371,8 @@ public final class PhysicalPaletteEditor {
         PaletteItem.setInventory(result, grid, player.level());
         var data = Compat.getTags(result);
         data.remove(HAND);
+        data.remove(STOCK_KEY);
+        data.remove(INVENTORY_ONLY_KEY);
         data.remove(HISTORY_KEY);
         data.remove("PaletteAutomatic");
         if (automatic) data.putBoolean("PaletteWeightedRandom", true);

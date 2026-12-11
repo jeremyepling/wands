@@ -201,7 +201,7 @@ public class PaletteMenu extends AbstractContainerMenu {
                 addSlot(new Slot(inventory, inventoryIndex, x, y) {
                     @Override
                     public boolean isActive() {
-                        return physical.showsInventory();
+                        return physical.showsPlayerSlots();
                     }
 
                     @Override
@@ -289,9 +289,7 @@ public class PaletteMenu extends AbstractContainerMenu {
             if (now < nextStockCheck || !physical.valid(server)) return;
             nextStockCheck = now + 20;
             var items = physical.swatches().stream().map(ItemStack::getItem).toList();
-            var main = server.getMainHandItem();
-            var counts = InventoryManager.availableMaterials(server,
-                    main.getItem() instanceof net.nicguzzo.wands.items.WandItem ? main : ItemStack.EMPTY, items, STOCK_LIMIT);
+            var counts = InventoryManager.availablePaletteMaterials(server, items, STOCK_LIMIT);
             for (int i = 0; i < stock.size(); i++) stock.get(i).set(i < items.size() ? counts.getOrDefault(items.get(i), 0) : -1);
             return;
         }
@@ -442,6 +440,14 @@ public class PaletteMenu extends AbstractContainerMenu {
         if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
             serverPlayer.inventoryMenu.broadcastChanges();
         }
+        return true;
+    }
+
+    public boolean pickCatalogItem(Player player, String itemId) {
+        if (physical == null || player.containerMenu != this || !physical.pickCatalogItem(player, Compat.getItemById(itemId))) {
+            return false;
+        }
+        nextStockCheck = 0;
         return true;
     }
 
