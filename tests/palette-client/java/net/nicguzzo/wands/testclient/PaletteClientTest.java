@@ -95,6 +95,7 @@ public final class PaletteClientTest implements ClientModInitializer {
     private float savedPitch;
     private List<BlockPos> lockedCells;
     private Map<BlockPos, BlockState> expectedPlan, oakPlan;
+    private BrushMix mixBeforeShuffle, acceptedMix;
     private Pigments.Face secondPageSimilarFace, filteredSimilarFace;
     private Item stockedTone, appendedTone;
     private List<Item> sampledBlocks;
@@ -389,6 +390,9 @@ public final class PaletteClientTest implements ClientModInitializer {
         waitFor("the server-confirmed stone brick lock", client -> PaintClient.locked() && PaintClient.selection().anchor().equals(sample));
         step("record the frozen stone brick selection", client -> lockedCells = List.copyOf(PaintClient.selection().cells()));
         openBrushSidebar();
+        waitFor("Patches to be the default brush pattern", client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.mix() != null
+                        && screen.mix().pattern() == BrushMix.Pattern.PATCHES);
         server("verify J opened no inventory menu and used no Palette", player ->
                 require(player.containerMenu == player.inventoryMenu
                                 && player.getInventory().countItem(Compat.getItemById("wands:palette")) == 0
@@ -420,6 +424,11 @@ public final class PaletteClientTest implements ClientModInitializer {
                     "Releasing Space should show the same preview that was visible before comparing");
         });
 
+        chooseBrushPattern(BrushMix.Pattern.VERTICAL, 2);
+        chooseBrushPattern(BrushMix.Pattern.HORIZONTAL, 3);
+        chooseBrushPattern(BrushMix.Pattern.GROUND, 4);
+        // The floating test wall may have no terrain to weather. Check coverage on the original pattern.
+        chooseBrushPattern(BrushMix.Pattern.PATCHES, 0);
         step("record the preview before scrolling over the world", client -> expectedPlan = Map.copyOf(PaintClient.changes()));
         step("scroll down over the world with the sidebar open", client -> {
             pointAtBrushGui(client, client.getWindow().getGuiScaledWidth() / 2, client.getWindow().getGuiScaledHeight() / 2);
@@ -449,24 +458,58 @@ public final class PaletteClientTest implements ClientModInitializer {
                 && PaintClient.selection().cells().containsAll(lockedCells) && PaintClient.selection().cells().contains(picked));
         step("record both locked surfaces", client -> lockedCells = List.copyOf(PaintClient.selection().cells()));
         openBrushSidebar();
+        waitFor("the new draft to default to Patches after Escape", client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.mix() != null
+                        && screen.mix().pattern() == BrushMix.Pattern.PATCHES);
         clickBrushSidebar("the third look across both surfaces", 120, 40);
         waitFor("the third look to preview both surfaces before Use mix", client -> ClientInput.screen(client) instanceof PaintbrushScreen screen
                 && screen.mix().look() == 2 && sameLock() && PaintClient.changes().containsKey(picked)
                 && PaintClient.changes().keySet().stream().anyMatch(cell -> !cell.equals(picked)));
-        step("save the exact preview before accepting the mix", client -> expectedPlan = Map.copyOf(PaintClient.changes()));
+        step("record the Patches preview before switching to Random", client -> expectedPlan = Map.copyOf(PaintClient.changes()));
+        chooseBrushPattern(BrushMix.Pattern.RANDOM, 1);
+        waitFor("Random to distribute replacements differently from Patches", client ->
+                sameLock() && !PaintClient.changes().equals(expectedPlan));
+        step("record the mix and preview before shuffling", client -> {
+            mixBeforeShuffle = ((PaintbrushScreen) ClientInput.screen(client)).mix();
+            expectedPlan = Map.copyOf(PaintClient.changes());
+        });
+        clickBrushSidebar("Shuffle", 105, 68);
+        waitFor("Shuffle to change the layout while retaining the mix, pattern and intensity", client -> {
+            if (!(ClientInput.screen(client) instanceof PaintbrushScreen screen) || screen.mix() == null) return false;
+            var shuffled = screen.mix();
+            return shuffled.seed() != mixBeforeShuffle.seed() && shuffled.pattern() == mixBeforeShuffle.pattern()
+                    && shuffled.blocks().equals(mixBeforeShuffle.blocks()) && shuffled.detail() == mixBeforeShuffle.detail()
+                    && shuffled.look() == mixBeforeShuffle.look() && screen.intensity() == 100
+                    && sameLock() && !PaintClient.changes().equals(expectedPlan);
+        });
+        step("save the shuffled Random mix and exact preview before accepting", client -> {
+            acceptedMix = ((PaintbrushScreen) ClientInput.screen(client)).mix();
+            expectedPlan = Map.copyOf(PaintClient.changes());
+        });
         clickBrushSidebar("Use mix", 75, -16);
         waitFor("Use mix to return control with the saved brush mix and the exact preview", client ->
-                ClientInput.screen(client) == null && sameLock() && BrushMix.read(client.player.getMainHandItem()) != null
+                ClientInput.screen(client) == null && sameLock() && acceptedMix.equals(BrushMix.read(client.player.getMainHandItem()))
                         && PaintClient.changes().equals(expectedPlan));
         server("verify Use mix saved only the brush settings and the same plan", player -> {
             var wand = PlayerWand.get(player);
             var mix = BrushMix.read(player.getMainHandItem());
-            require(mix != null && mix.main() == Blocks.STONE_BRICKS && wand.paintLock != null
+            require(acceptedMix.equals(mix) && mix.main() == Blocks.STONE_BRICKS && wand.paintLock != null
                             && PaintService.plan(player, wand.paintLock).equals(expectedPlan)
                             && lockedCells.stream().allMatch(cell -> player.level().getBlockState(cell)
                                     == (cell.equals(picked) ? Blocks.RED_WOOL.defaultBlockState() : original)),
-                    "Use mix failed to preserve both surfaces or save the same preview using the original main block");
+                    "Use mix failed to preserve both surfaces or save the shuffled Random preview using the original main block");
         });
+        openBrushSidebar();
+        waitFor("reopening to preserve the accepted Random mix and preview", client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && acceptedMix.equals(screen.mix())
+                        && PaintClient.changes().equals(expectedPlan));
+        chooseBrushPattern(BrushMix.Pattern.VERTICAL, 2);
+        step("press Escape to discard the proposed Vertical Gradient", client ->
+                ClientInput.key(client, InputConstants.KEY_ESCAPE, '\0', InputConstants.PRESS, 0));
+        step("release Escape", client -> ClientInput.key(client, InputConstants.KEY_ESCAPE, '\0', InputConstants.RELEASE, 0));
+        waitFor("Escape to restore the saved Random mix and preview", client ->
+                ClientInput.screen(client) == null && sameLock() && acceptedMix.equals(BrushMix.read(client.player.getMainHandItem()))
+                        && PaintClient.changes().equals(expectedPlan));
         aimAtWall("the original locked stone brick wall", sample);
         step("scroll down with the saved mix on the locked wall", client -> ClientInput.scroll(client, -1));
         waitFor("locked-world scrolling to preview the saved mix at 95% intensity", client ->
@@ -500,7 +543,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         step("release Escape", client -> ClientInput.key(client, InputConstants.KEY_ESCAPE, '\0', InputConstants.RELEASE, 0));
         waitFor("the sampled sidebar to close", client -> ClientInput.screen(client) == null);
         server("verify the prior saved brush mix and fresh sample still exist", player ->
-                require(BrushMix.read(player.getMainHandItem()).main() == Blocks.STONE_BRICKS
+                require(acceptedMix.equals(BrushMix.read(player.getMainHandItem()))
                                 && player.level().getBlockState(picked).is(Blocks.ANDESITE),
                         "Sampling without Use mix changed the saved brush mix or painted the new sample"));
 
@@ -520,6 +563,14 @@ public final class PaletteClientTest implements ClientModInitializer {
         pressPaletteKey();
         waitFor("J to open the Paintbrush sidebar without dropping the lock", client ->
                 ClientInput.screen(client) instanceof PaintbrushScreen && !client.mouseHandler.isMouseGrabbed() && sameLock());
+    }
+
+    private void chooseBrushPattern(BrushMix.Pattern pattern, int row) {
+        clickBrushSidebar("the Pattern dropdown", 70, 164);
+        clickBrushSidebar("the " + pattern + " pattern row", 70, 75 + 18 * row);
+        waitFor("the live brush mix to use " + pattern, client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.mix() != null
+                        && screen.mix().pattern() == pattern);
     }
 
     private void pressPaletteKey() {

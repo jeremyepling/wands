@@ -239,7 +239,7 @@ public final class PaintService {
                 || selection.creative() && !Compat.is_creative(player)) return Map.of();
         Level level = Compat.player_level(player);
         BrushMix mix = draft.isEmpty() ? BrushMix.read(brush) : null;
-        if (mix != null) return planMix(player, selection, mix);
+        if (mix != null) return planMix(player, selection, mix, PaintStyle.TEXTURE.amount(brush, selection), analysis);
         ItemStack source = draft.isEmpty() ? PaintMaterials.chosenSource(player, brush, selection.anchorState()) : draft;
         PaintStyle style = PaintStyle.current(brush, source);
         boolean automatic = source.isEmpty();
@@ -331,11 +331,18 @@ public final class PaintService {
     }
 
     public static Map<BlockPos, BlockState> planMix(Player player, PaintSelection selection, BrushMix mix, int intensity) {
+        return planMix(player, selection, mix, intensity, null);
+    }
+
+    private static Map<BlockPos, BlockState> planMix(Player player, PaintSelection selection, BrushMix mix,
+                                                     int intensity, ArchitecturalEffects.Analysis analysis) {
         if (selection == null || mix == null || !mix.valid() || !isBrush(player.getMainHandItem())
                 || WandsMod.config.disable_destroy_replace || selection.creative() && !Compat.is_creative(player)) return Map.of();
         Level level = Compat.player_level(player);
         Map<BlockPos, BlockState> changes = new LinkedHashMap<>();
-        mix.distribute(selection, intensity, (pos, block) -> {
+        if (mix.pattern() == BrushMix.Pattern.GROUND && analysis == null)
+            analysis = ArchitecturalEffects.analyze(level, selection, PaintStyle.GROUND, PaintStyle.GROUND.reach(player.getMainHandItem()));
+        mix.distribute(selection, intensity, analysis, (pos, block) -> {
             if (selection.stillEligible(level, pos))
                 addChange(level, selection, changes, pos, block.withPropertiesOf(level.getBlockState(pos)));
         });
@@ -539,10 +546,9 @@ public final class PaintService {
                 }
                 PaintSelection lock = wand.paintLock;
                 if (lock != null && player.getAbilities().mayBuild && !WandsMod.config.disable_destroy_replace) {
-                    PaintStyle style = PaintStyle.current(player, brush);
                     PaintMaterials.rememberOffhand(player, brush);
                     Map<BlockPos, BlockState> changes = plan(player, lock);
-                    if (BrushMix.read(brush) == null && style.usesGeometry(lock.face()) && !changes.equals(wand.paintExpected)) {
+                    if (observesGeometry(player, lock) && !changes.equals(wand.paintExpected)) {
                         wand.paintExpected = changes;
                         sync(player, wand);
                         Compat.displayClientMessage(player, Compat.translatable("paint.wands.preview_changed"), true);
@@ -634,9 +640,14 @@ public final class PaintService {
         }
     }
 
+    private static boolean observesGeometry(ServerPlayer player, PaintSelection selection) {
+        BrushMix mix = BrushMix.read(player.getMainHandItem());
+        return mix != null ? mix.pattern() == BrushMix.Pattern.GROUND
+                : PaintStyle.current(player, player.getMainHandItem()).usesGeometry(selection.face());
+    }
+
     public static void rememberPreview(ServerPlayer player, Wand wand) {
-        wand.paintExpected = wand.paintLock != null && BrushMix.read(player.getMainHandItem()) == null
-                && PaintStyle.current(player, player.getMainHandItem()).usesGeometry(wand.paintLock.face())
+        wand.paintExpected = wand.paintLock != null && observesGeometry(player, wand.paintLock)
                 ? plan(player, wand.paintLock) : null;
     }
 

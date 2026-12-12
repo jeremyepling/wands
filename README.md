@@ -109,7 +109,9 @@ Each mode supports 4 actions. Cycle with **H**:
 
 With the Paintbrush in your main hand, middle-click a block to sample it and open the brush sidebar. You can also right-click to select a surface first. While a selection is locked, middle-click adds another surface to it. Press **J** to see the combined selection with Clean, Worn or Rustic materials.
 
-Click a material to preview replacements. Scroll over the build to adjust Blobs intensity, hold **Space** to compare the original, or drag outside the sidebar to look around. **Inventory** filters suggestions to available blocks and starts enabled in Survival.
+Click a material to preview replacements. Open **Patches** to choose Random, Vertical Gradient, Horizontal Gradient or Ground Weathering. Ground Weathering concentrates the variation and accent near outdoor terrain. **Shuffle** rearranges the current pattern while keeping your materials and intensity.
+
+Scroll over the build to adjust intensity, hold **Space** to compare the original, or drag outside the sidebar to look around. **Inventory** filters suggestions to available blocks and starts enabled in Survival.
 
 **Use mix** saves the settings on the brush. Right-click to paint the selection. **Reset** clears a saved mix. The physical Palette is optional and its editor remains available with **Shift+J**.
 

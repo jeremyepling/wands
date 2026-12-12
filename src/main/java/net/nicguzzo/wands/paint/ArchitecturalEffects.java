@@ -103,7 +103,7 @@ public final class ArchitecturalEffects {
         }
 
         private double measure(BlockPos cell) {
-            Direction face = selection.face();
+            Direction face = selection.faceAt(cell);
             if (reach == 0 || face.getAxis() == Direction.Axis.Y) return 0;
             BlockState wall = at(cell);
             BlockPos outside = cell.relative(face);
@@ -111,7 +111,7 @@ public final class ArchitecturalEffects {
             if (wall == null || !wall.is(selection.original(cell)) || front == null || !front.isAir()) return 0;
             return switch (style) {
                 case SHADOW, RUNOFF -> belowProjection(cell, outside);
-                case GROUND -> aboveGround(outside);
+                case GROUND -> aboveGround(outside, face);
                 default -> 0;
             };
         }
@@ -170,7 +170,7 @@ public final class ArchitecturalEffects {
             return 0;
         }
 
-        private double aboveGround(BlockPos outside) {
+        private double aboveGround(BlockPos outside, Direction face) {
             for (int distance = 1; distance <= reach; distance++) {
                 BlockPos surface = outside.below(distance);
                 BlockState state = at(surface);
@@ -178,11 +178,11 @@ public final class ArchitecturalEffects {
                 if (state.isAir() || (state.canBeReplaced() && state.getFluidState().isEmpty())) continue;
                 if (!supportedTerrain(surface)) return 0;
                 // Look beyond an eave for outdoor terrain, with one block of slope per column.
-                BlockPos next = surface.relative(selection.face());
+                BlockPos next = surface.relative(face);
                 BlockPos nextGround = nearbyGround(next);
                 if (nextGround == null) return 0;
                 if (!openToSky(nextGround)) {
-                    BlockPos beyond = nearbyGround(nextGround.relative(selection.face()));
+                    BlockPos beyond = nearbyGround(nextGround.relative(face));
                     if (beyond == null || !openToSky(beyond)) return 0;
                 }
                 return (0.80 + 0.20 * fraction(surface)) * fade(distance - 1, reach);
