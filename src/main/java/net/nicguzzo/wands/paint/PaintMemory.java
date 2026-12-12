@@ -27,16 +27,18 @@ public final class PaintMemory {
     private final List<Entry> entries = new ArrayList<>();
     private int totalCells;
 
-    public record RecallResult(PaintSelection selection, boolean promoted) {}
+    public record RecallResult(PaintSelection selection, boolean promoted, CompoundTag settings) {}
 
     public static final class Entry {
         private final String dimension;
         private final PaintSelection selection;
+        private CompoundTag settings;
         private final Set<BlockPos> cellSet;
         private final int minX, minY, minZ, maxX, maxY, maxZ;
         private final long footprintHash;
 
-        Entry(String dimension, PaintSelection selection) {
+        Entry(String dimension, PaintSelection selection, CompoundTag settings) {
+            this.settings = settings;
             this.dimension = dimension == null ? "" : dimension;
             this.selection = selection;
             this.cellSet = Set.copyOf(selection.cells());
@@ -139,8 +141,12 @@ public final class PaintMemory {
      * Returns true if footprint membership or recency order changed.
      */
     public boolean record(String dimension, PaintSelection selection) {
+        return record(dimension, selection, new CompoundTag());
+    }
+
+    boolean record(String dimension, PaintSelection selection, CompoundTag settings) {
         if (selection == null || selection.cells().isEmpty()) return false;
-        Entry next = new Entry(dimension, selection);
+        Entry next = new Entry(dimension, selection, settings);
         int existingIndex = -1;
         for (int i = 0; i < entries.size(); i++) {
             if (entries.get(i).sameFootprint(next)) {
@@ -175,10 +181,10 @@ public final class PaintMemory {
         int index = findIndex(dimension, face, pos, growthBacking, creative, limit);
         if (index < 0) return null;
         Entry entry = entries.get(index);
-        if (index == 0) return new RecallResult(entry.selection, false);
+        if (index == 0) return new RecallResult(entry.selection, false, entry.settings.copy());
         entries.remove(index);
         entries.add(0, entry);
-        return new RecallResult(entry.selection, true);
+        return new RecallResult(entry.selection, true, entry.settings.copy());
     }
 
     private int findIndex(String dimension, Direction face, BlockPos pos, BlockPos growthBacking,
@@ -228,7 +234,7 @@ public final class PaintMemory {
                 }
             }
             if (updated != null && !updated.isEmpty()) {
-                entries.set(i, new Entry(entry.dimension, entry.selection.afterPaint(updated)));
+                entries.set(i, new Entry(entry.dimension, entry.selection.afterPaint(updated), entry.settings));
                 anyUpdated = true;
             }
         }
@@ -247,6 +253,20 @@ public final class PaintMemory {
         }
     }
 
+    /** The locked selection is always the promoted entry. Scrolling only changes
+     * its small settings tag, without re-encoding up to 100 lists of cells. */
+    void updateSettings(PaintSelection lock, CompoundTag settings, CompoundTag playerData) {
+        if (entries.isEmpty() || entries.get(0).selection != lock) return;
+        Entry active = entries.get(0);
+        if (settings.equals(active.settings)) return;
+        active.settings = settings;
+        if (playerData == null || lock.cells().size() > MAX_SAVED_WALL_CELLS) return;
+        Compat.getList(playerData, PaintService.MEMORY_HISTORY_KEY)
+                .filter(list -> !list.isEmpty())
+                .flatMap(list -> Compat.getListCompound(list, 0))
+                .ifPresent(item -> item.put("Settings", settings.copy()));
+    }
+
     public void save(CompoundTag playerData) {
         if (playerData == null) return;
         playerData.remove(PaintService.MEMORY_DATA_KEY);
@@ -260,6 +280,7 @@ public final class PaintMemory {
             CompoundTag item = new CompoundTag();
             item.putString("Dimension", entry.dimension);
             item.put("Selection", entry.selection.encode());
+            item.put("Settings", entry.settings.copy());
             list.add(item);
             savedCells += cellCount;
         }
@@ -318,6 +339,7 @@ public final class PaintMemory {
         }
         PaintSelection selection = PaintSelection.decode(selectionTag);
         if (selection == null || selection.cells().isEmpty()) return null;
-        return new Entry(Compat.getString(data, "Dimension").orElse(""), selection);
+        return new Entry(Compat.getString(data, "Dimension").orElse(""), selection,
+                Compat.getCompound(data, "Settings").map(CompoundTag::copy).orElseGet(CompoundTag::new));
     }
 }

@@ -139,6 +139,8 @@ Press {key:palette_menu} with the Paintbrush to edit the live preview. The brush
 
 Automatic matching starts with up to three blocks. At 144 selected blocks it expands to five when enough close matches are available. Each row shows the block and how many you need. Click a row to swap it, + to add a block, or - to remove one. You can keep one to five blocks.
 
+When swapping, look above the selected block for lighter shades and below it for darker shades. The closest shades sit next to the selected block. Other hues follow in a separate group. Search by name to choose from all eligible blocks.
+
 Original matches right-click and scroll. Darker favors the darkest shade in the preview sooner. Choose a pattern, then use Shuffle to move the pattern around. Choose Use mix to keep your edits. Escape discards the draft. Reset clears a saved mix and restores automatic matching.
 
 Use Pick Block (middle-click by default) to sample a block and open the sidebar. With a surface already selected, Pick Block adds another surface instead. Press {key:palette_menu} when you are ready to edit them together.
@@ -147,9 +149,9 @@ In Survival, the brush checks your inventory, carried shulker boxes and magic ba
 
 The brush can target a visible surface from the same distance as Chalk (40 blocks by default). It outlines connected, exposed blocks of the same type on the targeted face. Right-click to lock that area and preview its new textures. You can look away while adjusting it. Scroll to adjust Amount in steps of 5%, then right-click to paint. Use {key:clear_wand} to cancel.
 
-Aim at the same face of your last surface and right-click to reuse its outline, even after painting it with several materials. Shift + right-click finds a fresh surface from the block under your crosshair.
+Right-click a new surface to sample its colors and start with Original, Patches and the default intensity for its size. Right-click a remembered face to restore its outline and settings. Your last 100 surfaces are saved with your player in this world, including your block choices, pattern, shuffle, tone and intensity. Shift + right-click scans the surface again.
 
-A fresh brush starts in Texture. Small walls, floors and ceilings start at 20% Amount. Larger walls start lower to keep the texture subtle. Once you adjust Amount on a locked surface, the brush remembers your setting for later surfaces.
+A fresh brush starts in Texture. Small walls, floors and ceilings start at 20% Amount. Larger walls start lower to keep the texture subtle.
 
 Hold Alt and scroll to cycle the standard styles. Shadow darkens blocks beneath projecting beams or eaves. Runoff leaves trails under projecting edges. Ground Weathering follows nearby outdoor terrain. These wall treatments start at 35% Amount.
 
@@ -163,7 +165,7 @@ Carry the appropriate mining tool in Survival.
 
 Hold Shift and Alt while scrolling to choose advanced modes, including Random speckles, Organic Patches, Gradient and Organic Blend. Alt-scroll returns to the standard modes. Gradient uses the full extent of the locked surface along the chosen direction. Neighboring tones overlap in irregular patches. Choose Vertical Gradient or Horizontal Gradient in the sidebar. Amount controls how much of the surface the brush covers.
 
-Use Organic Blend for broad patches of related tones on walls, floors or ceilings. After locking the surface, scroll to change patch size from 6 to 18 blocks. Shift-scroll changes blend strength in steps of 5%. Each brush starts at 9 blocks and 35% and remembers both settings.
+Use Organic Blend for broad patches of related tones on walls, floors or ceilings. After locking the surface, scroll to change patch size from 6 to 18 blocks. Shift-scroll changes blend strength in steps of 5%. Each new surface starts at 9 blocks and 35%.
 
 In advanced wall treatments, lock the surface and scroll to change how far the effect reaches. Shift-scroll adjusts its strength.
 

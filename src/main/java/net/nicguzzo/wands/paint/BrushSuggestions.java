@@ -135,30 +135,61 @@ public final class BrushSuggestions {
         });
     }
 
-    private List<Block> similarSwaps(BrushMix mix, int role, boolean inventoryOnly) {
+    public record Swaps(List<Block> lighter, List<Block> same, List<Block> darker, List<Block> other) {}
+
+    public int swatchColor(Block block) {
+        Face face = faces.get(block);
+        return face == null ? 0 : 0xff000000 | Pigments.rgb(face);
+    }
+
+    // Compare chromaticity independently of lightness. For near-neutral blocks the
+    // hue angle is unstable, so keep only other near-neutrals on the shade scale.
+    private static boolean sameHue(Face base, Face face, double chromaDistance) {
+        double baseChroma = Math.hypot(base.a(), base.b());
+        double chroma = Math.hypot(face.a(), face.b());
+        if (baseChroma < .025) return chroma < .025 && chromaDistance <= .025;
+        if (chroma < .015 || chromaDistance > .045) return false;
+        double dot = base.a() * face.a() + base.b() * face.b();
+        return dot >= Math.cos(Math.toRadians(18)) * baseChroma * chroma;
+    }
+
+    public Swaps swaps(BrushMix mix, int role, boolean inventoryOnly, String query) {
         Block selected = role < mix.blocks().size() ? mix.blocks().get(role) : mix.main();
-        Face reference = faces.get(selected);
-        if (reference == null && selected == main) reference = Pigments.appearance(sample, normal);
-        return availableSwaps(ranked(reference), mix, inventoryOnly);
-    }
-
-    private List<Block> availableSwaps(List<Block> candidates, BrushMix mix, boolean inventoryOnly) {
+        Face measured = faces.get(selected);
+        Face base = measured == null && selected == main ? Pigments.appearance(sample, normal) : measured;
         Set<Block> used = new HashSet<>(mix.blocks());
-        return candidates.stream().filter(block -> !used.contains(block) && (!inventoryOnly || count(block) > 0)).toList();
-    }
-
-    public boolean hasSimilarSwaps(BrushMix mix, int role, boolean inventoryOnly) {
-        return !similarSwaps(mix, role, inventoryOnly).isEmpty();
-    }
-
-    public List<Block> swaps(BrushMix mix, int role, boolean inventoryOnly, String query) {
-        List<Block> candidates = similarSwaps(mix, role, inventoryOnly);
-        if (candidates.isEmpty()) candidates = availableSwaps(catalog, mix, inventoryOnly);
         String needle = query.strip().toLowerCase(Locale.ROOT);
-        return candidates.stream()
-                .filter(block -> needle.isEmpty()
-                        || block.getName().getString().toLowerCase(Locale.ROOT).contains(needle)
-                        || Compat.getBlockId(block).contains(needle))
-                .toList();
+        var lighter = new ArrayList<Block>();
+        var same = new ArrayList<Block>();
+        var darker = new ArrayList<Block>();
+        var other = new ArrayList<Block>();
+        for (Block block : catalog) {
+            if (used.contains(block) || inventoryOnly && count(block) == 0) continue;
+            // Explicit name searches can reach the whole eligible catalog, even
+            // blocks without measured textures. Never silently use it as a fallback.
+            if (!needle.isEmpty()) {
+                if (block.getName().getString().toLowerCase(Locale.ROOT).contains(needle)
+                        || Compat.getBlockId(block).contains(needle)) other.add(block);
+                continue;
+            }
+            Face face = faces.get(block);
+            if (base == null || face == null || Math.abs(face.l() - base.l()) > .20) continue;
+            double chromaDistance = Math.hypot(face.a() - base.a(), face.b() - base.b());
+            if (sameHue(base, face, chromaDistance)) {
+                if (face.l() > base.l()) lighter.add(block);
+                else if (face.l() < base.l()) darker.add(block);
+                else same.add(block);
+            } else if (chromaDistance <= .08) other.add(block);
+        }
+        if (needle.isEmpty() && base != null) {
+            // Both sides read light to dark. The closest shades meet at the selected row.
+            var byLight = Comparator.comparingDouble((Block block) -> faces.get(block).l()).reversed()
+                    .thenComparingDouble(block -> faces.get(block).distanceTo(base));
+            lighter.sort(byLight);
+            same.sort(byLight);
+            darker.sort(byLight);
+            other.sort(Comparator.comparingDouble(block -> faces.get(block).distanceTo(base)));
+        }
+        return new Swaps(lighter, same, darker, other);
     }
 }

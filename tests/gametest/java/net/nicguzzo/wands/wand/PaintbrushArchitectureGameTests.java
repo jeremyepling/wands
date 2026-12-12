@@ -200,8 +200,8 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
             wall(level, first, width, height);
             for (int x = 0; x < width / 2; x++) set(level, first.east(x).above(height).north(), Blocks.SPRUCE_PLANKS);
             aimNorthFace(player, base.above());
-            press(player, WandKeys.PAINT_DISTRIBUTION);
             press(player, WandKeys.PAINT_SELECT);
+            press(player, WandKeys.PAINT_DISTRIBUTION);
             var lock = PlayerWand.get(player).paintLock;
             test.assertTrue(lock != null && lock.cells().size() == width * height && PaintStyle.current(player, brush) == PaintStyle.SHADOW,
                     "The enclosed and open sides of the wall must both be locked in simple Shadow");
@@ -371,13 +371,10 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
             set(level, occupied, Blocks.GLASS);
             level.setBlockAndUpdate(alreadyGrowing, existingLichen);
             aimNorthFace(player, anchor);
-            for (int i = 0; i < 3; i++) press(player, WandKeys.PAINT_DISTRIBUTION);
-            test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.GROUND,
-                    "The standard simple cycle should select mixed Ground without another finish control");
             press(player, WandKeys.PAINT_SELECT);
             var lock = wand.paintLock;
             test.assertTrue(lock != null && lock.face() == Direction.NORTH, "Expected a lock on the north-facing bricks");
-            for (int amount = 35; amount < 100; amount += 5) press(player, WandKeys.PAINT_INTENSITY_UP);
+            selectMixedGround(test, player);
             var plan = PaintService.plan(player, lock);
             long lichen = plan.values().stream().filter(state -> state.is(Blocks.GLOW_LICHEN)).count();
             long vines = plan.values().stream().filter(state -> state.is(Blocks.VINE)).count();
@@ -433,6 +430,7 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
             press(player, WandKeys.PAINT_SELECT);
             var creativeLock = wand.paintLock;
             test.assertTrue(creativeLock != null, "Restored workshop should lock again in Creative");
+            selectMixedGround(test, player);
             var creative = PaintService.plan(player, creativeLock);
             test.assertTrue(creative.values().stream().anyMatch(PaintbrushArchitectureGameTests::wallGrowth)
                             && creative.values().stream().anyMatch(PaintbrushArchitectureGameTests::mossPigment),
@@ -467,6 +465,15 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
             }
             PlayerWand.remove_player(player);
         }
+    }
+
+    private static void selectMixedGround(GameTestHelper test, ServerPlayer player) {
+        for (int i = 0; i < 3; i++) press(player, WandKeys.PAINT_DISTRIBUTION);
+        test.assertTrue(PaintStyle.current(player, player.getMainHandItem()) == PaintStyle.GROUND,
+                "The standard simple cycle should select mixed Ground without another finish control");
+        for (int amount = 35; amount < 100; amount += 5) press(player, WandKeys.PAINT_INTENSITY_UP);
+        test.assertTrue(PaintStyle.GROUND.amount(player.getMainHandItem()) == 100,
+                "The locked Ground preview should reach full intensity");
     }
 
     private static boolean wallGrowth(BlockState state) {

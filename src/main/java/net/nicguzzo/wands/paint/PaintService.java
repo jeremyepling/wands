@@ -184,17 +184,17 @@ public final class PaintService {
     private static void remember(ServerPlayer player, Wand wand, PaintSelection selection) {
         String dimension = ChalkService.dimension(Compat.player_level(player));
         PaintMemory history = memory(wand);
-        if (history.record(dimension, selection)) {
+        if (history.record(dimension, selection, settings(player.getMainHandItem()))) {
             wand.paintMemoryVersion++;
         }
         history.save(wand.player_data);
     }
 
     private static void selectFresh(ServerPlayer player, Wand wand, ItemStack brush, PaintbrushItem item, BlockHitResult hit) {
-        selectFresh(player, wand, brush, item, hit, false);
+        selectFresh(player, wand, brush, item, hit, false, !memory(wand).isEmpty());
     }
 
-    private static void selectFresh(ServerPlayer player, Wand wand, ItemStack brush, PaintbrushItem item, BlockHitResult hit, boolean sample) {
+    private static void selectFresh(ServerPlayer player, Wand wand, ItemStack brush, PaintbrushItem item, BlockHitResult hit, boolean sample, boolean resetSettings) {
         PaintSelection selection = target(player, sample ? null : wand.paintCorner, hit, sample);
         if (selection != null && !selection.cells().isEmpty()) {
             wand.paintBrush = brush;
@@ -203,6 +203,7 @@ public final class PaintService {
                 wand.paintCorner = selection;
             } else {
                 wand.paintCorner = null;
+                if (resetSettings) restoreSettings(brush, new CompoundTag());
                 wand.paintLock = selection;
                 remember(player, wand, selection);
                 syncMemory(player, wand, item, selection);
@@ -221,6 +222,41 @@ public final class PaintService {
     }
 
     private static final String DARKER = "PaintDarker";
+
+    // Only paint settings belong to a surface. Leave selection controls, storage
+    // links, tool identity and other item data on the held brush.
+    private static final List<String> SURFACE_KEYS = surfaceKeys();
+
+    private static List<String> surfaceKeys() {
+        var keys = new ArrayList<>(List.of("PaintbrushMix", DARKER, INTENSITY, "PaintDistribution",
+                "PaintSimpleStyle", "PaintEffect", "PaintTextureWindow", "PaintBlendPatchSize", "PaintBlendStrength"));
+        for (PaintStyle style : PaintStyle.values()) {
+            keys.add("PaintAmount" + style.name());
+            keys.add("PaintStrength" + style.name());
+            keys.add("PaintReach" + style.name());
+        }
+        return List.copyOf(keys);
+    }
+
+    private static CompoundTag settings(ItemStack brush) {
+        CompoundTag data = Compat.getTags(brush);
+        CompoundTag settings = new CompoundTag();
+        for (String key : SURFACE_KEYS) {
+            var value = data.get(key);
+            if (value != null) settings.put(key, value.copy());
+        }
+        return settings;
+    }
+
+    private static void restoreSettings(ItemStack brush, CompoundTag settings) {
+        CompoundTag data = Compat.getTags(brush);
+        for (String key : SURFACE_KEYS) {
+            var value = settings.get(key);
+            if (value == null) data.remove(key);
+            else data.put(key, value.copy());
+        }
+        Compat.saveCustomData(brush, data);
+    }
 
     public static boolean darker(ItemStack brush) {
         return Compat.getBoolean(Compat.getTags(brush), DARKER).orElse(false);
@@ -481,7 +517,7 @@ public final class PaintService {
             }
             case PAINT_SAMPLE -> {
                 if (wand.paintLock == null && player.getAbilities().mayBuild && !WandsMod.config.disable_destroy_replace)
-                    selectFresh(player, wand, brush, item, targetHit(player, ChalkService.range()), true);
+                    selectFresh(player, wand, brush, item, targetHit(player, ChalkService.range()), true, true);
             }
             case PAINT_SELECT -> {
                 if (wand.paintLock != null) return;
@@ -506,10 +542,11 @@ public final class PaintService {
                     }
                     wand.paintBrush = brush;
                     wand.paintLevel = level;
+                    restoreSettings(brush, recalled.settings());
                     wand.paintLock = recalled.selection();
                     syncMemory(player, wand, item, recalled.selection());
                 } else {
-                    selectFresh(player, wand, brush, item, hit);
+                    selectFresh(player, wand, brush, item, hit, false, true);
                 }
             }
             case PAINT_REQUEST_MEMORY -> {
@@ -640,6 +677,8 @@ public final class PaintService {
     }
 
     public static void rememberPreview(ServerPlayer player, Wand wand) {
+        if (wand.paintLock != null)
+            memory(wand).updateSettings(wand.paintLock, settings(player.getMainHandItem()), wand.player_data);
         wand.paintExpected = wand.paintLock != null && observesGeometry(player, wand.paintLock)
                 ? plan(player, wand.paintLock) : null;
     }

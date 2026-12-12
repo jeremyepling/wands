@@ -58,9 +58,10 @@ public final class PaintbrushScreen extends Screen {
     private boolean darker;
     private BrushMix automatic;
     private int intensity, shownIntensity = -1, editing = -1, row;
-    private boolean inventory, comparing, collapsed, dragging, similar, patternOpen;
+    private boolean inventory, comparing, collapsed, dragging, patternOpen;
     private EditBox search;
-    private List<Block> choices = List.of();
+    private record PickerRow(String section, List<Block> blocks) {}
+    private final List<PickerRow> choices = new ArrayList<>();
     private int mx, my;
     private Component tip;
 
@@ -192,8 +193,29 @@ public final class PaintbrushScreen extends Screen {
     private void refreshChoices() {
         row = 0;
         if (editing < 0) return;
-        similar = suggestions.hasSimilarSwaps(rowsMix(), editing, inventory);
-        choices = suggestions.swaps(rowsMix(), editing, inventory, search.getValue());
+        choices.clear();
+        var rows = rowsMix();
+        var swaps = suggestions.swaps(rows, editing, inventory, search.getValue());
+        if (!search.getValue().isBlank()) {
+            addSection("results", swaps.other());
+            return;
+        }
+        addSection("lighter", swaps.lighter());
+        int anchor = choices.size();
+        Block selected = editing < rows.blocks().size() ? rows.blocks().get(editing) : rows.main();
+        choices.add(new PickerRow("selected", List.of(selected)));
+        addSection("same", swaps.same());
+        addSection("darker", swaps.darker());
+        addSection("other", swaps.other());
+        // Start near the selected block even when there are many lighter textures.
+        row = Math.max(0, Math.min(choices.size() - rows(), anchor - (rows()-1)/2));
+    }
+
+    private void addSection(String section, List<Block> blocks) {
+        if (blocks.isEmpty()) return;
+        if (!choices.isEmpty()) choices.add(new PickerRow(section, List.of()));
+        for (int i = 0; i < blocks.size(); i += COLS)
+            choices.add(new PickerRow(section, blocks.subList(i, Math.min(i + COLS, blocks.size()))));
     }
 
     private void choose(BrushMix value) {
@@ -369,24 +391,58 @@ public final class PaintbrushScreen extends Screen {
         //?}else{
         /*search.render(gui, mx, my, delta);
         *///?}
-        text(gui, label(similar ? "similar" : "eligible"), 10, 77, 132, MUTED);
+        if (choices.isEmpty()) {
+            text(gui, label("empty"), 10, 77, 132, MUTED);
+            preview(mix);
+            return;
+        }
+        int end = Math.min(choices.size(), row + rows());
+        PickerRow first = choices.get(row);
+        if (!first.blocks().isEmpty()) text(gui, label(first.section()), 10, 77, 132, MUTED);
         BrushMix hovered = mix;
-        for (int i = 0; i < rows()*COLS && i + row*COLS < choices.size(); i++) {
-            int x = 11 + i%COLS*CELL, y = 90 + i/COLS*CELL;
-            Block block = choices.get(i + row*COLS);
-            var blocks = new ArrayList<>(rowsMix().blocks());
-            if (editing == blocks.size()) blocks.add(block);
-            else blocks.set(editing, block);
-            BrushMix next = rowsMix().withBlocks(blocks);
-            if (button(gui, x, y, 20, 20, null, false, () -> { choose(next); edit(-1); })) {
-                hovered = next;
-                tip = block.getName();
+        for (int i = row; i < end; i++) {
+            PickerRow line = choices.get(i);
+            int y = 90 + (i-row)*CELL;
+            if (line.blocks().isEmpty()) {
+                text(gui, label(line.section()), 10, y+7, 132, MUTED);
+                continue;
             }
-            gui.item(block.asItem().getDefaultInstance(), x+2, y+2);
+            if (line.section().equals("selected")) {
+                Block block = line.blocks().get(0);
+                gui.fill(10, y, 142, y+20, 0xff565656);
+                gui.fill(10, y, 14, y+20, suggestions.swatchColor(block));
+                gui.item(block.asItem().getDefaultInstance(), 17, y+2);
+                text(gui, block.getName(), 37, y+6, 102, WHITE);
+                if (mx >= 10 && mx < 142 && my >= y && my < y+20) tip = block.getName();
+                continue;
+            }
+            for (int col = 0; col < line.blocks().size(); col++) {
+                Block block = line.blocks().get(col);
+                int x = 11 + col*CELL;
+                if (button(gui, x, y, 20, 20, null, false, () -> { choose(replace(block)); edit(-1); })) {
+                    hovered = replace(block);
+                    tip = block.getName();
+                }
+                gui.item(block.asItem().getDefaultInstance(), x+2, y+1);
+                gui.fill(x+1, y+17, x+19, y+19, suggestions.swatchColor(block));
+            }
         }
         preview(hovered);
-        if (choices.isEmpty()) text(gui, label("empty"), 10, 94, 132, WHITE);
-        else text(gui, label("range", row*COLS+1, Math.min(choices.size(), (row+rows())*COLS), choices.size()), 10, height-18, 132, MUTED);
+        if (choices.size() == 1 && first.section().equals("selected"))
+            text(gui, label("empty"), 10, 119, 132, MUTED);
+        if (choices.size() > rows()) {
+            int track = rows()*CELL;
+            gui.fill(139, 90, 142, 90+track, 0xff444444);
+            gui.fill(139, 90+row*track/choices.size(), 142, 90+end*track/choices.size(), HIGHLIGHT);
+            text(gui, label("scroll_shades"), 10, height-18, 132, MUTED);
+        }
+    }
+
+    private BrushMix replace(Block block) {
+        var blocks = new ArrayList<>(rowsMix().blocks());
+        if (editing == blocks.size()) blocks.add(block);
+        else blocks.set(editing, block);
+        return rowsMix().withBlocks(blocks);
     }
 
     private void text(GuiGraphicsExtractor gui, Component value, int x, int y, int w, int color) {
@@ -465,7 +521,7 @@ public final class PaintbrushScreen extends Screen {
         if (amount == 0) return false;
         int step = amount > 0 ? 1 : -1;
         if (editing >= 0 && x <= PANEL) {
-            row = Math.max(0, Math.min((choices.size()+COLS-1)/COLS - rows(), row-step));
+            row = Math.max(0, Math.min(choices.size() - rows(), row-step));
         } else {
             PaintStyle style = mix == null ? originalStyle : PaintStyle.TEXTURE;
             if (mix != null) style.setAmount(draft, intensity);
