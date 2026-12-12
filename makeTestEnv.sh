@@ -6,6 +6,47 @@
 #           PortableMC, Isolated Instances, Mod Compat Instances, Caching
 # ==============================================================================
 
+usage() {
+    cat <<'EOF'
+Usage: ./makeTestEnv.sh [options]
+
+Builds (or refreshes) the test instances listed in instances.json under ./test-env,
+downloads their dependencies, and generates launch-*.sh scripts.
+
+Options:
+  -h, --help             Show this help and exit.
+  --update-only          Fast mode. Only copy the freshly built mod jar into existing
+                         instances (and their guest/server copies). Skips dependency
+                         resolution, network access and launch-script generation.
+                         Use after rebuilding the mod. Instances never fully set up
+                         are skipped with a warning.
+  --instance <text>      Only process instances whose name contains <text>
+                         (case-insensitive), e.g. --instance 26.3-NeoForge.
+  --default-only         Only process the default instances (skip mod_compat_instances).
+  --mod-compat           Only process the mod_compat_instances.
+  --with-optional        Also download optional dependencies (JEI, OPAC, FTB Chunks, ...).
+  --with-guest           Generate a guest instance for every selected instance
+                         (normally only those with "with_guest" enabled) for LAN testing.
+  --generate-servers     Install and sync a local server for instances that define
+                         a server_installer_url (needs 'java' on PATH).
+  --force-update-deps    Ignore the API/jar caches and re-download all dependencies.
+
+Requirements: bash, jq, curl, and unzip or PowerShell (to extract PortableMC).
+Player names are read from test-env/test-env-config.json.
+
+Examples:
+  ./makeTestEnv.sh                                  Full setup of all instances
+  ./makeTestEnv.sh --update-only                    Quickly push the new build everywhere
+  ./makeTestEnv.sh --instance 26.3 --with-optional  Set up 26.3 instances with optional mods
+EOF
+}
+
+for arg in "$@"; do
+    case "$arg" in
+        -h|--help) usage; exit 0 ;;
+    esac
+done
+
 if ! command -v jq &> /dev/null; then
     echo "ERROR: 'jq' is not installed."
     exit 1
@@ -24,6 +65,7 @@ GENERATE_SERVERS=false
 MOD_COMPAT_ONLY=false
 DEFAULT_ONLY=false
 FORCE_WITH_GUEST=false
+UPDATE_ONLY=false
 INSTANCE_FILTER=""
 
 while [[ $# -gt 0 ]]; do
@@ -52,6 +94,10 @@ while [[ $# -gt 0 ]]; do
             FORCE_WITH_GUEST=true
             echo ">>> [FLAG] Generating guest instances for all selected instances..."
             ;;
+        --update-only)
+            UPDATE_ONLY=true
+            echo ">>> [FLAG] Fast mode: only copying the freshly built mod jar into existing instances..."
+            ;;
         --instance)
             if [[ -z "${2:-}" ]]; then
                 echo "ERROR: --instance requires a name/substring argument."
@@ -62,7 +108,7 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         *)
-            echo "WARNING: Unknown argument ignored: $1"
+            echo "WARNING: Unknown argument ignored: $1 (see --help)"
             ;;
     esac
     shift
@@ -156,10 +202,20 @@ download_launcher() {
 
     pushd "$TEST_ENV_DIR" >/dev/null
     if [[ "$FILE_NAME" == *.zip ]]; then
-        unzip -q -o "$FILE_NAME"
+        if command -v unzip &> /dev/null; then
+            unzip -q -o "$FILE_NAME" || { echo "ERROR: unzip failed to extract $FILE_NAME"; exit 1; }
+        elif command -v powershell.exe &> /dev/null; then
+            echo "  -> 'unzip' not found, falling back to PowerShell Expand-Archive..."
+            powershell.exe -NoProfile -Command "Expand-Archive -Force -Path '$FILE_NAME' -DestinationPath '.'" \
+                || { echo "ERROR: PowerShell failed to extract $FILE_NAME"; exit 1; }
+        else
+            echo "ERROR: Cannot extract $FILE_NAME: neither 'unzip' nor 'powershell.exe' is available."
+            echo "       Install unzip, or extract the archive into $TEST_ENV_DIR manually."
+            exit 1
+        fi
         rm -f "$FILE_NAME"
     elif [[ "$FILE_NAME" == *.tar.gz ]]; then
-        tar -xzf "$FILE_NAME"
+        tar -xzf "$FILE_NAME" || { echo "ERROR: tar failed to extract $FILE_NAME"; exit 1; }
         rm -f "$FILE_NAME"
     fi
 
@@ -180,6 +236,12 @@ download_launcher() {
         CMD_LAUNCHER="$TEST_ENV_DIR/portablemc"
     fi
     popd >/dev/null
+
+    if [ ! -f "$CMD_LAUNCHER" ]; then
+        echo "ERROR: portablemc was downloaded but '$CMD_LAUNCHER' was not found after extraction."
+        echo "       Check the contents of $TEST_ENV_DIR and place the executable there manually."
+        exit 1
+    fi
 }
 
 # ------------------------------------------------------------------------------
@@ -412,18 +474,18 @@ download_curseforge_dep() {
 # MAIN EXECUTION
 # ==============================================================================
 
-download_launcher
-echo ">>> Bootstrapping environments for player: $PLAYER_NAME using $CMD_LAUNCHER"
+if [ "$UPDATE_ONLY" = true ]; then
+    echo ">>> Updating built mod jar only (no dependency resolution, no network)"
+else
+    download_launcher
+    echo ">>> Bootstrapping environments for player: $PLAYER_NAME using $CMD_LAUNCHER"
+fi
 
-INSTANCE_COUNT=$(jq '. | length' "$INSTANCES_FILE")
-
-for (( i=0; i<$INSTANCE_COUNT; i++ )); do
-    NAME=$(jq -r ".[$i].name" "$INSTANCES_FILE")
-    INSTANCE_DIR=$(jq -r ".[$i].instance_dir // \"instances\"" "$INSTANCES_FILE")
-    WITH_GUEST=$(jq -r "if .[$i].with_guest == null then true else .[$i].with_guest end" "$INSTANCES_FILE")
-    GAME_VER=$(jq -r ".[$i].game_version" "$INSTANCES_FILE")
-    LOADER=$(jq -r ".[$i].loader" "$INSTANCES_FILE")
-    JAR_DIR=$(jq -r ".[$i].jar_dir" "$INSTANCES_FILE")
+# Read the basic fields of every instance with a single jq call (process spawns are
+# very slow on Windows). Fields are tab separated; none may be empty.
+i=-1
+while IFS=$'\t' read -r -u 3 NAME INSTANCE_DIR WITH_GUEST GAME_VER LOADER JAR_DIR; do
+    i=$((i+1))
 
     if [ "$MOD_COMPAT_ONLY" = true ] && [ "$INSTANCE_DIR" != "mod_compat_instances" ]; then
         continue
@@ -456,6 +518,8 @@ for (( i=0; i<$INSTANCE_COUNT; i++ )); do
     declare -A CURRENT_MANAGED_JARS=()
 
     # Copy newly compiled mod JAR
+    COMPILED_JAR=""
+    MOD_BASENAME=""
     if [ -d "$JAR_DIR" ]; then
         COMPILED_JAR=$(ls -t "$JAR_DIR"/*.jar 2>/dev/null | grep -Ev "sources|javadoc|dev|slim" | head -n 1)
         if [ -n "$COMPILED_JAR" ] && [ -f "$COMPILED_JAR" ]; then
@@ -464,6 +528,31 @@ for (( i=0; i<$INSTANCE_COUNT; i++ )); do
             cp "$COMPILED_JAR" "$MODS_DIR/"
             echo "  -> Copied your mod: $(basename "$COMPILED_JAR")"
         fi
+    fi
+
+    # Fast mode: sync only the built jar to guest/server copies, skip everything else
+    if [ "$UPDATE_ONLY" = true ]; then
+        if [ -z "$MOD_BASENAME" ]; then
+            echo "  -> No built jar found in $JAR_DIR, skipping."
+            continue
+        fi
+        if [ ! -f "$TEST_ENV_DIR/launch-$NAME.sh" ]; then
+            echo "  -> WARNING: Instance was never fully set up. Run without --update-only first."
+            continue
+        fi
+        GUEST_MODS_DIR="$TEST_ENV_DIR/$INSTANCE_DIR/$NAME-guest/.minecraft/mods"
+        if [ -d "$GUEST_MODS_DIR" ]; then
+            rm -f "$GUEST_MODS_DIR"/${MOD_BASENAME}*.jar
+            cp "$COMPILED_JAR" "$GUEST_MODS_DIR/"
+            echo "  -> Updated guest copy"
+        fi
+        SERVER_MODS_DIR="$TEST_ENV_DIR/servers/$NAME/mods"
+        if [ -d "$SERVER_MODS_DIR" ]; then
+            rm -f "$SERVER_MODS_DIR"/${MOD_BASENAME}*.jar
+            cp "$COMPILED_JAR" "$SERVER_MODS_DIR/"
+            echo "  -> Updated server copy"
+        fi
+        continue
     fi
 
     # Download Modrinth Dependencies (Required, recursive)
@@ -649,6 +738,13 @@ EOF
         fi
     fi
 
-done
+done 3< <(jq -r '.[] | [
+    (.name // "null"),
+    (.instance_dir // "instances"),
+    (if .with_guest == null then true else .with_guest end | tostring),
+    (.game_version // "null"),
+    (.loader // "null"),
+    (.jar_dir // "null")
+] | @tsv' "$INSTANCES_FILE" | tr -d '\r')
 
 echo -e "\n>>> Test environment setup complete!"

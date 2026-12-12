@@ -224,19 +224,23 @@ public class InventoryManager {
         }
         return count;
     }
-    // Counting and consuming walk the same slots, starting with the offhand.
+    // Counting and consuming walk the same slots, ending with the offhand: the offhand is spent
+    // only after the inventory and external storage, so the selected block stays in hand.
     void accountMaterials(Wand wand, boolean consume) {
-        visitStorage(wand, wand.player.getOffhandItem(), consume,
-                replacement -> wand.player.setItemInHand(InteractionHand.OFF_HAND, replacement));
         for (int i = 0; i < 36; i++) {
             int slot = i;
-            visitStorage(wand, player_inv.getItem(slot), consume,
+            visitStorage(wand, player_inv.getItem(slot), consume, false,
                     replacement -> player_inv.setItem(slot, replacement));
         }
+        visitStorage(wand, wand.player.getOffhandItem(), consume, true,
+                replacement -> wand.player.setItemInHand(InteractionHand.OFF_HAND, replacement));
     }
 
     private List<SophisticatedBackpacks.Source> backpacks(Wand wand) {
-        if (backpacks == null) backpacks = SophisticatedBackpacks.open(wand.player);
+        if (backpacks == null) {
+            backpacks = SophisticatedBackpacks.open(wand.player,
+                    WandProps.getFlag(wand.wand_stack, WandProps.Flag.BACKPACK_MAGIC_BAGS));
+        }
         return backpacks;
     }
 
@@ -244,9 +248,11 @@ public class InventoryManager {
         MaterialSource linkedStorage = null;
         for (var entry : wand.block_accounting.entrySet()) {
             var count = entry.getValue();
-            if (count.needed <= count.in_player) continue;
+            // The offhand is spent last, so external storage covers what the rest of the inventory cannot.
+            long inventory = count.in_player - count.in_offhand;
+            if (count.needed <= inventory) continue;
             var material = entry.getKey().getDefaultInstance();
-            int shortfall = (int) (count.needed - count.in_player);
+            int shortfall = (int) (count.needed - inventory);
             for (var backpack : backpacks(wand)) {
                 shortfall -= countSource(count, backpack, material, shortfall);
                 if (shortfall == 0) break;
@@ -305,13 +311,13 @@ public class InventoryManager {
         }
     }
 
-    private void visitStorage(Wand wand, ItemStack stack, boolean consume,
+    private void visitStorage(Wand wand, ItemStack stack, boolean consume, boolean offhand,
                               java.util.function.Consumer<ItemStack> replace) {
         if (WandUtils.is_shulker(stack)) {
             List<ItemStack> slots = Compat.get_shulker_contents(stack);
             boolean changed = false;
             for (int i = 0; i < slots.size(); i++) {
-                ItemStack result = accountStack(wand, slots.get(i), consume);
+                ItemStack result = accountStack(wand, slots.get(i), consume, offhand);
                 if (result != null) {
                     slots.set(i, result);
                     changed = true;
@@ -319,12 +325,12 @@ public class InventoryManager {
             }
             if (changed) Compat.set_shulker_contents(stack, slots);
         } else {
-            ItemStack result = accountStack(wand, stack, consume);
+            ItemStack result = accountStack(wand, stack, consume, offhand);
             if (result != null && result != stack) replace.accept(result);
         }
     }
 
-    private ItemStack accountStack(Wand wand, ItemStack stack, boolean consume) {
+    private ItemStack accountStack(Wand wand, ItemStack stack, boolean consume, boolean offhand) {
         if (stack.isEmpty()) return null;
         boolean bag = WandUtils.is_magicbag(stack);
         if (!bag && !Compat.has_no_custom_data(stack)) return null;
@@ -332,7 +338,9 @@ public class InventoryManager {
         BlockAccounting count = wand.block_accounting.get(item);
         if (count == null) return null;
         if (!consume) {
-            count.in_player += bag ? MagicBagItem.getTotal(stack) : stack.getCount();
+            long amount = bag ? MagicBagItem.getTotal(stack) : stack.getCount();
+            count.in_player += amount;
+            if (offhand) count.in_offhand += amount;
             return null;
         }
         ItemStack replacement = consume_item(count, stack);
