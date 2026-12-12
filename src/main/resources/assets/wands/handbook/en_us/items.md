@@ -139,7 +139,7 @@ Press {key:palette_menu} with the Paintbrush to edit the live preview. The brush
 
 Automatic matching starts with up to three blocks. At 144 selected blocks it expands to five when enough close matches are available. Each row shows the block and how many you need. Click a row to swap it, + to add a block, or - to remove one. You can keep one to five blocks.
 
-When swapping, look above the selected block for lighter shades and below it for darker shades. The closest shades sit next to the selected block. Other hues follow in a separate group. Search by name to choose from all eligible blocks.
+When swapping, browse one grid of shades from light to dark. A white outline marks the selected block. Other hues start with the nearest colors. A checkmark means the block is already in your mix. Remove it from the mix before adding it to a different row. Search by name to choose from all eligible blocks.
 
 Original matches right-click and scroll. Darker favors the darkest shade in the preview sooner. Choose a pattern, then use Shuffle to move the pattern around. Choose Use mix to keep your edits. Escape discards the draft. Reset clears a saved mix and restores automatic matching.
 

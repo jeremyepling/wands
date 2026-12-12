@@ -377,15 +377,14 @@ public class PaintbrushGameTests implements FabricGameTest {
             test.assertTrue(swaps.other().stream().noneMatch(block ->
                             swaps.lighter().contains(block) || swaps.same().contains(block) || swaps.darker().contains(block)),
                     "Other candidates must be distinct from the primary tone groups");
-            test.assertTrue(List.of(swaps.lighter(), swaps.same(), swaps.darker(), swaps.other()).stream()
-                            .noneMatch(group -> group.contains(Blocks.RED_WOOL)),
+            test.assertTrue(!swapContains(swaps, Blocks.RED_WOOL),
                     "Red wool must not appear in an unfiltered stone brick swap group");
             for (var group : List.of(swaps.lighter(), swaps.same(), swaps.darker())) {
                 double previous = Double.POSITIVE_INFINITY;
                 for (var block : group) {
                     double lightness = measuredLightness(block, selection);
-                    test.assertTrue(!mix.blocks().contains(block) && lightness <= previous,
-                            "Each swap group must exclude the current mix and descend in measured lightness");
+                    test.assertTrue(block != Blocks.STONE_BRICKS && lightness <= previous,
+                            "Each tone group must omit the selected reference and descend in measured lightness");
                     previous = lightness;
                 }
             }
@@ -421,7 +420,89 @@ public class PaintbrushGameTests implements FabricGameTest {
     }
 
     private static double measuredLightness(Block block, PaintSelection selection) {
-        return Pigments.appearance(block.withPropertiesOf(selection.anchorState()), selection.face()).l();
+        return measuredFace(block, selection).l();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void brushSwapPickerAdaptsToMeasuredWoolFaceColors(GameTestHelper test) {
+        var level = test.getLevel();
+        var base = test.absolutePos(new BlockPos(1, 34, 4));
+        try {
+            var white = Blocks.WHITE_WOOL.defaultBlockState();
+            level.setBlockAndUpdate(base, white);
+            var whiteFace = PaintSelection.corner(level, base, Direction.NORTH);
+            var whiteMix = new BrushMix(List.of(Blocks.WHITE_WOOL, Blocks.CALCITE), 0, 0, 431, BrushMix.Pattern.PATCHES);
+            var whiteSuggestions = new BrushSuggestions(level, whiteFace, white, Map.of());
+            var whiteSwaps = whiteSuggestions.swaps(whiteMix, 0, false, "");
+            test.assertTrue(List.of(whiteSwaps.lighter(), whiteSwaps.same(), whiteSwaps.darker()).stream()
+                            .anyMatch(group -> group.contains(Blocks.CALCITE)),
+                    "Calcite must remain a related white wool option even when another row already uses it");
+            test.assertTrue(whiteSwaps.darker().contains(Blocks.BONE_BLOCK) && !swapContains(whiteSwaps, Blocks.WHITE_WOOL),
+                    "The north-facing white wool scale should show the darker bone side and omit its selected reference");
+            test.assertTrue(whiteSwaps.darker().contains(Blocks.LIGHT_GRAY_WOOL),
+                    "The widened darker scale for white wool should include light gray wool");
+            test.assertTrue(whiteSuggestions.swaps(whiteMix, 0, false, "calcite").other().contains(Blocks.CALCITE)
+                            && whiteSuggestions.swaps(whiteMix, 0, false, "white wool").other().contains(Blocks.WHITE_WOOL),
+                    "Name search must find both another row's material and the selected reference");
+            var stockedWhite = new BrushSuggestions(level, whiteFace, white, Map.of(Items.CALCITE, 1));
+            var stockedSwaps = stockedWhite.swaps(whiteMix, 0, true, "");
+            test.assertTrue(List.of(stockedSwaps.lighter(), stockedSwaps.same(), stockedSwaps.darker(), stockedSwaps.other()).stream()
+                            .flatMap(List::stream).toList().equals(List.of(Blocks.CALCITE))
+                            && stockedWhite.swaps(whiteMix, 0, true, "calcite").other().contains(Blocks.CALCITE)
+                            && stockedWhite.swaps(whiteMix, 0, true, "white wool").other().isEmpty(),
+                    "Inventory mode must keep the stocked Calcite and filter unstocked blocks from normal results and name search");
+
+            record WoolTone(Block wool, Block darker, Block unrelated) {}
+            var tones = List.of(
+                    new WoolTone(Blocks.YELLOW_WOOL, Blocks.YELLOW_TERRACOTTA, Blocks.BLUE_WOOL),
+                    new WoolTone(Blocks.ORANGE_WOOL, Blocks.ORANGE_TERRACOTTA, Blocks.BLUE_WOOL),
+                    new WoolTone(Blocks.RED_WOOL, Blocks.RED_TERRACOTTA, Blocks.BLUE_WOOL),
+                    new WoolTone(Blocks.GREEN_WOOL, Blocks.GREEN_TERRACOTTA, Blocks.MAGENTA_WOOL),
+                    new WoolTone(Blocks.BLUE_WOOL, Blocks.LAPIS_BLOCK, Blocks.YELLOW_WOOL));
+            for (var tone : tones) {
+                var source = tone.wool().defaultBlockState();
+                level.setBlockAndUpdate(base, source);
+                var selection = PaintSelection.corner(level, base, Direction.NORTH);
+                var mix = whiteMix.withBlocks(List.of(tone.wool()));
+                var swaps = new BrushSuggestions(level, selection, source, Map.of()).swaps(mix, 0, false, "");
+                test.assertTrue(swaps.darker().contains(tone.darker()) && !swapContains(swaps, tone.unrelated()),
+                        Compat.getBlockId(tone.wool()) + " should offer " + Compat.getBlockId(tone.darker())
+                                + " as a darker shade and omit " + Compat.getBlockId(tone.unrelated()));
+                if (tone.wool() == Blocks.ORANGE_WOOL) {
+                    test.assertTrue(swaps.darker().contains(Blocks.BROWN_WOOL),
+                            "The widened darker scale for orange wool should include brown wool");
+                }
+                if (tone.wool() == Blocks.YELLOW_WOOL) {
+                    test.assertTrue(swaps.darker().contains(Blocks.HAY_BLOCK), "Yellow wool should offer the darker hay side");
+                    test.assertTrue(swaps.other().size() >= 2, "Yellow wool should offer multiple neighboring hues");
+                    var reference = measuredFace(tone.wool(), selection);
+                    double previous = 0;
+                    for (var block : swaps.other()) {
+                        double delta = hueDistance(reference, measuredFace(block, selection));
+                        test.assertTrue(delta + 1e-12 >= previous, "Neighboring hues must be ordered by absolute OKLab hue angle");
+                        previous = delta;
+                    }
+                }
+            }
+            test.succeed();
+        } finally {
+            level.setBlockAndUpdate(base, Blocks.AIR.defaultBlockState());
+        }
+    }
+
+    private static boolean swapContains(BrushSuggestions.Swaps swaps, Block block) {
+        return List.of(swaps.lighter(), swaps.same(), swaps.darker(), swaps.other(), swaps.remainingMix()).stream()
+                .anyMatch(group -> group.contains(block));
+    }
+
+    private static Pigments.Face measuredFace(Block block, PaintSelection selection) {
+        return Pigments.appearance(block.withPropertiesOf(selection.anchorState()), selection.face());
+    }
+
+    private static double hueDistance(Pigments.Face reference, Pigments.Face candidate) {
+        double referenceAngle = Math.atan2(reference.b(), reference.a());
+        double candidateAngle = Math.atan2(candidate.b(), candidate.a());
+        return Math.abs(Math.IEEEremainder(candidateAngle - referenceAngle, 2 * Math.PI));
     }
 
     @GameTest(template = EMPTY_STRUCTURE)

@@ -62,7 +62,7 @@ public final class PaintbrushScreen extends Screen {
     private EditBox search;
     private record PickerRow(String section, List<Block> blocks) {}
     private final List<PickerRow> choices = new ArrayList<>();
-    private int mx, my;
+    private int mx, my, tipX;
     private Component tip;
 
     public PaintbrushScreen(PaintSelection selection, int slot, Player player, BlockState sampled,
@@ -200,15 +200,22 @@ public final class PaintbrushScreen extends Screen {
             addSection("results", swaps.other());
             return;
         }
-        addSection("lighter", swaps.lighter());
-        int anchor = choices.size();
-        Block selected = editing < rows.blocks().size() ? rows.blocks().get(editing) : rows.main();
-        choices.add(new PickerRow("selected", List.of(selected)));
-        addSection("same", swaps.same());
-        addSection("darker", swaps.darker());
-        addSection("other", swaps.other());
+        var shades = new ArrayList<>(swaps.lighter());
+        int anchor = shades.size() / COLS;
+        shades.add(referenceBlock());
+        shades.addAll(swaps.same());
+        shades.addAll(swaps.darker());
+        addSection("shades", shades);
+        var other = new ArrayList<>(swaps.other());
+        other.addAll(swaps.remainingMix());
+        addSection("other", other);
         // Start near the selected block even when there are many lighter textures.
         row = Math.max(0, Math.min(choices.size() - rows(), anchor - (rows()-1)/2));
+    }
+
+    private Block referenceBlock() {
+        var mix = rowsMix();
+        return editing < mix.blocks().size() ? mix.blocks().get(editing) : mix.main();
     }
 
     private void addSection(String section, List<Block> blocks) {
@@ -254,6 +261,7 @@ public final class PaintbrushScreen extends Screen {
         my = y;
         hits.clear();
         tip = null;
+        tipX = mx;
         if (collapsed) {
             button(gui, 4, 4, 18, 18, Compat.literal(">"), false, () -> collapsed = false);
             return;
@@ -282,7 +290,7 @@ public final class PaintbrushScreen extends Screen {
         text(gui, Compat.translatable("palette.wands.inventory"), 75, 10, 53, WHITE);
         if (editing < 0) overview(gui);
         else picker(gui, delta);
-        if (tip != null) Compat.renderComponentTooltip(gui, font, List.of(tip), mx, my);
+        if (tip != null) Compat.renderComponentTooltip(gui, font, List.of(tip), tipX, my);
     }
 
     //?if >=1.21.1 <26.1 {
@@ -398,7 +406,11 @@ public final class PaintbrushScreen extends Screen {
         }
         int end = Math.min(choices.size(), row + rows());
         PickerRow first = choices.get(row);
-        if (!first.blocks().isEmpty()) text(gui, label(first.section()), 10, 77, 132, MUTED);
+        Block reference = referenceBlock();
+        if (!first.blocks().isEmpty()) {
+            Component heading = first.section().equals("shades") ? reference.getName() : label(first.section());
+            text(gui, heading, 10, 77, 132, MUTED);
+        }
         BrushMix hovered = mix;
         for (int i = row; i < end; i++) {
             PickerRow line = choices.get(i);
@@ -407,34 +419,43 @@ public final class PaintbrushScreen extends Screen {
                 text(gui, label(line.section()), 10, y+7, 132, MUTED);
                 continue;
             }
-            if (line.section().equals("selected")) {
-                Block block = line.blocks().get(0);
-                gui.fill(10, y, 142, y+20, 0xff565656);
-                gui.fill(10, y, 14, y+20, suggestions.swatchColor(block));
-                gui.item(block.asItem().getDefaultInstance(), 17, y+2);
-                text(gui, block.getName(), 37, y+6, 102, WHITE);
-                if (mx >= 10 && mx < 142 && my >= y && my < y+20) tip = block.getName();
-                continue;
-            }
             for (int col = 0; col < line.blocks().size(); col++) {
                 Block block = line.blocks().get(col);
                 int x = 11 + col*CELL;
-                if (button(gui, x, y, 20, 20, null, false, () -> { choose(replace(block)); edit(-1); })) {
+                boolean used = rowsMix().blocks().contains(block);
+                if (used) {
+                    gui.fill(x, y, x+20, y+20, block == reference ? WHITE : 0xff626262);
+                    gui.fill(x+1, y+1, x+19, y+19, block == reference ? 0xff686868 : 0xff363636);
+                    if (mx >= x && mx < x+20 && my >= y && my < y+20) {
+                        tipX = x+20;
+                        tip = label("used", block.getName());
+                    }
+                } else if (button(gui, x, y, 20, 20, null, false, () -> { choose(replace(block)); edit(-1); })) {
+                    tipX = x+20;
                     hovered = replace(block);
                     tip = block.getName();
                 }
                 gui.item(block.asItem().getDefaultInstance(), x+2, y+1);
                 gui.fill(x+1, y+17, x+19, y+19, suggestions.swatchColor(block));
+                if (used) drawCheck(gui, x+11, y);
             }
         }
         preview(hovered);
-        if (choices.size() == 1 && first.section().equals("selected"))
+        if (choices.size() == 1 && first.section().equals("shades") && first.blocks().size() == 1)
             text(gui, label("empty"), 10, 119, 132, MUTED);
         if (choices.size() > rows()) {
             int track = rows()*CELL;
             gui.fill(139, 90, 142, 90+track, 0xff444444);
             gui.fill(139, 90+row*track/choices.size(), 142, 90+end*track/choices.size(), HIGHLIGHT);
             text(gui, label("scroll_shades"), 10, height-18, 132, MUTED);
+        }
+    }
+
+    private static void drawCheck(GuiGraphicsExtractor gui, int x, int y) {
+        gui.fill(x, y, x+9, y+9, 0xff171717);
+        for (int dx = 1; dx <= 7; dx++) {
+            int top = y + 6 - Math.abs(dx - 3);
+            gui.fill(x+dx, top, x+dx+1, top+2, WHITE);
         }
     }
 
