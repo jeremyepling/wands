@@ -13,6 +13,7 @@
     "DropExperienceBlockAccessor"
   ],
   "client": [
+    "ChalkInputMixin",
     "KeyMappingAccessor",
     "ItemRendererMixin",
     "LevelRendererMixin"

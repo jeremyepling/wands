@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "equipment",
+  "ingredients": [
+    "minecraft:bone_meal",
+    "minecraft:clay_ball"
+  ],
+  "result": {
+    "id": "wands:chalk",
+    "count": 1
+  }
+}

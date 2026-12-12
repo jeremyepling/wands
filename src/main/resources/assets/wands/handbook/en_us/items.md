@@ -2,9 +2,33 @@
 
 Building Wands includes supporting items designed for complex survival and creative workflows.
 
+- [Chalk](#chalk)
 - [Palette](#palette) — multi-block patterns & vertical gradients
 - [Blueprints](#blueprints) — save, share, and remap copied builds
 - [Magic Bags & Shulkers](#magic-bags) — portable bulk storage
+
+---
+
+## Chalk {#chalk}
+
+```spotlight
+item: wands:chalk
+title: Chalk
+subtitle: Sketch level foundations, paths, and walls directly in the world.
+```
+
+Hold Chalk in your main hand and right-click a surface to start. Right-click to add corners. Aim at the first point and right-click to close the outline. Shift + right-click or {key:clear_wand} finishes an open guide. Aim at either end to resume it. Hold Alt to place without snapping.
+
+Left-click a guide to erase an edge. Shift + left-click erases the entire drawing. Use {key:wand_undo} to undo the latest edit.
+
+Equip a wand with the Place action. Aim along a guide to build a line, or aim inside a closed outline to fill it. Use {key:m_dec} and {key:m_inc} while aiming at an edge to set wall height. Hold Ctrl to use the wand’s ordinary selection over a guide. Your wand’s reach and material limits still apply.
+
+Each committed stroke uses one of Chalk’s 4,096 durability points in Survival. Your private guides stay saved when you switch tools. Only Chalk and compatible building tools show them.
+
+```recipe
+id: wands:chalk
+title: Chalk Recipe
+```
 
 ---
 

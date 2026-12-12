@@ -203,6 +203,9 @@ public class WandsConfig {
     public int magic_bag_1_limit = def_magic_bag_1_limit;
     public int magic_bag_2_limit = def_magic_bag_2_limit;
 
+    // Maximum server-authoritative chalk targeting distance in blocks (1–128).
+    public int chalk_reach = 40;
+
     //Client options
     public float wand_mode_display_x_pos = 100.0f;
     public float wand_mode_display_y_pos = 100.0f;

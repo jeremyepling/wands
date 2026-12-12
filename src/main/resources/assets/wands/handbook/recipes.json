@@ -1,5 +1,11 @@
 {
   "recipes": {
+    "wands:chalk": {
+      "output": "wands:chalk",
+      "count": 1,
+      "pattern": ["BC"],
+      "key": {"B": "minecraft:bone_meal", "C": "minecraft:clay_ball"}
+    },
     "wands:wooden_wand": {
       "output": "wands:wooden_wand",
       "count": 1,

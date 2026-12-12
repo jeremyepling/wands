@@ -6,6 +6,8 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.Item;
 //?}
 import net.nicguzzo.wands.compat.RcId;
+import net.nicguzzo.wands.chalk.ChalkService;
+import net.nicguzzo.wands.items.ChalkItem;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import net.minecraft.server.level.ServerPlayer;
@@ -49,6 +51,7 @@ public class WandsMod {
     static public String diamond_wand_str = "diamond_wand";
     static public String netherite_wand_str = "netherite_wand";
     static public String creative_wand_str = "creative_wand";
+    static public final String chalk_str = "chalk";
     static public String palette_str = "palette";
     static public String blueprint_str = "blueprint";
     static public String magic_bag_1_str = "magic_bag_1";
@@ -64,6 +67,7 @@ public class WandsMod {
     static public RcId diamond_wand_id = RcId.fromNamespaceAndPath(MOD_ID,diamond_wand_str);
     static public RcId netherite_wand_id = RcId.fromNamespaceAndPath(MOD_ID,netherite_wand_str);
     static public RcId creative_wand_id = RcId.fromNamespaceAndPath(MOD_ID,creative_wand_str);
+    static public final RcId chalk_id = RcId.fromNamespaceAndPath(MOD_ID, chalk_str);
     static public RcId palette_id = RcId.fromNamespaceAndPath(MOD_ID,palette_str);
     static public RcId blueprint_id = RcId.fromNamespaceAndPath(MOD_ID,blueprint_str);
     static public RcId magic_bag_1_id = RcId.fromNamespaceAndPath(MOD_ID,magic_bag_1_str);
@@ -79,6 +83,7 @@ public class WandsMod {
     static public ResourceKey<Item> diamond_wand_key = ResourceKey.create(Registries.ITEM, diamond_wand_id.id());
     static public ResourceKey<Item> netherite_wand_key = ResourceKey.create(Registries.ITEM, netherite_wand_id.id());
     static public ResourceKey<Item> creative_wand_key = ResourceKey.create(Registries.ITEM, creative_wand_id.id());
+    static public final ResourceKey<Item> chalk_key = ResourceKey.create(Registries.ITEM, chalk_id.id());
     static public ResourceKey<Item> palette_key = ResourceKey.create(Registries.ITEM, palette_id.id());
     static public ResourceKey<Item> blueprint_key = ResourceKey.create(Registries.ITEM, blueprint_id.id());
     static public ResourceKey<Item> magic_bag_1_key = ResourceKey.create(Registries.ITEM, magic_bag_1_id.id());
@@ -87,7 +92,8 @@ public class WandsMod {
     //?}
 
     public enum WandKeys {
-        MENU, MODE, ACTION, ORIENTATION, UNDO, INVERT, FILL, ROTATE, CONF, M_INC, M_DEC, N_INC, N_DEC, TOGGLE_STAIRSLAB, DIAGONAL_SPREAD, INC_SEL_BLK, PALETTE_MODE, PALETTE_MENU, CLEAR, PIN, CYCLE_PALETTE, BLUEPRINT, HANDBOOK
+        MENU, MODE, ACTION, ORIENTATION, UNDO, INVERT, FILL, ROTATE, CONF, M_INC, M_DEC, N_INC, N_DEC, TOGGLE_STAIRSLAB, DIAGONAL_SPREAD, INC_SEL_BLK, PALETTE_MODE, PALETTE_MENU, CLEAR, PIN, CYCLE_PALETTE, BLUEPRINT, HANDBOOK,
+        CHALK_DRAW, CHALK_ERASE, CHALK_BUILD, CHALK_HEIGHT_UP, CHALK_HEIGHT_DOWN
     }
 
     /** Client-populated supplier for the wand menu keybind label (safe on dedicated servers). */
@@ -125,6 +131,7 @@ public class WandsMod {
                 Networking.SendConfPacket(player,WandsMod.config.blocks_per_xp, WandsMod.config.destroy_in_survival_drop, WandsMod.config.survival_unenchanted_drops, WandsMod.config.mend_tools);
             }
             Networking.SendPlayerData(player,wand.player_data);
+            ChalkService.sync(player, wand);
         }
     }
     static public void onPlayerQuit(ServerPlayer player) {
@@ -172,6 +179,15 @@ public class WandsMod {
     }
 
     public static void process_keys(Player player, int key, boolean shift, boolean alt) {
+        if (player instanceof ServerPlayer serverPlayer && key >= 0 && key < WandKeys.values().length) {
+            WandKeys action = WandKeys.values()[key];
+            if (action.ordinal() >= WandKeys.CHALK_DRAW.ordinal()
+                    || (player.getMainHandItem().getItem() instanceof ChalkItem
+                        && (action == WandKeys.CLEAR || action == WandKeys.UNDO))) {
+                ChalkService.handle(serverPlayer, action, shift, alt);
+                return;
+            }
+        }
         // Handle CYCLE_PALETTE regardless of mainhand item
         if (key >= 0 && key < WandKeys.values().length && WandKeys.values()[key] == WandKeys.CYCLE_PALETTE) {
             Wand wand = PlayerWand.get(player);

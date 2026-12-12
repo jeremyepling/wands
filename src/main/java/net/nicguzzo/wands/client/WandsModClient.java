@@ -163,7 +163,7 @@ public class WandsModClient {
 
     static public void render_hud(GuiGraphicsExtractor gui){
         WandsModClient.render_wand_info(gui);
-        ModeInstructionOverlay.render(gui);
+        if (!ChalkClient.hud(gui)) ModeInstructionOverlay.render(gui);
     }
 
     //?if >= 26.3 {
@@ -196,6 +196,7 @@ public class WandsModClient {
             sanitizeLegacyUnboundKeys(client);
         }
         *///?}
+        ChalkClient.tick(client);
         if (client.player == null || client.level == null) {
             ClientRender.resetOnLevelChange(null);
             WandsConfig.clearServerOverrides();
@@ -225,7 +226,8 @@ public class WandsModClient {
         boolean holdingWand =  !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem;
         boolean holdingPalette = !mainHand.isEmpty() && mainHand.getItem() instanceof net.nicguzzo.wands.items.PaletteItem;
 
-        if(!holdingWand && !holdingPalette)
+        boolean holdingChalk = mainHand.getItem() instanceof net.nicguzzo.wands.items.ChalkItem;
+        if(!holdingWand && !holdingPalette && !holdingChalk)
             return;
         // Tick the mode selector grid and blueprint carousel (handles hold/tap/release)
         ModeSelectorScreen.clientTick();
@@ -260,7 +262,7 @@ public class WandsModClient {
         if (!offHand.isEmpty() && offHand.getItem() instanceof net.nicguzzo.wands.items.PaletteItem) {
             holdingOffhandPalette = true;
         }
-        boolean useRawInput = holdingWand || holdingPalette || holdingOffhandPalette;
+        boolean useRawInput = holdingWand || holdingPalette || holdingOffhandPalette || holdingChalk;
 
         boolean any = false;
 
@@ -288,6 +290,7 @@ public class WandsModClient {
 
                     // New press detected
                     if (!any) any = true;
+                    if (ChalkClient.key(client, key) || holdingChalk) continue;
 
                     // MENU without shift: open wand settings client-side
                     if (key == WandsMod.WandKeys.MENU && !Compat.hasShiftDown() && holdingWand) {
@@ -378,7 +381,7 @@ public class WandsModClient {
             }
         }
 
-        if (!any) {
+        if (!any && !holdingChalk) {
             boolean newAlt = Compat.hasAltDown();
             boolean newShift = Compat.hasShiftDown();
             if (alt != newAlt || shift != newShift) {

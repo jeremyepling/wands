@@ -411,5 +411,17 @@
   "handbook.wands.next_page": "Next Page",
   "handbook.wands.anim_pause": "Click to pause animation",
   "handbook.wands.anim_resume": "Click to resume animation",
-  "handbook.wands.unbound_tip": "Unbound — assign a key in Controls"
+  "handbook.wands.unbound_tip": "Unbound — assign a key in Controls",
+  "item.wands.chalk": "Chalk",
+  "chalk.wands.aim": "Aim at a surface within %s blocks",
+  "chalk.wands.start": "Right-click to start drawing · %s blocks away",
+  "chalk.wands.corner": "%s blocks · Right-click to add corner",
+  "chalk.wands.corner_height": "%s blocks · Guide Y %s / surface Y %s · Right-click to add corner",
+  "chalk.wands.close": "%s blocks · Right-click to close outline",
+  "chalk.wands.finish": "Shift + right-click to finish line",
+  "chalk.wands.resume": "Right-click to resume line",
+  "chalk.wands.connect_erase": "Right-click to connect · Left-click to erase",
+  "chalk.wands.fill": "Right-click to fill footprint",
+  "chalk.wands.build_line": "Right-click to build · Height %s [%s / %s]",
+  "chalk.wands.outline_crosses": "Crossing outline · Left-click to erase an edge"
 }
