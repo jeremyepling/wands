@@ -19,6 +19,7 @@ import net.nicguzzo.wands.client.PaintClient;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.networking.ClientNetworking;
 import net.nicguzzo.wands.paint.BrushMix;
+import net.nicguzzo.wands.paint.BrushDepth;
 import net.nicguzzo.wands.paint.BrushMix.Pattern;
 import net.nicguzzo.wands.paint.BrushSuggestions;
 import net.nicguzzo.wands.paint.PaintSelection;
@@ -55,7 +56,11 @@ public final class PaintbrushScreen extends Screen {
     private BrushSuggestions suggestions;
     private BrushMix mix, shown;
     private boolean edited;
-    private boolean darker;
+    private boolean darker, depthOpen;
+    private BrushDepth depth;
+    private BrushDepth.Kind choosingShape;
+    private List<Block> shapeChoices = List.of();
+    private int shapeRow;
     private BrushMix automatic;
     private int intensity, shownIntensity = -1, editing = -1, row;
     private boolean inventory, comparing, collapsed, dragging, patternOpen;
@@ -72,6 +77,7 @@ public final class PaintbrushScreen extends Screen {
         this.slot = slot;
         draft = player.getMainHandItem().copy();
         saved = BrushMix.read(draft);
+        depth = BrushDepth.read(draft);
         darker = sampled == null && PaintService.darker(draft);
         sampling = sampled != null;
         initial = sampling ? null : active;
@@ -90,6 +96,7 @@ public final class PaintbrushScreen extends Screen {
     public BrushMix mix() { return mix; }
     public int intensity() { return intensity; }
     public boolean darker() { return darker; }
+    public BrushDepth depth() { return depth; }
 
     private static Component label(String key, Object... args) {
         return Compat.translatable("brush.wands." + key, args);
@@ -102,7 +109,8 @@ public final class PaintbrushScreen extends Screen {
         search.setResponder(q -> refreshChoices());
         search.visible = editing >= 0;
         addWidget(search);
-        if (editing >= 0) refreshChoices();
+        if (choosingShape != null) pickShape(choosingShape);
+            else if (editing >= 0) refreshChoices();
         if (selection.creative() && suggestions == null) rebuild(Map.of());
     }
 
@@ -115,7 +123,8 @@ public final class PaintbrushScreen extends Screen {
         suggestions = new BrushSuggestions(minecraft.level, selection, sample, counts);
         if (sampling && mix == null) mix = suggestedMix();
         if (mix == null && editing < 0) updateAutomaticRows();
-        if (editing >= 0) refreshChoices();
+        if (choosingShape != null) pickShape(choosingShape);
+            else if (editing >= 0) refreshChoices();
         preview(mix);
     }
 
@@ -145,7 +154,7 @@ public final class PaintbrushScreen extends Screen {
     // Older effect brushes have a live plan but no stored mix. Edit the actual materials
     // in that plan, leaving the effect intact until a row or pattern changes.
     private void updateAutomaticRows() {
-        var blocks = plan.values().stream().map(BlockState::getBlock).distinct()
+        var blocks = plan.values().stream().map(BlockState::getBlock).filter(b -> !BrushDepth.shape(b)).distinct()
                 .sorted((a, b) -> Integer.compare(needed.get(b.asItem()), needed.get(a.asItem())))
                 .limit(BrushMix.MAX_BLOCKS).toList();
         automatic = blocks.isEmpty() ? suggestedMix() : new BrushMix(blocks, 0, 0, 0, Pattern.PATCHES);
@@ -163,7 +172,7 @@ public final class PaintbrushScreen extends Screen {
         if (value.equals(shown) && shownIntensity == intensity) return;
         shown = value;
         shownIntensity = intensity;
-        setPlan(PaintService.planMix(minecraft.player, selection, value, intensity, null, darker));
+        setPlan(PaintService.planMix(minecraft.player, selection, value, intensity, null, darker, depth));
         if (!comparing) PaintClient.preview(this, plan);
     }
 
@@ -237,8 +246,8 @@ public final class PaintbrushScreen extends Screen {
         if (PaintClient.equipped(minecraft) && PaintClient.selection() == selection) {
             if (mix == null || saved == null && !sampling && mix.equals(initial)) {
                 int unit = originalStyle.hasStrength() && !originalStyle.simple(draft) ? 1 : 5;
-                ClientNetworking.saveBrushScroll(slot, (intensity - originalValue) / unit, darker);
-            } else ClientNetworking.sendBrushMix(slot, value, intensity, darker);
+                ClientNetworking.saveBrushScroll(slot, (intensity - originalValue) / unit, darker, depth);
+            } else ClientNetworking.sendBrushMix(slot, value, intensity, darker, depth);
         }
         onClose();
     }
@@ -279,8 +288,9 @@ public final class PaintbrushScreen extends Screen {
         }
         if (button(gui, 63, 7, 66, 14, null, inventory, () -> {
             inventory = !inventory;
-            if (editing >= 0) refreshChoices();
-            else if (!edited && mix != null && (saved == null || sampling)) {
+            if (choosingShape != null) pickShape(choosingShape);
+            else if (editing >= 0) refreshChoices();
+            else if (!depthOpen && !edited && mix != null && (saved == null || sampling)) {
                 mix = suggestedMix();
                 preview(mix);
             }
@@ -288,7 +298,8 @@ public final class PaintbrushScreen extends Screen {
         gui.fill(65, 10, 73, 18, 0xff171717);
         if (inventory) gui.fill(67, 12, 71, 16, HIGHLIGHT);
         text(gui, Compat.translatable("palette.wands.inventory"), 75, 10, 53, WHITE);
-        if (editing < 0) overview(gui);
+        if (depthOpen) depthPanel(gui);
+        else if (editing < 0) overview(gui);
         else picker(gui, delta);
         if (tip != null) Compat.renderComponentTooltip(gui, font, List.of(tip), tipX, my);
     }
@@ -296,6 +307,86 @@ public final class PaintbrushScreen extends Screen {
     //?if >=1.21.1 <26.1 {
     /*@Override public void renderBackground(GuiGraphicsExtractor gui, int x, int y, float delta) {}
     *///?}
+
+    private void changeDepth(BrushDepth next) {
+        depth = next;
+        next.store(draft);
+        shown = null;
+        if (mix == null) previewAutomatic();
+        else preview(mix);
+    }
+
+    private void pickShape(BrushDepth.Kind kind) {
+        choosingShape = kind;
+        shapeRow = 0;
+        shapeChoices = kind.choices().stream()
+                .filter(b -> !inventory || stock == null || stock.getOrDefault(b.asItem(), 0) > 0).toList();
+    }
+
+    private void chooseShape(Block block) {
+        changeDepth(depth.with(choosingShape, block));
+        choosingShape = null;
+    }
+
+    private int shapeRows() { return Math.max(1, (height-96)/CELL); }
+
+    private void depthPanel(GuiGraphicsExtractor gui) {
+        button(gui, 10, 26, 132, 20, label(choosingShape == null ? "back_mix" : "back_depth"), false, () -> {
+            if (choosingShape != null) choosingShape = null;
+            else depthOpen = false;
+        });
+        if (choosingShape != null) {
+            button(gui, 10, 52, 132, 20, label("auto_shape"), depth.override(choosingShape) == null, () -> chooseShape(null));
+            int start = shapeRow*COLS;
+            for (int i = 0; i < shapeRows()*COLS && start+i < shapeChoices.size(); i++) {
+                Block block = shapeChoices.get(start+i);
+                int x = 11 + (i%COLS)*CELL, y = 78 + (i/COLS)*CELL;
+                if (button(gui, x, y, 20, 20, null, block == depth.override(choosingShape), () -> chooseShape(block)))
+                    tip = block.getName();
+                gui.item(block.asItem().getDefaultInstance(), x+2, y+2);
+            }
+            if (shapeChoices.isEmpty()) text(gui, label("empty"), 10, 80, 132, MUTED);
+            if (shapeChoices.size() > shapeRows()*COLS) text(gui, label("scroll_shades"), 10, height-18, 132, MUTED);
+            return;
+        }
+        preset(gui, 10, 54, "flat", 0);
+        preset(gui, 77, 54, "subtle", 5);
+        preset(gui, 10, 78, "worn", 12);
+        preset(gui, 77, 78, "ruined", 25);
+        button(gui, 10, 102, 20, 20, Compat.literal("-"), false, () -> changeDepth(depth.amount(depth.amount()-1)));
+        center(gui, label("depth_amount", depth.amount()), 30, 108, 92, WHITE);
+        button(gui, 122, 102, 20, 20, Compat.literal("+"), false, () -> changeDepth(depth.amount(depth.amount()+1)));
+        for (BrushDepth.Kind kind : BrushDepth.Kind.values()) {
+            int y = 128 + kind.ordinal()*22;
+            button(gui, 10, y, 65, 20, null, depth.enabled(kind), () -> changeDepth(depth.toggle(kind)));
+            if (depth.enabled(kind)) drawCheck(gui, 14, y+5);
+            else gui.fill(14, y+5, 23, y+14, 0xff171717);
+            text(gui, label(kind.name().toLowerCase(java.util.Locale.ROOT)), 26, y+6, 46, WHITE);
+            Block block = depth.override(kind);
+            Component name = block == null ? label("auto_shape") : block.getName();
+            if (button(gui, 77, y, 65, 20, name, false, () -> pickShape(kind))) tip = name;
+        }
+        if (button(gui, 10, 195, 132, 18, label("similar"), depth.similar(),
+                () -> changeDepth(depth.toggleSimilar()))) tip = label("similar_help");
+        if (depth.similar()) drawCheck(gui, 14, 199);
+        if (height >= 262) text(gui, label("depth_hint"), 10, 219, 132, MUTED);
+        int y = 235;
+        for (var entry : needed.entrySet()) {
+            Block block = Block.byItem(entry.getKey());
+            if (y+18 > height-28) break;
+            if (!BrushDepth.shape(block)) continue;
+            gui.item(entry.getKey().getDefaultInstance(), 10, y);
+            text(gui, block.getName(), 30, y+4, 80, WHITE);
+            text(gui, Compat.literal("x"+entry.getValue()), 112, y+4, 30, MUTED);
+            if (my >= y && my < y+18 && mx < PANEL) tip = block.getName();
+            y += 18;
+        }
+        if (height >= 246) button(gui, 10, height-26, 132, 18, label(mix == null ? "keep" : "use"), true, () -> save(mix));
+    }
+
+    private void preset(GuiGraphicsExtractor gui, int x, int y, String key, int value) {
+        button(gui, x, y, 65, 20, label(key), depth.amount() == value, () -> changeDepth(depth.amount(value)));
+    }
 
     private void overview(GuiGraphicsExtractor gui) {
         BrushMix rows = rowsMix();
@@ -320,9 +411,15 @@ public final class PaintbrushScreen extends Screen {
             gui.fill(10, amountY+12, 142, amountY+15, 0xff535353);
             gui.fill(10, amountY+12, 10+132*intensity/100, amountY+15, HIGHLIGHT);
         }
-        if (y >= amountY + 33) text(gui, label("drag"), 10, amountY+21, 132, MUTED);
-        if (y >= amountY + 46) text(gui, label("swap_hint"), 10, amountY+34, 132, MUTED);
-        button(gui, 10, y, 132, Math.min(16, height - 41 - y), label(comparing ? "original" : "compare"), comparing, () -> compare(!comparing));
+        boolean narrow = y < amountY + 44;
+        int h = Math.min(16, height - 41 - y);
+        button(gui, 10, narrow ? y : amountY+22, narrow ? 82 : 132, narrow ? h : 18,
+                label("depth", depth.amount() == 0 ? label("flat") : Compat.literal(depth.amount()+"%")), depth.active(),
+                () -> depthOpen = true);
+        if (y >= amountY + 55) text(gui, label("drag"), 10, amountY+45, 132, MUTED);
+        if (y >= amountY + 68) text(gui, label("swap_hint"), 10, amountY+58, 132, MUTED);
+        button(gui, narrow ? 94 : 10, y, narrow ? 48 : 132, h,
+                label(narrow ? "space" : comparing ? "original" : "compare"), comparing, () -> compare(!comparing));
         int missing = 0;
         if (stock != null && !selection.creative())
             for (var entry : needed.entrySet()) missing += Math.max(0, entry.getValue()-stock.getOrDefault(entry.getKey(), 0));
@@ -541,7 +638,12 @@ public final class PaintbrushScreen extends Screen {
     *///?}
         if (amount == 0) return false;
         int step = amount > 0 ? 1 : -1;
-        if (editing >= 0 && x <= PANEL) {
+        if (choosingShape != null && x <= PANEL) {
+            int max = (shapeChoices.size()+COLS-1)/COLS - shapeRows();
+            shapeRow = Math.max(0, Math.min(max, shapeRow-step));
+        } else if (Compat.hasShiftDown()) {
+            changeDepth(depth.amount(depth.amount()+step));
+        } else if (editing >= 0 && x <= PANEL) {
             row = Math.max(0, Math.min(choices.size() - rows(), row-step));
         } else {
             PaintStyle style = mix == null ? originalStyle : PaintStyle.TEXTURE;
@@ -561,6 +663,11 @@ public final class PaintbrushScreen extends Screen {
     //?}else{
     /*public boolean keyPressed(int key, int scan, int modifiers) {
     *///?}
+        if (key == Compat.KEY_ESCAPE && depthOpen) {
+            if (choosingShape != null) choosingShape = null;
+            else depthOpen = false;
+            return true;
+        }
         if (key == Compat.KEY_ESCAPE && patternOpen) {
             patternOpen = false;
             return true;

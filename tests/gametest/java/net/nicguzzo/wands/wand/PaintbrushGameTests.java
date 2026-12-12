@@ -20,7 +20,14 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.block.state.properties.StairsShape;
+import net.minecraft.world.level.block.state.properties.WallSide;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
@@ -28,6 +35,7 @@ import net.nicguzzo.wands.chalk.ChalkService;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.config.WandsConfig;
 import net.nicguzzo.wands.items.PaintbrushItem;
+import net.nicguzzo.wands.paint.BrushDepth;
 import net.nicguzzo.wands.paint.BrushMix;
 import net.nicguzzo.wands.paint.BrushSuggestions;
 import net.nicguzzo.wands.paint.PaintMaterials;
@@ -358,6 +366,280 @@ public class PaintbrushGameTests implements FabricGameTest {
             }
             clear(level, base);
             PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void paintDepthUsesIndependentCoverageAndPreservesWallGeometry(GameTestHelper test) {
+        var player = painter(test, 0);
+        player.setGameMode(GameType.CREATIVE);
+        var level = test.getLevel();
+        var wand = PlayerWand.get(player);
+        var brush = player.getMainHandItem();
+        var source = Blocks.STONE_BRICKS.defaultBlockState();
+        var base = test.absolutePos(new BlockPos(1, 34, 4));
+        var wall = BlockPos.betweenClosedStream(base, base.offset(11, 11, 0)).map(BlockPos::immutable).toList();
+        var backing = wall.stream().filter(pos -> pos.getX() >= base.getX() + 6).map(BlockPos::south).toList();
+        var corners = List.of(base, base.east(11), base.above(11), base.east(11).above(11));
+        var anchor = base.east(5).above(5);
+        try {
+            wall.forEach(pos -> level.setBlockAndUpdate(pos, source));
+            backing.forEach(pos -> level.setBlockAndUpdate(pos, source));
+            aim(player, anchor);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var lock = wand.paintLock;
+            test.assertTrue(lock != null && lock.cells().size() == 144 && lock.face() == Direction.NORTH,
+                    "Expected the entire north-facing stone brick wall");
+            zeroPaintAmount(test, player, lock);
+            test.assertTrue(BrushMix.read(brush) == null && PaintService.plan(player, lock).isEmpty(),
+                    "A fresh automatic brush with no color coverage and flat Depth must leave the wall unchanged");
+
+            var stairsOnly = new BrushDepth(25, 1, false, null, null, null);
+            PaintService.saveDepth(player, stairsOnly);
+            var restored = Compat.ItemStack_read(Compat.ItemStack_save(brush, level), level).orElseThrow();
+            test.assertTrue(stairsOnly.equals(BrushDepth.read(restored)), "The saved stair Depth settings must survive an item round trip");
+            var stairs = PaintService.plan(player, lock);
+            test.assertTrue(!stairs.isEmpty() && stairs.size() < wall.size() && wall.containsAll(stairs.keySet())
+                            && stairs.values().stream().allMatch(state -> state.is(Blocks.STONE_BRICK_STAIRS)),
+                    "25% stair Depth must independently preview stone brick stairs on part of the wall at zero color intensity");
+            test.assertTrue(corners.stream().noneMatch(stairs::containsKey), "Stair Depth must preserve the outer wall corners");
+            var backedStairs = stairs.entrySet().stream().filter(entry -> backing.contains(entry.getKey().south()))
+                    .map(Map.Entry::getValue).toList();
+            test.assertTrue(backedStairs.stream().anyMatch(state -> state.getValue(StairBlock.HALF) == Half.TOP)
+                            && backedStairs.stream().anyMatch(state -> state.getValue(StairBlock.HALF) == Half.BOTTOM)
+                            && backedStairs.stream().map(state -> state.getValue(StairBlock.FACING)).distinct().count() > 1,
+                    "Solid backing must permit both stair halves and more than one facing");
+            var thinStairs = stairs.entrySet().stream().filter(entry -> !backing.contains(entry.getKey().south())).toList();
+            test.assertTrue(!thinStairs.isEmpty() && thinStairs.stream().allMatch(entry ->
+                            entry.getValue().isFaceSturdy(level, entry.getKey(), Direction.SOUTH)),
+                    "Stairs on the thin half must keep a full rear face against the air behind the wall");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            assertDepthSurfaceMatches(test, level, wall, source, stairs);
+            press(player, WandsMod.WandKeys.UNDO);
+            assertDepthSurfaceMatches(test, level, wall, source, Map.of());
+
+            aim(player, anchor);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            lock = wand.paintLock;
+            test.assertTrue(lock != null && lock.cells().size() == 144, "Undo should allow the same wall to be locked again");
+            zeroPaintAmount(test, player, lock);
+            PaintService.saveDepth(player, new BrushDepth(100, 2, false, null, null, null));
+            var walls = PaintService.plan(player, lock);
+            test.assertTrue(!walls.isEmpty() && walls.entrySet().stream().allMatch(entry ->
+                            backing.contains(entry.getKey().south()) && entry.getValue().is(Blocks.STONE_BRICK_WALL)),
+                    "Walls-only Depth must preview stone brick walls only where solid backing supports them");
+            test.assertTrue(corners.stream().noneMatch(walls::containsKey), "Wall Depth must preserve the outer wall corners");
+            test.assertTrue(walls.entrySet().stream().anyMatch(entry -> {
+                var east = walls.get(entry.getKey().east());
+                return east != null && entry.getValue().getValue(WallBlock.EAST_WALL) != WallSide.NONE
+                        && east.getValue(WallBlock.WEST_WALL) != WallSide.NONE;
+            }), "Adjacent Depth wall blocks must preview their connection before confirmation");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            assertDepthSurfaceMatches(test, level, wall, source, walls);
+            press(player, WandsMod.WandKeys.UNDO);
+            assertDepthSurfaceMatches(test, level, wall, source, Map.of());
+            test.assertTrue(backing.stream().allMatch(pos -> level.getBlockState(pos) == source) && brush.getDamageValue() == 0,
+                    "Creative Depth and undo must preserve the solid backing and brush durability");
+
+            wall.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.WHITE_WOOL.defaultBlockState()));
+            aim(player, anchor);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var wool = wand.paintLock;
+            test.assertTrue(wool != null && wool.cells().size() == 144, "Expected to lock the full white wool wall");
+            var woolMix = new BrushMix(List.of(Blocks.WHITE_WOOL), 0, 0, 431, BrushMix.Pattern.PATCHES);
+            test.assertTrue(PaintService.planMix(player, wool, woolMix, 0, null, false,
+                            new BrushDepth(25, 1, false, null, null, null)).isEmpty(),
+                    "White wool has no matching stair when Similar is disabled");
+            var similarStairs = PaintService.planMix(player, wool, woolMix, 0, null, false,
+                    new BrushDepth(25, 1, true, null, null, null));
+            test.assertTrue(!similarStairs.isEmpty() && similarStairs.values().stream().allMatch(state -> {
+                var measured = Pigments.appearance(state, Direction.NORTH);
+                return state.getBlock() instanceof StairBlock && measured != null && measured.l() >= .80;
+            }), "Similar should replace some white wool cells with light-colored stairs even at zero color intensity");
+            test.succeed();
+        } finally {
+            var air = Blocks.AIR.defaultBlockState();
+            wall.forEach(pos -> level.setBlockAndUpdate(pos, air));
+            backing.forEach(pos -> level.setBlockAndUpdate(pos, air));
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void paintDepthPreservesHorizontalSurfacesAndRoofPitch(GameTestHelper test) {
+        var player = painter(test, 0);
+        player.setGameMode(GameType.CREATIVE);
+        var level = test.getLevel();
+        var wand = PlayerWand.get(player);
+        var base = test.absolutePos(new BlockPos(1, 34, 4));
+        var brick = Blocks.STONE_BRICKS.defaultBlockState();
+        var floor = BlockPos.betweenClosedStream(base, base.offset(5, 0, 5)).map(BlockPos::immutable).toList();
+        var roofBase = base.above(8);
+        var roof = BlockPos.betweenClosedStream(roofBase, roofBase.offset(5, 0, 3))
+                .map(pos -> pos.above(pos.getZ() - roofBase.getZ()).immutable()).toList();
+        var roofBacking = roof.stream().map(BlockPos::below).toList();
+        var roofStair = Blocks.STONE_BRICK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.SOUTH);
+        try {
+            floor.forEach(pos -> level.setBlockAndUpdate(pos, brick));
+            for (Direction face : List.of(Direction.UP, Direction.DOWN)) {
+                aimVertically(player, base.offset(2, 0, 2), face);
+                press(player, WandsMod.WandKeys.PAINT_SELECT);
+                var lock = wand.paintLock;
+                test.assertTrue(lock != null && lock.face() == face && lock.cells().size() == floor.size(),
+                        "Expected to lock the horizontal stone brick surface from " + face);
+                zeroPaintAmount(test, player, lock);
+                PaintService.saveDepth(player, new BrushDepth(100, 4, false, null, null, null));
+                var slabs = PaintService.plan(player, lock);
+                SlabType expected = face == Direction.UP ? SlabType.BOTTOM : SlabType.TOP;
+                test.assertTrue(!slabs.isEmpty() && floor.containsAll(slabs.keySet()) && slabs.values().stream().allMatch(state ->
+                                state.is(Blocks.STONE_BRICK_SLAB) && state.getValue(SlabBlock.TYPE) == expected),
+                        "Slab Depth from " + face + " must preserve the full face opposite the brush");
+                press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+                assertDepthSurfaceMatches(test, level, floor, brick, slabs);
+                press(player, WandsMod.WandKeys.UNDO);
+                assertDepthSurfaceMatches(test, level, floor, brick, Map.of());
+            }
+
+            roof.forEach(pos -> level.setBlockAndUpdate(pos, roofStair));
+            aimVertically(player, roofBase.offset(2, 1, 1), Direction.UP);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var pitch = wand.paintLock;
+            test.assertTrue(pitch != null && pitch.face() == Direction.UP && pitch.cells().containsAll(roof)
+                            && pitch.cells().size() == roof.size(),
+                    "Top selection must follow the south-facing stair pitch across all four elevations");
+            zeroPaintAmount(test, player, pitch);
+            PaintService.saveDepth(player, new BrushDepth(25, 1, false, null, null, null));
+            var roofChanges = PaintService.plan(player, pitch);
+            test.assertTrue(!roofChanges.isEmpty() && roofChanges.size() < roof.size() && roof.containsAll(roofChanges.keySet())
+                            && roofChanges.values().stream().allMatch(state -> state == brick),
+                    "Roof Depth should flatten some straight stairs to matching full blocks and leave the remaining pitch intact");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            assertDepthSurfaceMatches(test, level, roof, roofStair, roofChanges);
+            press(player, WandsMod.WandKeys.UNDO);
+            assertDepthSurfaceMatches(test, level, roof, roofStair, Map.of());
+
+            roofBacking.forEach(pos -> level.setBlockAndUpdate(pos, brick));
+            aimVertically(player, roofBase.offset(2, 1, 1), Direction.UP);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var supportedPitch = wand.paintLock;
+            test.assertTrue(supportedPitch != null && supportedPitch.face() == Direction.UP
+                            && supportedPitch.cells().size() == roof.size() && supportedPitch.cells().containsAll(roof),
+                    "Adding solid backing must still let the top selection follow the complete pitch");
+            zeroPaintAmount(test, player, supportedPitch);
+            PaintService.saveDepth(player, new BrushDepth(100, 1, false, null, null, null));
+            var supportedChanges = PaintService.plan(player, supportedPitch);
+            var reversed = roofStair.setValue(StairBlock.FACING, Direction.NORTH).setValue(StairBlock.SHAPE, StairsShape.STRAIGHT);
+            test.assertTrue(supportedChanges.containsValue(brick) && supportedChanges.containsValue(reversed)
+                            && roof.containsAll(supportedChanges.keySet())
+                            && supportedChanges.values().stream().allMatch(state -> state == brick || state == reversed),
+                    "Fully supported stair Depth must preview both full blocks and reversed straight north stairs");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            assertDepthSurfaceMatches(test, level, roof, roofStair, supportedChanges);
+            press(player, WandsMod.WandKeys.UNDO);
+            assertDepthSurfaceMatches(test, level, roof, roofStair, Map.of());
+            test.assertTrue(roofBacking.stream().allMatch(pos -> level.getBlockState(pos) == brick),
+                    "Depth and undo must preserve the solid support below the roof");
+            test.succeed();
+        } finally {
+            var air = Blocks.AIR.defaultBlockState();
+            floor.forEach(pos -> level.setBlockAndUpdate(pos, air));
+            roof.forEach(pos -> level.setBlockAndUpdate(pos, air));
+            roofBacking.forEach(pos -> level.setBlockAndUpdate(pos, air));
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void survivalStairDepthRequiresExactReplacementStock(GameTestHelper test) {
+        var player = painter(test, 0);
+        var level = test.getLevel();
+        var wand = PlayerWand.get(player);
+        var inventory = player.getInventory();
+        var brush = player.getMainHandItem();
+        var pick = new ItemStack(Items.IRON_PICKAXE);
+        inventory.setItem(3, pick);
+        var source = Blocks.STONE_BRICKS.defaultBlockState();
+        var base = test.absolutePos(new BlockPos(1, 34, 4));
+        var wall = BlockPos.betweenClosedStream(base, base.offset(7, 7, 0)).map(BlockPos::immutable).toList();
+        var dropArea = new AABB(base).inflate(10);
+        var anchor = base.east(3).above(3);
+        try {
+            wall.forEach(pos -> {
+                level.setBlockAndUpdate(pos, source);
+                level.setBlockAndUpdate(pos.south(), source);
+            });
+            aim(player, anchor);
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var lock = wand.paintLock;
+            test.assertTrue(lock != null && lock.cells().size() == 64, "Expected a full Survival wall lock");
+            zeroPaintAmount(test, player, lock);
+            PaintService.saveDepth(player, new BrushDepth(25, 1, false, Blocks.STONE_BRICK_STAIRS, null, null));
+            var stairs = PaintService.plan(player, lock);
+            int required = stairs.size();
+            test.assertTrue(required > 1 && required + 2 <= 64 && stairs.values().stream().allMatch(state -> state.is(Blocks.STONE_BRICK_STAIRS)),
+                    "The Survival fixture must preview multiple stairs and require less than one stack");
+            var stock = new ItemStack(Items.STONE_BRICK_STAIRS, required - 1);
+            inventory.setItem(6, stock);
+            var before = stock.copy();
+            var reserve = new ItemStack(Items.STONE_BRICK_STAIRS, 3);
+            reserve.set(DataComponents.CUSTOM_NAME, Component.literal("Depth stair reserve"));
+            inventory.setItem(7, reserve);
+            var reserveBefore = reserve.copy();
+            test.assertTrue(PaintService.shortage(player, stairs) != null,
+                    "The named reserve must not count toward the single missing stair");
+            int experience = player.totalExperience;
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            assertDepthSurfaceMatches(test, level, wall, source, Map.of());
+            test.assertTrue(ItemStack.matches(inventory.getItem(6), before) && ItemStack.matches(inventory.getItem(7), reserveBefore)
+                            && inventory.countItem(Items.STONE_BRICKS) == 0
+                            && level.getEntitiesOfClass(ItemEntity.class, dropArea).isEmpty() && player.totalExperience == experience
+                            && brush.getDamageValue() == 0 && pick.getDamageValue() == 0,
+                    "A stair shortage must leave the wall, stock, tools, experience and drops untouched");
+
+            inventory.setItem(6, before.copyWithCount(required + 2));
+            test.assertTrue(PaintService.shortage(player, stairs) == null, "The unnamed restock must cover the exact preview");
+            if (wand.paintLock == null) {
+                aim(player, anchor);
+                press(player, WandsMod.WandKeys.PAINT_RECALL);
+            }
+            test.assertTrue(wand.paintLock != null && PaintService.plan(player, wand.paintLock).equals(stairs),
+                    "Adding stair stock must recover the same Depth preview");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            assertDepthSurfaceMatches(test, level, wall, source, stairs);
+            test.assertTrue(ItemStack.matches(inventory.getItem(6), before.copyWithCount(2))
+                            && ItemStack.matches(inventory.getItem(7), reserveBefore)
+                            && inventory.countItem(Items.STONE_BRICK_STAIRS) == 2 + reserveBefore.getCount()
+                            && wall.stream().allMatch(pos -> level.getBlockState(pos.south()) == source),
+                    "Survival must pay one stair per painted cell and preserve the named reserve and backing");
+            test.succeed();
+        } finally {
+            var air = Blocks.AIR.defaultBlockState();
+            wall.forEach(pos -> {
+                level.setBlockAndUpdate(pos, air);
+                level.setBlockAndUpdate(pos.south(), air);
+            });
+            level.getEntitiesOfClass(ItemEntity.class, dropArea).forEach(ItemEntity::discard);
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    private static void zeroPaintAmount(GameTestHelper test, ServerPlayer player, PaintSelection lock) {
+        for (int i = 0; i < 24; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_DOWN);
+        test.assertTrue(PaintStyle.TEXTURE.amount(player.getMainHandItem(), lock) == 0, "Expected zero color intensity");
+    }
+
+    private static void aimVertically(ServerPlayer player, BlockPos cell, Direction face) {
+        Vec3 center = Vec3.atCenterOf(cell);
+        player.setPos(center.x, center.y + 3 * face.getStepY() - player.getEyeHeight(), center.z);
+        lookAt(player, cell);
+    }
+
+    private static void assertDepthSurfaceMatches(GameTestHelper test, ServerLevel level, List<BlockPos> surface,
+            BlockState source, Map<BlockPos, BlockState> changes) {
+        for (var pos : surface) {
+            var actual = level.getBlockState(pos);
+            var expected = changes.getOrDefault(pos, source);
+            test.assertTrue(actual == expected, "Depth state at " + pos + " was " + actual + ", expected " + expected);
         }
     }
 
