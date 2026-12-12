@@ -25,6 +25,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -104,16 +105,19 @@ public final class Pigments {
     public static List<Face> ramp(BlockState state, Direction normal) { return resolve(state, normal).entries; }
     public static String paletteName(BlockState state, Direction normal) { return resolve(state, normal).name; }
 
+    private static List<Face> colorFamily(Face anchor) {
+        var tones = ramp(state(anchor), anchor.face);
+        return tones.isEmpty() ? List.of(anchor) : tones;
+    }
+
     /** Fit the same tonal targets using obtainable material variants, including equivalent textures. */
     public static List<Face> stockedRamp(Face anchor, Set<net.minecraft.world.item.Item> stock) {
         if (stock.isEmpty()) return List.of();
         var candidates = candidates(anchor.face).stream()
                 .filter(face -> stock.contains(state(face).getBlock().asItem())).toList();
-        var targets = ramp(state(anchor), anchor.face);
-        if (targets.isEmpty()) targets = List.of(anchor);
         var chosen = new LinkedHashMap<String, Face>();
         if (stock.contains(state(anchor).getBlock().asItem())) chosen.put(anchor.id, anchor);
-        for (Face target : targets) {
+        for (Face target : colorFamily(anchor)) {
             var closest = candidates.stream().min(Comparator.comparingDouble(f -> f.distance(target.l, target.a, target.b)));
             closest.filter(f -> f.distance(target.l, target.a, target.b) <= .14 * .14)
                     .ifPresent(f -> chosen.putIfAbsent(f.id, f));
@@ -171,13 +175,32 @@ public final class Pigments {
     /** The offered swatch for this measured face, including faces from existing personal palettes. */
     public static Face pickerFace(Face face) { return Holder.CATALOG.representatives.get(face); }
 
+    /** Start with the automatic swatches, then match additional textures to their closest tone. */
     public static List<Face> nearest(Face selected, Direction normal, int count) {
-        if (selected == null || count <= 0) return List.of();
-        Face current = pickerFace(orient(selected, normal));
-        return pickerFaces(normal).stream()
-                .filter(f -> !f.equals(current))
-                .sorted(Comparator.comparingDouble(f -> f.distance(selected.l, selected.a, selected.b)))
-                .limit(count).toList();
+        if (selected == null || normal == null || count <= 0) return List.of();
+        Face oriented = orient(selected, normal);
+        Face current = pickerFace(oriented);
+        var family = colorFamily(oriented == null ? selected : oriented);
+        var swatches = new LinkedHashSet<Face>();
+        for (Face tone : family) {
+            Face representative = pickerFace(orient(tone, normal));
+            if (representative != null && !representative.equals(current)) swatches.add(representative);
+        }
+        if (swatches.size() >= count) return swatches.stream().limit(count).toList();
+
+        record Match(Face face, double distance) {}
+        var alternatives = pickerFaces(normal).stream()
+                .filter(f -> !f.equals(current) && !swatches.contains(f))
+                .map(f -> new Match(f, distanceToFamily(f, family)))
+                .sorted(Comparator.comparingDouble(Match::distance))
+                .map(Match::face);
+        return java.util.stream.Stream.concat(swatches.stream(), alternatives).limit(count).toList();
+    }
+
+    private static double distanceToFamily(Face face, List<Face> family) {
+        double best = Double.POSITIVE_INFINITY;
+        for (Face tone : family) best = Math.min(best, face.distance(tone.l, tone.a, tone.b));
+        return best;
     }
 
     private static final class Catalog {

@@ -547,7 +547,7 @@
   "palette.wands.height": "Height %s",
   "palette.wands.automatic": "Automatic Palette",
   "palette.wands.saved": "Saved Palette",
-  "palette.wands.similar_help": "Find blocks similar to the selected swatch.",
+  "palette.wands.similar_help": "Find blocks in the selected swatch’s color family.",
   "palette.wands.atlas": "Block atlas",
   "palette.wands.atlas_help": "Browse block colors by hue.",
   "palette.wands.vertical_gradient": "Vertical gradient",
