@@ -31,7 +31,8 @@
         "modes/copy.md",
         "modes/paste.md",
         "modes/vein.md",
-        "modes/blast.md"
+        "modes/blast.md",
+        "modes/extrude.md"
       ],
       "mode_anchors": {
         "DIRECTION": "direction",
@@ -47,7 +48,8 @@
         "COPY": "copy",
         "PASTE": "paste",
         "VEIN": "vein",
-        "BLAST": "blast"
+        "BLAST": "blast",
+        "EXTRUDE": "extrude"
       }
     },
     {

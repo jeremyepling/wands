@@ -117,7 +117,7 @@ class HandbookContentAndEngineTest {
         CompiledBook book = HandbookPaginator.paginateBook(
                 chapterDefs, titles, allBlocks, recipes, MOCK_MEASURER, prober);
 
-        // Verify all 14 modes map to valid Mode chapter spreads
+        // Verify every mode maps to a valid Mode chapter spread
         for (String modeName : HandbookData.CANONICAL_MODE_NAMES) {
             AnchorTarget target = book.modeTargets.get(modeName);
             assertNotNull(target, "Missing mode_anchors entry for mode " + modeName);
@@ -132,7 +132,7 @@ class HandbookContentAndEngineTest {
                 if (b instanceof RecipeBlock rb) {
                     assertTrue(recipes.containsKey(rb.recipeId), "Unknown recipe ID: " + rb.recipeId);
                 } else if (b instanceof ModeGridBlock mgb) {
-                    assertEquals(14, mgb.entries.size(), "Mode grid should list all 14 modes");
+                    assertEquals(HandbookData.CANONICAL_MODE_NAMES.size(), mgb.entries.size(), "Mode grid should list every mode");
                     for (ModeGridEntry e : mgb.entries) {
                         assertTrue(resourceExists(texIdToClasspath(e.iconTexture)),
                                 "Missing mode grid icon: " + e.iconTexture);

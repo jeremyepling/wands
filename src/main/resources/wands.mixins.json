@@ -10,10 +10,13 @@
     "AxeItemAccessor",
     "ShovelItemAccessor",
     "HoeItemAccessor",
-    "DropExperienceBlockAccessor"
+    "DropExperienceBlockAccessor",
+    "ExtrudePlayerMixin",
+    "ExtrudeSlotMixin"
   ],
   "client": [
     "ChalkInputMixin",
+    "MouseScrollMixin",
     "KeyMappingAccessor",
     "ItemRendererMixin",
     "LevelRendererMixin"

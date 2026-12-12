@@ -464,6 +464,7 @@ public class Networking {
             return;
         }
         WandProps.copyProps(clientStack, wand_stack);
+        if (player instanceof ServerPlayer serverPlayer) net.nicguzzo.wands.extrude.ExtrudeService.cancelIfChanged(serverPlayer);
     }
 
     public static void ReceivePosPacket(ServerPlayer player, Direction side,boolean has_p1,boolean has_p2,BlockPos p1, BlockPos p2, Vec3 hit, long seed) {
@@ -484,6 +485,7 @@ public class Networking {
             return;
         }
 
+        if (WandProps.getMode(stack) == WandProps.Mode.EXTRUDE) return;
         if (!has_p1 || p1 == null || side == null || hit == null) {
             //WandsMod.LOGGER.info("needs at least 1 position");
             return;

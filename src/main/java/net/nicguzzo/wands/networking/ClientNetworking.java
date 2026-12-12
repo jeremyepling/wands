@@ -99,6 +99,10 @@ public class ClientNetworking {
         }
     }
     static public void ReceivePlayerData(CompoundTag player_data) {
+        if (player_data != null && player_data.contains(net.nicguzzo.wands.extrude.ExtrudeService.SYNC_KEY)) {
+            net.nicguzzo.wands.client.ExtrudeClient.receive(player_data);
+            return;
+        }
         if (player_data != null && player_data.contains(net.nicguzzo.wands.chalk.ChalkService.SYNC_KEY)) {
             net.nicguzzo.wands.client.ChalkClient.receive(player_data);
             return;

@@ -1,6 +1,6 @@
 # Building Modes {#modes-index}
 
-Click any mode below to jump to its guide, or turn the page to browse all **14 modes**.
+Click any mode below to jump to its guide, or turn the page to browse all **15 modes**.
 
 ```mode-grid
 DIRECTION | Direction | textures/gui/direction.png | #direction
@@ -17,6 +17,7 @@ COPY | Copy | textures/gui/copy.png | #copy
 PASTE | Paste | textures/gui/paste.png | #paste
 VEIN | Vein | textures/gui/vein.png | #vein
 BLAST | Blast | textures/gui/blast.png | #blast
+EXTRUDE | Extrude | textures/gui/extrude.png | #extrude
 ```
 
 > Tip: Hold {key:wand_mode} in-game to open the quick Mode Grid, or tap {key:wand_mode} to cycle modes.

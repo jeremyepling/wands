@@ -3,6 +3,7 @@ package net.nicguzzo.wands.wand;
 import java.util.List;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -17,11 +18,13 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
+import net.nicguzzo.wands.chalk.ChalkColor;
 import net.nicguzzo.wands.chalk.ChalkGeometry;
 import net.nicguzzo.wands.chalk.ChalkLayout;
 import net.nicguzzo.wands.chalk.ChalkService;
 import net.nicguzzo.wands.chalk.ChalkTargeting;
 import net.nicguzzo.wands.chalk.ConstructionGuideTool;
+import net.nicguzzo.wands.items.ChalkItem;
 
 public class ChalkGameTests implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
@@ -377,6 +380,389 @@ public class ChalkGameTests implements FabricGameTest {
             }
             WandsMod.config.blocks_per_xp = previousXp;
             PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void chalkColorsSurviveMigrationEraseResumeAndUndo(GameTestHelper test) {
+        BlockPos a = point(1, 1);
+        BlockPos b = point(7, 1);
+        BlockPos c = point(7, 6);
+        BlockPos d = point(1, 6);
+        int[] oldData = {1, -1, 1, 1, 4, 1, 2, 1, 7, 2, 1, 7, 2, 6, 1, 2, 6};
+        var layout = ChalkLayout.load(oldData);
+        var migrated = layout.drawings().getFirst();
+        test.assertTrue(migrated.points().equals(List.of(a, b, c, d)) && migrated.closed(),
+                "A version-one closed drawing should retain its exact points");
+        assertColors(test, migrated, ChalkColor.WHITE, ChalkColor.WHITE, ChalkColor.WHITE, ChalkColor.WHITE);
+
+        test.assertTrue(layout.erase(0, 0) && layout.resume(0, a) && layout.applyPoint(b, ChalkColor.YELLOW),
+                "A migrated drawing can replace an erased white edge with a colored one");
+        assertColors(test, layout.drawings().getFirst(), ChalkColor.WHITE, ChalkColor.WHITE, ChalkColor.WHITE, ChalkColor.YELLOW);
+        BlockPos e = point(12, 3);
+        BlockPos f = point(16, 6);
+        BlockPos g = point(19, 6);
+        test.assertTrue(layout.applyPoint(e, ChalkColor.RED) && layout.applyPoint(f, ChalkColor.LIGHT_BLUE)
+                        && layout.applyPoint(g, ChalkColor.PURPLE), "Mixed-color open drawing should be accepted");
+        var loaded = ChalkLayout.load(layout.save());
+        test.assertTrue(loaded.drawings().equals(layout.drawings()) && loaded.activeIndex() == 1,
+                "The color-aware format should preserve a migrated drawing and an active drawing");
+        test.assertTrue(loaded.finish() && loaded.resume(1, e) && loaded.active().points().equals(List.of(g, f, e)),
+                "Resuming from the first point should reverse the open drawing");
+        assertColors(test, loaded.active(), ChalkColor.PURPLE, ChalkColor.LIGHT_BLUE);
+        test.assertTrue(loaded.erase(1, 0), "Erase the purple segment only");
+        assertColors(test, loaded.active(), ChalkColor.LIGHT_BLUE);
+        test.assertTrue(loaded.undo(), "Undo the erase");
+        assertColors(test, loaded.active(), ChalkColor.PURPLE, ChalkColor.LIGHT_BLUE);
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void chalkServerCyclesAndSamplesWithoutChangingActiveDrawing(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.SURVIVAL);
+        ItemStack chalk = chalkItem();
+        player.setItemInHand(InteractionHand.MAIN_HAND, chalk);
+        var layout = ChalkService.layout(player);
+        BlockPos first = test.absolutePos(new BlockPos(1, 34, 3));
+        BlockPos last = first.east(6);
+        BlockPos sample = first.east(3);
+        BlockPos active = last.south(4);
+        BlockPos continuation = active.east(2);
+        try {
+            level.setBlockAndUpdate(sample.below(), Blocks.STONE.defaultBlockState());
+            level.setBlockAndUpdate(continuation.below(), Blocks.STONE.defaultBlockState());
+            player.setPos(sample.getX() + 0.5, sample.getY(), sample.getZ() - 2.5);
+            test.assertTrue(ChalkItem.color(chalk) == ChalkColor.WHITE, "Fresh Chalk should default to white");
+            press(player, WandsMod.WandKeys.CHALK_COLOR_PREVIOUS);
+            test.assertTrue(ChalkItem.color(chalk) == ChalkColor.PURPLE, "Scrolling back from white should wrap");
+            for (ChalkColor color : ChalkColor.values()) {
+                press(player, WandsMod.WandKeys.CHALK_COLOR_NEXT);
+                test.assertTrue(ChalkItem.color(chalk) == color, "Unexpected next color, expected " + color);
+            }
+
+            layout.applyPoint(first, ChalkColor.YELLOW);
+            layout.applyPoint(last, ChalkColor.YELLOW);
+            layout.finish();
+            layout.applyPoint(active, ChalkColor.RED);
+            aim(player, Vec3.atBottomCenterOf(sample).add(0, -0.002, 0));
+            press(player, WandsMod.WandKeys.CHALK_COLOR_SAMPLE);
+            test.assertTrue(ChalkItem.color(chalk) == ChalkColor.YELLOW && chalk.getDamageValue() == 0,
+                    "Sampling should copy the selected edge's color without using Chalk durability");
+            test.assertTrue(layout.active().points().equals(List.of(active)),
+                    "Sampling another drawing should preserve the active guide");
+            aim(player, Vec3.atBottomCenterOf(continuation).add(0, -0.002, 0));
+            press(player, WandsMod.WandKeys.CHALK_DRAW);
+            test.assertTrue(layout.active().points().equals(List.of(active, continuation)),
+                    "Drawing after sampling should continue the original guide");
+            assertColors(test, layout.active(), ChalkColor.YELLOW);
+            test.assertTrue(chalk.getDamageValue() == 1, "Only the new segment should use Chalk durability");
+            test.succeed();
+        } finally {
+            level.setBlockAndUpdate(sample.below(), Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(continuation.below(), Blocks.AIR.defaultBlockState());
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void chalkPersistencePreservesAllSixFacesAndDefaultsLegacyToUp(GameTestHelper test) {
+        var layout = new ChalkLayout();
+        for (Direction face : Direction.values()) {
+            BlockPos start = new BlockPos(-12, 24, -8);
+            BlockPos uStep = ChalkGeometry.pos(face, ChalkGeometry.u(start, face) + 4, ChalkGeometry.v(start, face),
+                    ChalkGeometry.w(start, face));
+            BlockPos uvStep = ChalkGeometry.pos(face, ChalkGeometry.u(start, face) + 4, ChalkGeometry.v(start, face) + 3,
+                    ChalkGeometry.w(start, face));
+            BlockPos vStep = ChalkGeometry.pos(face, ChalkGeometry.u(start, face), ChalkGeometry.v(start, face) + 3,
+                    ChalkGeometry.w(start, face));
+
+            test.assertTrue(layout.applyPoint(start, ChalkColor.RED, face), "Start point should be accepted on " + face);
+            test.assertFalse(layout.applyPoint(uStep, ChalkColor.RED, face.getOpposite()),
+                    "Active drawing must not switch faces partway through");
+            test.assertFalse(layout.applyPoint(uStep.relative(face), ChalkColor.RED, face),
+                    "Active drawing must stay in its captured plane on " + face);
+            test.assertTrue(layout.applyPoint(uStep, ChalkColor.YELLOW, face)
+                            && layout.applyPoint(uvStep, ChalkColor.LIGHT_BLUE, face)
+                            && layout.applyPoint(vStep, ChalkColor.GREEN, face),
+                    "Coplanar points should be accepted on " + face);
+            if (face != Direction.EAST) {
+                test.assertTrue(layout.applyPoint(start, ChalkColor.PURPLE, face),
+                        "Closing should succeed on " + face);
+                var closed = layout.drawings().getLast();
+                test.assertTrue(closed.closed() && closed.fillable() && closed.face() == face,
+                        "Closed simple outline should preserve face " + face);
+            }
+        }
+
+        var restored = ChalkLayout.load(layout.save());
+        test.assertTrue(restored.drawings().equals(layout.drawings()) && restored.activeIndex() == layout.activeIndex(),
+                "V3 persistence should preserve all six faces, colors, and active drawing");
+        for (int i = 0; i < Direction.values().length; i++) {
+            test.assertTrue(restored.drawings().get(i).face() == Direction.values()[i],
+                    "Restored face mismatch at index " + i);
+        }
+
+        // Verify erase, resume, and undo preserve a non-UP face.
+        test.assertTrue(restored.finish() && restored.erase(2, 0) && restored.drawings().get(2).face() == Direction.NORTH,
+                "Erasing an edge on a NORTH drawing must preserve its face");
+        BlockPos reopenEnd = restored.drawings().get(2).first();
+        test.assertTrue(restored.resume(2, reopenEnd) && restored.active().face() == Direction.NORTH,
+                "Resuming a NORTH drawing must preserve its face");
+        test.assertTrue(restored.undo() && restored.drawings().get(2).face() == Direction.NORTH,
+                "Undoing resume must keep the drawing's face");
+
+        // Legacy v1 and v2 formats must decode with Direction.UP.
+        int[] v1 = {1, -1, 1, 1, 3, 0, 5, 0, 4, 5, 0, 4, 5, 4};
+        var loadedV1 = ChalkLayout.load(v1);
+        test.assertTrue(loadedV1.drawings().size() == 1 && loadedV1.drawings().getFirst().face() == Direction.UP,
+                "Legacy v1 data must default to UP");
+
+        int[] v2 = {2, -1, 1, 0, 2, 0, 5, 0, 4, 5, 0, ChalkColor.YELLOW.id()};
+        var loadedV2 = ChalkLayout.load(v2);
+        test.assertTrue(loadedV2.drawings().size() == 1 && loadedV2.drawings().getFirst().face() == Direction.UP
+                        && loadedV2.drawings().getFirst().edgeColor(0) == ChalkColor.YELLOW,
+                "Legacy v2 data must default to UP and preserve colors");
+
+        int[] badFace = {3, -1, 1, 0, 9, 2, 0, 5, 0, 4, 5, 0, ChalkColor.WHITE.id()};
+        test.assertTrue(ChalkLayout.load(badFace).drawings().isEmpty(),
+                "Out-of-range face IDs in v3 persistence data must be rejected");
+        test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void chalkPlayerTargetingSideAndUndersideCapturesFaceAndStaysPlanar(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.CREATIVE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, chalkItem());
+
+        BlockPos origin = test.absolutePos(new BlockPos(2, 34, 6));
+        // A 4x4 stone wall at z = origin.z + 2 (NORTH face points toward -Z).
+        BlockPos wallBase = origin.south(2);
+        // A 4x4 stone ceiling at y = origin.y + 4 (DOWN face points toward -Y).
+        BlockPos ceilingBase = origin.above(4);
+        BlockPos floorBlock = origin.below();
+        try {
+            for (int x = 0; x < 4; x++) {
+                for (int y = 0; y < 4; y++) {
+                    level.setBlockAndUpdate(wallBase.offset(x, y, 0), Blocks.STONE.defaultBlockState());
+                }
+                for (int z = -2; z <= 1; z++) {
+                    level.setBlockAndUpdate(ceilingBase.offset(x, 0, z), Blocks.STONE.defaultBlockState());
+                }
+            }
+            level.setBlockAndUpdate(floorBlock, Blocks.STONE.defaultBlockState());
+            player.setPos(origin.getX() + 1.5, origin.getY(), origin.getZ() - 1.5);
+
+            // 1. First click on NORTH wall captures Direction.NORTH in the first exterior layer.
+            BlockPos wallFirst = wallBase.offset(0, 1, 0);
+            BlockPos wallSecond = wallBase.offset(2, 3, 0);
+            aim(player, Vec3.atCenterOf(wallFirst).add(0, 0, -0.5));
+            press(player, WandsMod.WandKeys.CHALK_DRAW);
+            var layout = ChalkService.layout(player);
+            test.assertTrue(layout.active() != null && layout.active().face() == Direction.NORTH
+                            && layout.active().first().equals(wallFirst.north()),
+                    "First click on a NORTH wall must capture Direction.NORTH in the exterior layer");
+
+            // 2. Aiming at the floor (UP face) must not switch or wrap planes mid-drawing.
+            aim(player, Vec3.atCenterOf(floorBlock).add(0, 0.5, 0));
+            var wrongFace = ChalkTargeting.pick(level, player, layout, ChalkService.range(), true);
+            test.assertTrue(wrongFace != null && !wrongFace.valid(),
+                    "Targeting an incompatible face during an active side drawing must be invalid");
+            press(player, WandsMod.WandKeys.CHALK_DRAW);
+            test.assertTrue(layout.active().points().size() == 1 && layout.active().face() == Direction.NORTH,
+                    "Clicking an incompatible face must not commit a point or switch planes");
+
+            // 3. Second click on NORTH wall commits a planar vertical segment.
+            aim(player, Vec3.atCenterOf(wallSecond).add(0, 0, -0.5));
+            press(player, WandsMod.WandKeys.CHALK_DRAW);
+            test.assertTrue(layout.active().points().equals(List.of(wallFirst.north(), wallSecond.north()))
+                            && layout.active().face() == Direction.NORTH,
+                    "Second click on the same NORTH wall must commit a planar edge");
+            layout.finish();
+
+            // 4. Underside (DOWN) ceiling drawing captures Direction.DOWN beneath the ceiling.
+            BlockPos ceilFirst = ceilingBase.offset(0, 0, -1);
+            BlockPos ceilSecond = ceilingBase.offset(2, 0, 1);
+            aim(player, Vec3.atCenterOf(ceilFirst).add(0, -0.5, 0));
+            press(player, WandsMod.WandKeys.CHALK_DRAW);
+            test.assertTrue(layout.active() != null && layout.active().face() == Direction.DOWN
+                            && layout.active().first().equals(ceilFirst.below()),
+                    "First click on a ceiling underside must capture Direction.DOWN in the layer below");
+            aim(player, Vec3.atCenterOf(ceilSecond).add(0, -0.5, 0));
+            press(player, WandsMod.WandKeys.CHALK_DRAW);
+            test.assertTrue(layout.active().points().equals(List.of(ceilFirst.below(), ceilSecond.below()))
+                            && layout.active().face() == Direction.DOWN,
+                    "Ceiling drawing must remain planar beneath the ceiling");
+            layout.finish();
+
+            // 5. Surface coordinates sit on the supporting boundary lifted slightly outward for all six faces.
+            BlockPos cell = new BlockPos(5, 10, -3);
+            for (Direction face : Direction.values()) {
+                Vec3 rendered = ChalkGeometry.surface(cell, face);
+                Vec3 center = Vec3.atCenterOf(cell);
+                double dot = rendered.subtract(center).dot(ChalkGeometry.normal(face));
+                test.assertTrue(Math.abs(dot - (-0.482)) < 1.0e-6,
+                        "Rendered surface must sit 0.018 outward from the supporting boundary on " + face);
+            }
+
+            // 6. Closed vertical NORTH guide fills vertically in its plane and never horizontally.
+            BlockPos v0 = wallBase.north();
+            BlockPos v1 = v0.east(2);
+            BlockPos v2 = v1.above(2);
+            BlockPos v3 = v0.above(2);
+            test.assertTrue(layout.applyPoint(v0, Direction.NORTH) && layout.applyPoint(v1, Direction.NORTH)
+                            && layout.applyPoint(v2, Direction.NORTH) && layout.applyPoint(v3, Direction.NORTH)
+                            && layout.applyPoint(v0, Direction.NORTH),
+                    "Closed vertical 3x3 guide on NORTH wall should be accepted");
+            var wand = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "diamond_wand")));
+            WandProps.setMode(wand, WandProps.Mode.DIRECTION);
+            WandProps.setAction(wand, WandProps.Action.PLACE);
+            WandProps.setVal(wand, WandProps.Value.REACH_DISTANCE, 10);
+            player.setItemInHand(InteractionHand.MAIN_HAND, wand);
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_PLANKS));
+            aim(player, Vec3.atCenterOf(wallBase.offset(1, 1, 0)).add(0, 0, -0.5));
+            press(player, WandsMod.WandKeys.CHALK_BUILD);
+            for (int x = 0; x <= 2; x++) {
+                for (int y = 0; y <= 2; y++) {
+                    test.assertTrue(level.getBlockState(v0.offset(x, y, 0)).is(Blocks.OAK_PLANKS),
+                            "Vertical guide fill should place planks in the NORTH exterior plane at " + x + "," + y);
+                    test.assertTrue(level.getBlockState(wallBase.offset(x, y, 0)).is(Blocks.STONE),
+                            "Vertical guide fill must never replace the stone support wall");
+                }
+            }
+            test.assertTrue(level.getBlockState(v0.north()).isAir(),
+                    "Vertical guide fill must not spill horizontally outside its plane");
+            test.succeed();
+        } finally {
+            for (int x = 0; x < 4; x++) {
+                for (int y = -1; y <= 4; y++) {
+                    for (int z = -2; z <= 2; z++) {
+                        level.setBlockAndUpdate(origin.offset(x, y, z), Blocks.AIR.defaultBlockState());
+                    }
+                }
+            }
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void chalkImmediateClosureAndV4PopupMigration(GameTestHelper test) {
+        var level = test.getLevel();
+        var player = test.makeMockServerPlayerInLevel();
+        PlayerWand.add_player(player);
+        player.setGameMode(GameType.SURVIVAL);
+        ItemStack chalk = chalkItem();
+        player.setItemInHand(InteractionHand.MAIN_HAND, chalk);
+
+        BlockPos origin = test.absolutePos(new BlockPos(2, 42, 2));
+        BlockPos p0 = origin;
+        BlockPos p1 = origin.east(3);
+        BlockPos p2 = origin.east(3).south(3);
+        BlockPos p3 = origin.south(3);
+        try {
+            for (int x = 0; x <= 4; x++) {
+                for (int z = 0; z <= 4; z++) {
+                    level.setBlockAndUpdate(origin.offset(x, -1, z), Blocks.STONE.defaultBlockState());
+                }
+            }
+            player.setPos(origin.getX() - 1.5, origin.getY(), origin.getZ() + 1.5);
+
+            // Draw four corners of an open square (3 committed edges -> 3 durability spent).
+            for (BlockPos corner : List.of(p0, p1, p2, p3)) {
+                aim(player, Vec3.atBottomCenterOf(corner).add(0, -0.002, 0));
+                press(player, WandsMod.WandKeys.CHALK_DRAW);
+            }
+            var layout = ChalkService.layout(player);
+            test.assertTrue(layout.active() != null && layout.active().points().equals(List.of(p0, p1, p2, p3))
+                            && chalk.getDamageValue() == 3,
+                    "Four open corners should remain active and spend three durability");
+
+            // Legacy popup key ordinals must be safely ignored with zero durability cost.
+            aim(player, Vec3.atBottomCenterOf(p0).add(0, -0.002, 0));
+            press(player, WandsMod.WandKeys.CHALK_CLOSE_TOGETHER);
+            press(player, WandsMod.WandKeys.CHALK_CLOSE_SEPARATE);
+            test.assertTrue(layout.active() != null && !layout.drawings().getFirst().closed()
+                            && chalk.getDamageValue() == 3,
+                    "Obsolete popup close ordinals must be ignored without mutating the outline or spending durability");
+
+            // Ordinary CHALK_DRAW aimed at the first point closes immediately and spends 1 durability.
+            press(player, WandsMod.WandKeys.CHALK_DRAW);
+            test.assertTrue(layout.active() == null && layout.drawings().getFirst().closed()
+                            && layout.drawings().getFirst().edgeCount() == 4
+                            && chalk.getDamageValue() == 4,
+                    "Right-clicking the first point with CHALK_DRAW must close immediately and spend 1 durability");
+
+            // Persistence migration: v1, v2, v3, and v4 (including old flag 2 closed-together) all load cleanly.
+            int[] v1Closed = {1, -1, 1, 1, 3, 0, 5, 0, 4, 5, 0, 4, 5, 4};
+            int[] v2Closed = {2, -1, 1, 1, 3, 0, 5, 0, 4, 5, 0, 4, 5, 4,
+                    ChalkColor.WHITE.id(), ChalkColor.RED.id(), ChalkColor.YELLOW.id()};
+            int[] v3Closed = {3, -1, 1, 1, ChalkGeometry.faceId(Direction.NORTH), 3,
+                    0, 5, 0, 4, 5, 0, 4, 8, 0,
+                    ChalkColor.WHITE.id(), ChalkColor.RED.id(), ChalkColor.YELLOW.id()};
+            for (int[] legacy : List.of(v1Closed, v2Closed, v3Closed)) {
+                var migrated = ChalkLayout.load(legacy);
+                test.assertTrue(migrated.drawings().size() == 1 && migrated.drawings().getFirst().closed(),
+                        "Legacy v1-v3 closed drawings must migrate as closed outlines");
+            }
+            int[] invalidV3Flag = {3, -1, 1, 2, ChalkGeometry.faceId(Direction.UP), 3,
+                    0, 5, 0, 4, 5, 0, 4, 5, 4,
+                    ChalkColor.WHITE.id(), ChalkColor.RED.id(), ChalkColor.YELLOW.id()};
+            test.assertTrue(ChalkLayout.load(invalidV3Flag).drawings().isEmpty(),
+                    "Flag 2 must still be rejected in v3 persistence data");
+
+            // V4 save with flag 2 (old closed-together), flag 1 (closed-separate), and flag 0 (open) preserves
+            // drawings, colors, signed faces, and geometry while discarding the closed-together flag.
+            int[] v4PopupSave = {
+                    4, -1, 3,
+                    2, ChalkGeometry.faceId(Direction.NORTH), 3,
+                    0, 5, 0, 4, 5, 0, 4, 8, 0,
+                    ChalkColor.RED.id(), ChalkColor.YELLOW.id(), ChalkColor.PURPLE.id(),
+                    1, ChalkGeometry.faceId(Direction.DOWN), 3,
+                    1, 10, 1, 5, 10, 1, 5, 10, 5,
+                    ChalkColor.GREEN.id(), ChalkColor.GREEN.id(), ChalkColor.LIGHT_BLUE.id(),
+                    0, ChalkGeometry.faceId(Direction.EAST), 2,
+                    3, 4, 1, 3, 7, 4,
+                    ChalkColor.WHITE.id()
+            };
+            var migratedV4 = ChalkLayout.load(v4PopupSave);
+            test.assertTrue(migratedV4.drawings().size() == 3, "V4 migration must preserve all three drawings");
+            var d0 = migratedV4.drawings().get(0);
+            var d1 = migratedV4.drawings().get(1);
+            var d2 = migratedV4.drawings().get(2);
+            test.assertTrue(d0.closed() && d0.face() == Direction.NORTH
+                            && d0.points().equals(List.of(new BlockPos(0, 5, 0), new BlockPos(4, 5, 0), new BlockPos(4, 8, 0)))
+                            && d0.edgeColor(0) == ChalkColor.RED && d0.edgeColor(1) == ChalkColor.YELLOW && d0.edgeColor(2) == ChalkColor.PURPLE,
+                    "V4 flag-2 drawing must keep geometry, signed face, colors, and closed state");
+            test.assertTrue(d1.closed() && d1.face() == Direction.DOWN
+                            && d1.edgeColor(0) == ChalkColor.GREEN && d1.edgeColor(2) == ChalkColor.LIGHT_BLUE,
+                    "V4 flag-1 drawing must keep geometry, signed face, colors, and closed state");
+            test.assertTrue(!d2.closed() && d2.face() == Direction.EAST && d2.edgeColor(0) == ChalkColor.WHITE,
+                    "V4 flag-0 open drawing must keep geometry, signed face, and color");
+
+            int[] resaved = migratedV4.save();
+            test.assertTrue(resaved[0] == 3, "Resaving migrated v4 data should write clean v3 format without extrusion choice");
+            test.assertTrue(ChalkLayout.load(resaved).drawings().equals(migratedV4.drawings()),
+                    "Resaved migrated v4 drawings must round-trip identically");
+            test.succeed();
+        } finally {
+            for (int x = 0; x <= 4; x++) {
+                for (int z = 0; z <= 4; z++) {
+                    level.setBlockAndUpdate(origin.offset(x, -1, z), Blocks.AIR.defaultBlockState());
+                }
+            }
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    private static void assertColors(GameTestHelper test, ChalkLayout.Drawing drawing, ChalkColor... colors) {
+        test.assertTrue(drawing.edgeCount() == colors.length, "Unexpected number of segments");
+        for (int edge = 0; edge < colors.length; edge++) {
+            test.assertTrue(drawing.edgeColor(edge) == colors[edge], "Unexpected color on edge " + edge);
         }
     }
 

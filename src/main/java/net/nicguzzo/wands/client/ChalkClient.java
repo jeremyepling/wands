@@ -4,12 +4,14 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.nicguzzo.wands.WandsMod.WandKeys;
+import net.nicguzzo.wands.chalk.ChalkColor;
 import net.nicguzzo.wands.chalk.ChalkGeometry;
 import net.nicguzzo.wands.chalk.ChalkLayout;
 import net.nicguzzo.wands.chalk.ChalkService;
@@ -35,8 +37,15 @@ public final class ChalkClient {
     private static ChalkTargeting.Segment renderedSegment;
     private static ChalkTargeting.BuildTarget renderedBuild;
     private static final ChalkLayout EMPTY = new ChalkLayout();
+    private static final int COLOR_HUD_TICKS = 32;
+    private static double scrollDelta;
+    private static int colorHudTicks;
 
     private ChalkClient() {}
+
+    static int targetingRange() {
+        return range;
+    }
 
     public static void receive(CompoundTag packet) {
         guides = ChalkService.guides(packet);
@@ -67,6 +76,9 @@ public final class ChalkClient {
 
     public static void tick(Minecraft client) {
         if (!client.options.keyUse.isDown()) used = false;
+        if (!editing(client) || !Compat.hasAltDown()) scrollDelta = 0;
+        if (!editing(client)) colorHudTicks = 0;
+        else if (colorHudTicks > 0) colorHudTicks--;
         if (client.getConnection() == null) {
             guides = new CompoundTag();
             current = EMPTY;
@@ -83,7 +95,8 @@ public final class ChalkClient {
         if (editing(client)) {
             if (aiming(client) && (!used || !client.options.keyUse.isDown())) {
                 used = client.options.keyUse.isDown();
-                sendAim(client.player, WandKeys.CHALK_DRAW, client.player.isShiftKeyDown() || Compat.hasShiftDown(), Compat.hasAltDown());
+                boolean shift = client.player.isShiftKeyDown() || Compat.hasShiftDown();
+                sendAim(client.player, WandKeys.CHALK_DRAW, shift, Compat.hasAltDown());
             }
             return true;
         }
@@ -108,7 +121,39 @@ public final class ChalkClient {
         return editing(client);
     }
 
-    private static void sendAim(LocalPlayer player, WandKeys action, boolean shift, boolean alt) {
+    public static boolean scroll(Minecraft client, double vertical) {
+        if (!editing(client) || !Compat.hasAltDown() || vertical == 0) return false;
+        if (client.options.discreteMouseScroll().get()) vertical = Math.signum(vertical);
+        if (Math.signum(scrollDelta) != Math.signum(vertical)) scrollDelta = 0;
+        scrollDelta += vertical;
+        int steps = (int) scrollDelta;
+        scrollDelta -= steps;
+        if (steps != 0) {
+            WandKeys key = steps > 0 ? WandKeys.CHALK_COLOR_NEXT : WandKeys.CHALK_COLOR_PREVIOUS;
+            int changes = Math.abs(steps % ChalkColor.values().length);
+            ItemStack stack = client.player.getMainHandItem();
+            ChalkItem.setColor(stack, ChalkItem.color(stack).cycle(steps));
+            for (int i = 0; i < changes; i++) {
+                ClientNetworking.SendKbPacket(key.ordinal(), false, true);
+            }
+            colorHudTicks = COLOR_HUD_TICKS;
+        }
+        return true;
+    }
+
+    public static boolean sample(Minecraft client) {
+        if (!editing(client) || !aiming(client) || client.level == null) return false;
+        ChalkLayout layout = layout(client.level);
+        ChalkTargeting.Segment segment = ChalkTargeting.segmentAt(client.level, client.player, layout,
+                ChalkTargeting.clip(client.level, client.player, range), range, true);
+        if (segment == null) return false;
+        ChalkItem.setColor(client.player.getMainHandItem(), layout.drawings().get(segment.drawing()).edgeColor(segment.edge()));
+        sendAim(client.player, WandKeys.CHALK_COLOR_SAMPLE, false, false);
+        colorHudTicks = COLOR_HUD_TICKS;
+        return true;
+    }
+
+    public static void sendAim(LocalPlayer player, WandKeys action, boolean shift, boolean alt) {
         // Mouse input is handled before the normal movement packet. Send this look first so
         // the server can replay the same ray without trusting a client-specified block position.
         //?if >= 1.21.2 {
@@ -150,6 +195,7 @@ public final class ChalkClient {
                 || client.player.isSpectator() || client.player.isShiftKeyDown() || Compat.hasControlDown()) return null;
         ItemStack stack = client.player.getMainHandItem();
         if (!(stack.getItem() instanceof WandItem) || WandProps.getAction(stack) != WandProps.Action.PLACE
+                || ExtrudeClient.equipped(client) || WandProps.getMode(stack) == WandProps.Mode.EXTRUDE
                 || ClientRender.wand.pin.isActive() || ClientRender.wand.getP1() != null) return null;
         return ChalkTargeting.buildTarget(client.level, client.player, layout(client.level),
                 ChalkTargeting.wandRange(client.player));
@@ -186,7 +232,12 @@ public final class ChalkClient {
 
     public static boolean hud(GuiGraphicsExtractor gui) {
         Minecraft client = Minecraft.getInstance();
-        if (client.level == null || !ConstructionGuideTool.showsGuides(client.player) || !aiming(client)) return false;
+        if (client.level == null || !ConstructionGuideTool.showsGuides(client.player)) return false;
+        if (editing(client) && colorHudTicks > 0) {
+            colorHud(gui, client, ChalkItem.color(client.player.getMainHandItem()));
+            return true;
+        }
+        if (!aiming(client)) return false;
         Component hint;
         if (editing(client)) {
             ChalkLayout layout = layout(client.level);
@@ -204,10 +255,17 @@ public final class ChalkClient {
             } else if (target.snap() == ChalkTargeting.Snap.RESUME) {
                 hint = Compat.translatable("chalk.wands.resume");
             } else if (active != null) {
-                int terrainY = target.hit().getBlockPos().relative(target.hit().getDirection()).getY();
-                if (terrainY != target.point().getY()) {
-                    hint = Compat.translatable("chalk.wands.corner_height", distance(active, target),
-                            target.point().getY(), terrainY);
+                Direction face = active.face();
+                int surfaceCoord = ChalkGeometry.w(target.hit().getBlockPos().relative(target.hit().getDirection()), face);
+                int guideCoord = ChalkGeometry.w(target.point(), face);
+                if (surfaceCoord != guideCoord) {
+                    if (face == Direction.UP) {
+                        hint = Compat.translatable("chalk.wands.corner_height", distance(active, target),
+                                guideCoord, surfaceCoord);
+                    } else {
+                        hint = Compat.translatable("chalk.wands.corner_plane", distance(active, target),
+                                face.getAxis().getName().toUpperCase(Locale.ROOT), guideCoord, surfaceCoord);
+                    }
                 } else {
                     hint = Compat.translatable("chalk.wands.corner", distance(active, target));
                 }
@@ -222,7 +280,9 @@ public final class ChalkClient {
         } else if (renderedBuild.fill()) {
             hint = Compat.translatable("chalk.wands.fill");
         } else {
-            hint = Compat.translatable("chalk.wands.build_line", height,
+            String key = renderedBuild.drawing().face() == Direction.UP
+                    ? "chalk.wands.build_line" : "chalk.wands.build_line_depth";
+            hint = Compat.translatable(key, height,
                     WandsModClient.getKeyName(WandKeys.M_DEC), WandsModClient.getKeyName(WandKeys.M_INC));
         }
 
@@ -232,8 +292,28 @@ public final class ChalkClient {
         return true;
     }
 
+    private static void colorHud(GuiGraphicsExtractor gui, Minecraft client, ChalkColor color) {
+        Component name = Compat.translatable("chalk.wands.color." + color.colorName());
+        int center = client.getWindow().getGuiScaledWidth() / 2;
+        int top = client.getWindow().getGuiScaledHeight() - 84;
+        int halfWidth = Math.max(43, client.font.width(name) / 2 + 7);
+        gui.fill(center - halfWidth, top, center + halfWidth, top + 31, 0xEA171C23);
+        gui.text(client.font, name, center - client.font.width(name) / 2, top + 5, 0xFFFFF4D7, true);
+        for (int offset = -2; offset <= 2; offset++) {
+            int x = center + offset * 15;
+            int size = offset == 0 ? 7 : 5;
+            int y = top + 21;
+            gui.fill(x - size, y - size, x + size, y + size,
+                    offset == 0 ? 0xFFFFF4D7 : 0xFF555C64);
+            gui.fill(x - size + 1, y - size + 1, x + size - 1, y + size - 1,
+                    0xFF000000 | color.cycle(offset).pigment());
+        }
+    }
+
     private static String distance(ChalkLayout.Drawing drawing, ChalkTargeting.Target target) {
-        double length = ChalkGeometry.surface(drawing.last()).distanceTo(ChalkGeometry.surface(target.point()));
+        Direction face = drawing.face();
+        double length = ChalkGeometry.surface(drawing.last(), face)
+                .distanceTo(ChalkGeometry.surface(target.point(), face));
         return String.format(Locale.ROOT, "%.1f", length);
     }
 }

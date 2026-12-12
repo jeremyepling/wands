@@ -444,6 +444,9 @@ public class WandScreen extends Screen {
         btn = modeTextBtn(WandProps.Mode.PASTE, "wands.modes.paste", "tooltip.wands.mode.paste");
         tabs.add(btn); textButtons.add(btn); modesList.add(WandProps.Mode.PASTE);
 
+        btn = modeTextBtn(WandProps.Mode.EXTRUDE, "wands.modes.extrude", "tooltip.wands.mode.extrude");
+        tabs.add(btn); textButtons.add(btn); modesList.add(WandProps.Mode.EXTRUDE);
+
         // Tools tab at the end (text button for consistency with flat_text layout)
         Btn toolsTabBtn = modeTextBtn(null, "screen.wands.tools", "tooltip.wands.tools_tab");
         // Override the click handler for tools tab
