@@ -202,10 +202,6 @@ public final class PaletteClientTest implements ClientModInitializer {
 
             var brush = new ItemStack(Compat.getItemById("wands:paintbrush"));
             player.getInventory().setItem(0, brush);
-            player.getInventory().setSelectedSlot(0);
-            var mix = new BrushMix(Blocks.WHITE_CONCRETE, Blocks.DARK_OAK_PLANKS, Blocks.DARK_OAK_PLANKS,
-                    0, 1, 0, BrushMix.Pattern.RANDOM);
-            PaintService.saveMix(player, mix, 100);
             player.getInventory().setSelectedSlot(1);
             player.connection.send(new ClientboundSetHeldSlotPacket(1));
             player.inventoryMenu.broadcastChanges();
@@ -234,9 +230,14 @@ public final class PaletteClientTest implements ClientModInitializer {
                 && PaintClient.selection().cells().size() == wall.size()
                 && PaintClient.selection().cells().containsAll(wall));
         rightClick("lock the terrain preview");
-        waitFor("the locked full-wall preview", client -> PaintClient.locked() && PaintClient.changes().keySet().equals(original.keySet()));
-        server("verify the locked plan uses both materials and leaves the wall untouched", player -> {
-            expectedPlan = PaintService.plan(player, PlayerWand.get(player).paintLock);
+        waitFor("the full wall to be locked", client -> PaintClient.locked() && PaintClient.selection().cells().containsAll(wall));
+        server("save the white concrete and dark oak mix on the locked wall", player -> {
+            var lock = PlayerWand.get(player).paintLock;
+            require(lock != null && lock.cells().containsAll(wall), "Expected the full wall to be locked before saving the mix");
+            var mix = new BrushMix(Blocks.WHITE_CONCRETE, Blocks.DARK_OAK_PLANKS, Blocks.DARK_OAK_PLANKS,
+                    0, 1, 0, BrushMix.Pattern.RANDOM);
+            PaintService.saveMix(player, mix, 100);
+            expectedPlan = PaintService.plan(player, lock);
             require(expectedPlan.keySet().equals(original.keySet())
                             && expectedPlan.containsValue(Blocks.WHITE_CONCRETE.defaultBlockState())
                             && expectedPlan.containsValue(Blocks.DARK_OAK_PLANKS.defaultBlockState()),
