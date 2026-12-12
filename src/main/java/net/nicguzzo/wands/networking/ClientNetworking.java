@@ -328,6 +328,10 @@ public class ClientNetworking {
         *///?}
     }
 
+    public static void saveBrushScroll(int slot, int steps) {
+        sendBrushSettings(slot, Networking.SAVE_BRUSH_SCROLL, steps, 0, 0, 0);
+    }
+
     public static void requestBrushStock(int slot, int requestId) {
         sendBrushSettings(slot, Networking.REQUEST_BRUSH_STOCK, requestId, 0, 0, 0);
     }

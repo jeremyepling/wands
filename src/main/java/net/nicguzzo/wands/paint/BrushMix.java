@@ -23,6 +23,10 @@ public record BrushMix(Block main, Block variation, Block accent, int look, int 
         this(main, variation, accent, look, detail, seed, Pattern.PATCHES);
     }
 
+    public BrushMix withSeed(int value) {
+        return new BrushMix(main, variation, accent, look, detail, value, pattern);
+    }
+
     public BrushMix withPattern(Pattern value) {
         return new BrushMix(main, variation, accent, look, detail, seed, value);
     }
