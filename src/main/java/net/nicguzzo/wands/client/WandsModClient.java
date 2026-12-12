@@ -902,25 +902,30 @@ public class WandsModClient {
     }
 
     record HudHint(String label, String prefix, RcId icon, String suffix) {
+        private String hintText() {
+            return icon == null ? " [" + prefix + suffix + "]" : " " + prefix;
+        }
+
         int width(Font font) {
-            return font.width(label) + font.width(" [" + prefix) + (icon == null ? 0 : ModeInstructionOverlay.ICON_DRAW_SIZE)
-                    + font.width(suffix + "]");
+            return font.width(label) + font.width(hintText())
+                    + (icon == null ? 0 : ModeInstructionOverlay.ICON_DRAW_SIZE + font.width(suffix));
         }
 
         int draw(GuiGraphicsExtractor gui, Font font, int x, int y) {
             gui.text(font, label, x, y, ModeInstructionOverlay.TEXT_COLOR);
             int hintX = x + font.width(label);
-            if (icon == null) {
-                String hint = " [" + prefix + suffix + "]";
-                gui.text(font, hint, hintX, y, ModeInstructionOverlay.TEXT_COLOR_DIM);
-                return hintX - x + font.width(hint);
+            String hint = hintText();
+            gui.text(font, hint, hintX, y, ModeInstructionOverlay.TEXT_COLOR_DIM);
+            int end = hintX + font.width(hint);
+            if (icon != null) {
+                ModeInstructionOverlay.drawMouseIcon(gui, icon, end, y, font);
+                end += ModeInstructionOverlay.ICON_DRAW_SIZE;
+                if (!suffix.isEmpty()) {
+                    gui.text(font, suffix, end, y, ModeInstructionOverlay.TEXT_COLOR_DIM);
+                    end += font.width(suffix);
+                }
             }
-            String beforeIcon = " [" + prefix;
-            gui.text(font, beforeIcon, hintX, y, ModeInstructionOverlay.TEXT_COLOR_DIM);
-            int iconX = hintX + font.width(beforeIcon);
-            ModeInstructionOverlay.drawMouseIcon(gui, icon, iconX, y, font);
-            gui.text(font, suffix + "]", iconX + ModeInstructionOverlay.ICON_DRAW_SIZE, y, ModeInstructionOverlay.TEXT_COLOR_DIM);
-            return width(font);
+            return end - x;
         }
     }
 
