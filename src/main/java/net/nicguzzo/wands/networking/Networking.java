@@ -63,6 +63,8 @@ public class Networking {
     static final int REQUEST_BRUSH_STOCK = -2, CLEAR_BRUSH_MIX = -1;
     // Nine look/detail combinations per intensity. The first nine retain the brush's current intensity.
     static final int MIX_CHOICES = 9;
+    // Preserve the original Patches packet values, including the unchanged-intensity sentinel.
+    static final int CHOICES_PER_PATTERN = MIX_CHOICES * 102;
     static final String BRUSH_STOCK_KEY = "BrushMaterialStock";
     static final int MAX_ITEM_ID_LENGTH = 32767;
     static public RcId WAND_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "wand_packet");
@@ -640,11 +642,13 @@ public class Networking {
             SendPlayerData(player, response);
         } else if (choice == CLEAR_BRUSH_MIX) {
             PaintService.saveMix(player, null);
-        } else if (choice >= 0 && choice < MIX_CHOICES * 102) {
+        } else if (choice >= 0 && choice < CHOICES_PER_PATTERN * BrushMix.Pattern.values().length) {
+            BrushMix.Pattern pattern = BrushMix.Pattern.values()[choice / CHOICES_PER_PATTERN];
+            choice %= CHOICES_PER_PATTERN;
             int mixChoice = choice % MIX_CHOICES;
             BrushMix mix = new BrushMix(BuiltInRegistries.BLOCK.byId(main), BuiltInRegistries.BLOCK.byId(variation),
                     BuiltInRegistries.BLOCK.byId(accent), mixChoice / 3, mixChoice % 3, seed);
-            PaintService.saveMix(player, mix, choice / MIX_CHOICES - 1);
+            PaintService.saveMix(player, mix.withPattern(pattern), choice / MIX_CHOICES - 1);
         }
     }
 

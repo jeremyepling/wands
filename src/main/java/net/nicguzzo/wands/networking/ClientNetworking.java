@@ -340,7 +340,8 @@ public class ClientNetworking {
         if (mix == null) {
             sendBrushSettings(slot, Networking.CLEAR_BRUSH_MIX, 0, 0, 0, 0);
         } else if (mix.valid() && intensity >= -1 && intensity <= 100) {
-            int choice = (intensity + 1) * Networking.MIX_CHOICES + mix.look() * 3 + mix.detail();
+            int choice = mix.pattern().ordinal() * Networking.CHOICES_PER_PATTERN
+                    + (intensity + 1) * Networking.MIX_CHOICES + mix.look() * 3 + mix.detail();
             sendBrushSettings(slot, choice, mix.seed(), BuiltInRegistries.BLOCK.getId(mix.main()),
                     BuiltInRegistries.BLOCK.getId(mix.variation()), BuiltInRegistries.BLOCK.getId(mix.accent()));
         }

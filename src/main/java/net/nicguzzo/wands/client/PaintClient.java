@@ -299,8 +299,10 @@ public final class PaintClient {
         PaintSelection selected = selection();
         var surface = selected == null ? null : selected.anchorState();
         ItemStack currentPalette = draft.isEmpty() ? PaintMaterials.palette(mc.player, brush, surface) : draft;
-        PaintStyle nextStyle = draft.isEmpty() && BrushMix.read(brush) != null ? PaintStyle.TEXTURE : PaintStyle.current(brush, currentPalette);
-        boolean observesGeometry = locked() && nextStyle.usesGeometry(lock.face());
+        BrushMix mix = draft.isEmpty() ? BrushMix.read(brush) : null;
+        boolean groundMix = mix != null && mix.pattern() == BrushMix.Pattern.GROUND;
+        PaintStyle nextStyle = mix == null ? PaintStyle.current(brush, currentPalette) : groundMix ? PaintStyle.GROUND : PaintStyle.TEXTURE;
+        boolean observesGeometry = locked() && (groundMix || nextStyle.usesGeometry(lock.face()));
         boolean geometryCurrent = !observesGeometry
                 || geometry != null && geometry.matches(mc.level, lock, nextStyle, nextStyle.reach(brush));
         if (locked() && !force && Compat.is_same_with_components(previewBrush, brush)

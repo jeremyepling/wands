@@ -7,6 +7,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -27,6 +28,7 @@ import net.nicguzzo.wands.config.WandsConfig;
 import net.nicguzzo.wands.items.PaintbrushItem;
 import net.nicguzzo.wands.paint.BrushMix;
 import net.nicguzzo.wands.paint.PaintMaterials;
+import net.nicguzzo.wands.paint.PaintSelection;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.PaintStyle;
 
@@ -303,6 +305,88 @@ public class PaintbrushGameTests implements FabricGameTest {
                 level.setBlockAndUpdate(base.offset(0, y, z), Blocks.AIR.defaultBlockState());
             }
             clear(level, base);
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void brushMixPatternsUseWallDirectionAndOutdoorGround(GameTestHelper test) {
+        var player = painter(test, 0);
+        var level = test.getLevel();
+        var face = Direction.NORTH;
+        var axis = PaintMaterials.gradientAxis(face, true);
+        var base = test.absolutePos(new BlockPos(10, 41, 5));
+        int width = 9, height = 7, groundColumns = 5;
+        var source = Blocks.STONE_BRICKS.defaultBlockState();
+        var mix = new BrushMix(Blocks.COBBLESTONE, Blocks.ANDESITE, Blocks.MOSSY_COBBLESTONE, 1, 2, 431);
+        var wall = new LinkedHashMap<BlockPos, BlockState>();
+        var ground = new LinkedHashMap<BlockPos, BlockState>();
+        for (int x = 0; x < width; x++) {
+            var column = base.relative(axis, x);
+            for (int y = 0; y < height; y++) wall.put(column.above(y), source);
+            for (int depth = 1; depth <= 3; depth++) {
+                var turf = column.relative(face, depth).below();
+                if (x < groundColumns) {
+                    ground.put(turf, Blocks.GRASS_BLOCK.defaultBlockState());
+                    ground.put(turf.below(), Blocks.DIRT.defaultBlockState());
+                    ground.put(turf.below(2), Blocks.DIRT.defaultBlockState());
+                } else {
+                    ground.put(turf, Blocks.STONE.defaultBlockState());
+                }
+            }
+        }
+        try {
+            wall.forEach(level::setBlockAndUpdate);
+            ground.forEach(level::setBlockAndUpdate);
+            var selection = PaintSelection.surface(level, PaintSelection.corner(level, base, face), wall.size());
+            test.assertTrue(selection != null && selection.cells().size() == wall.size(),
+                    "The fixture should expose the entire north-facing wall");
+            var vertical = PaintService.planMix(player, selection, mix.withPattern(BrushMix.Pattern.VERTICAL), 100);
+            var horizontal = PaintService.planMix(player, selection, mix.withPattern(BrushMix.Pattern.HORIZONTAL), 100);
+            test.assertTrue(vertical.keySet().equals(wall.keySet()) && horizontal.keySet().equals(wall.keySet())
+                            && vertical.containsValue(mix.variation().defaultBlockState())
+                            && horizontal.containsValue(mix.variation().defaultBlockState()),
+                    "Both gradients should cover the wall at full intensity and include the middle swatch");
+            for (int x = 0; x < width; x++) {
+                var column = base.relative(axis, x);
+                test.assertTrue(vertical.get(column).is(mix.main()) && vertical.get(column.above(height - 1)).is(mix.accent()),
+                        "Vertical Gradient should run from the main at the bottom to the accent at the top");
+            }
+            for (int y = 0; y < height; y++) {
+                var start = base.above(y);
+                test.assertTrue(horizontal.get(start).is(mix.main()) && horizontal.get(start.relative(axis, width - 1)).is(mix.accent()),
+                        "Horizontal Gradient should follow the wall's facing-relative gradient direction");
+            }
+
+            var weathered = PaintService.planMix(player, selection, mix.withPattern(BrushMix.Pattern.GROUND), 100);
+            test.assertTrue(!weathered.isEmpty()
+                            && weathered.keySet().stream().anyMatch(pos -> pos.getY() == base.getY())
+                            && weathered.keySet().stream().allMatch(pos -> {
+                                int column = (pos.getX() - base.getX()) * axis.getStepX()
+                                        + (pos.getZ() - base.getZ()) * axis.getStepZ();
+                                return wall.containsKey(pos) && column < groundColumns && pos.getY() < base.getY() + 3;
+                            }),
+                    "Ground Weathering should affect the wall foot near supported outdoor grass and stop at its reach or a thin deck");
+
+            var brush = player.getMainHandItem();
+            var oldMix = new CompoundTag();
+            oldMix.putString("Main", Compat.getBlockId(mix.main()));
+            oldMix.putString("Variation", Compat.getBlockId(mix.variation()));
+            oldMix.putString("Accent", Compat.getBlockId(mix.accent()));
+            oldMix.putInt("Look", mix.look());
+            oldMix.putInt("Detail", mix.detail());
+            oldMix.putInt("Seed", mix.seed());
+            var data = Compat.getTags(brush);
+            data.put("PaintbrushMix", oldMix);
+            Compat.saveCustomData(brush, data);
+            var restored = Compat.ItemStack_read(Compat.ItemStack_save(brush, level), level).orElseThrow();
+            test.assertTrue(mix.pattern() == BrushMix.Pattern.PATCHES && mix.equals(BrushMix.read(restored)),
+                    "A saved mix from before the Pattern dropdown should retain its settings and use Patches");
+            test.succeed();
+        } finally {
+            var air = Blocks.AIR.defaultBlockState();
+            wall.keySet().forEach(pos -> level.setBlockAndUpdate(pos, air));
+            ground.keySet().forEach(pos -> level.setBlockAndUpdate(pos, air));
             PlayerWand.remove_player(player);
         }
     }

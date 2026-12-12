@@ -1,6 +1,7 @@
 package net.nicguzzo.wands.paint;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
@@ -8,11 +9,24 @@ import net.nicguzzo.wands.compat.Compat;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.IntSummaryStatistics;
 import java.util.List;
 import java.util.function.BiConsumer;
 
 /** A brush's three material roles. Registry names keep a saved mix stable across world loads. */
-public record BrushMix(Block main, Block variation, Block accent, int look, int detail, int seed) {
+public record BrushMix(Block main, Block variation, Block accent, int look, int detail, int seed, Pattern pattern) {
+    // Append only. Indices are saved on brushes and sent in settings packets.
+    public enum Pattern { PATCHES, RANDOM, VERTICAL, HORIZONTAL, GROUND }
+
+    public BrushMix(Block main, Block variation, Block accent, int look, int detail, int seed) {
+        this(main, variation, accent, look, detail, seed, Pattern.PATCHES);
+    }
+
+    public BrushMix withPattern(Pattern value) {
+        return new BrushMix(main, variation, accent, look, detail, seed, value);
+    }
+
     private static final String KEY = "PaintbrushMix";
 
     public List<Block> blocks() {
@@ -24,9 +38,11 @@ public record BrushMix(Block main, Block variation, Block accent, int look, int 
         if (data == null) return null;
         CompoundTag tag = Compat.getCompound(data, KEY).orElse(null);
         if (tag == null) return null;
+        int pattern = Compat.getInt(tag, "Pattern").orElse(0);
+        if (pattern < 0 || pattern >= Pattern.values().length) return null;
         BrushMix mix = new BrushMix(block(tag, "Main"), block(tag, "Variation"), block(tag, "Accent"),
                 Compat.getInt(tag, "Look").orElse(-1), Compat.getInt(tag, "Detail").orElse(-1),
-                Compat.getInt(tag, "Seed").orElse(0));
+                Compat.getInt(tag, "Seed").orElse(0), Pattern.values()[pattern]);
         return mix.valid() ? mix : null;
     }
 
@@ -35,7 +51,7 @@ public record BrushMix(Block main, Block variation, Block accent, int look, int 
     }
 
     public boolean valid() {
-        return look >= 0 && look <= 2 && detail >= 0 && detail <= 2
+        return pattern != null && look >= 0 && look <= 2 && detail >= 0 && detail <= 2
                 && main != null && variation != null && accent != null
                 && blocks().stream().allMatch(block -> PaintSelection.creativeBlock(block.defaultBlockState()));
     }
@@ -52,6 +68,7 @@ public record BrushMix(Block main, Block variation, Block accent, int look, int 
             tag.putInt("Look", mix.look);
             tag.putInt("Detail", mix.detail);
             tag.putInt("Seed", mix.seed);
+            tag.putInt("Pattern", mix.pattern.ordinal());
             data.put(KEY, tag);
         }
         Compat.saveCustomData(brush, data);
@@ -59,7 +76,41 @@ public record BrushMix(Block main, Block variation, Block accent, int look, int 
 
     private record Cell(BlockPos pos, double score) {}
 
-    void distribute(PaintSelection selection, int intensity, BiConsumer<BlockPos, Block> place) {
+    private BlockPos sample(BlockPos pos) {
+        return pos.offset(seed & 1023, (seed >>> 10) & 1023, seed >>> 20);
+    }
+
+    private Direction axis(Direction face) {
+        if (pattern == Pattern.HORIZONTAL) return PaintMaterials.gradientAxis(face, true);
+        return face.getAxis() == Direction.Axis.Y ? Direction.SOUTH : Direction.UP;
+    }
+
+    private void gradient(PaintSelection selection, int intensity, BiConsumer<BlockPos, Block> place) {
+        var spans = new EnumMap<Direction, IntSummaryStatistics>(Direction.class);
+        for (BlockPos pos : selection.cells()) {
+            Direction axis = axis(selection.faceAt(pos));
+            spans.computeIfAbsent(axis, ignored -> new IntSummaryStatistics()).accept(PaintMaterials.coordinate(pos, axis));
+        }
+        List<Block> materials = blocks();
+        int[] weights = { 1, 2, 3 };
+        for (BlockPos pos : selection.cells()) {
+            BlockPos sample = sample(pos);
+            if (!PaintMaterials.affects(sample, intensity)) continue;
+            Direction axis = axis(selection.faceAt(pos));
+            var span = spans.get(axis);
+            // Shift both bounds with the sample so Shuffle only moves the irregular band edges.
+            int offset = PaintMaterials.coordinate(sample, axis) - PaintMaterials.coordinate(pos, axis);
+            int index = PaintMaterials.gradientIndex(weights, sample, axis, span.getMin()+offset, span.getMax()+offset, false);
+            place.accept(pos, materials.get(index));
+        }
+    }
+
+    void distribute(PaintSelection selection, int intensity, ArchitecturalEffects.Analysis ground, BiConsumer<BlockPos, Block> place) {
+        if (intensity <= 0) return;
+        if (pattern == Pattern.VERTICAL || pattern == Pattern.HORIZONTAL) {
+            gradient(selection, intensity, place);
+            return;
+        }
         // Ranking the field gives tiny walls proportional coverage and full walls coherent patches.
         List<Cell> cells = new ArrayList<>(selection.cells().size());
         int bottom = Integer.MAX_VALUE, top = Integer.MIN_VALUE;
@@ -68,7 +119,17 @@ public record BrushMix(Block main, Block variation, Block accent, int look, int 
             top = Math.max(top, pos.getY());
         }
         for (BlockPos pos : selection.cells()) {
-            BlockPos sample = pos.offset(seed & 1023, (seed >>> 10) & 1023, seed >>> 20);
+            BlockPos sample = sample(pos);
+            if (pattern == Pattern.RANDOM) {
+                if (PaintMaterials.affects(sample, intensity))
+                    cells.add(new Cell(pos, PaintMaterials.materialValue(PaintMaterials.Distribution.RANDOM, 1_000_000, sample)));
+                continue;
+            }
+            if (pattern == Pattern.GROUND) {
+                double influence = ground.influence(pos);
+                if (influence > 0) cells.add(new Cell(pos, .60 * influence + .40 * OrganicBlend.field(sample, 5)));
+                continue;
+            }
             if (!OrganicBlend.covers(sample, intensity)) continue;
             BlockPos swatch = sample.offset(113, -31, 67);
             double score = switch (look) {
@@ -79,6 +140,15 @@ public record BrushMix(Block main, Block variation, Block accent, int look, int 
             cells.add(new Cell(pos, score));
         }
         cells.sort(Comparator.comparingDouble(Cell::score).reversed().thenComparingLong(cell -> cell.pos.asLong()));
+        if (pattern == Pattern.GROUND) {
+            int count = Math.round(cells.size() * (intensity / 100f));
+            for (int i = 0; i < count; i++) {
+                BlockPos pos = cells.get(i).pos();
+                double tone = OrganicBlend.field(sample(pos).offset(113, -31, 67), 4);
+                place.accept(pos, tone < .2 + detail * .1 ? accent : variation);
+            }
+            return;
+        }
         int varied = (int) Math.round(cells.size() * (.15 + detail * .15));
         int accented = (int) Math.round(varied / 3.0);
         for (int i = 0; i < cells.size(); i++) {
