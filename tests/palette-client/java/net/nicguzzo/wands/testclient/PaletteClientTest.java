@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.EditBox;
@@ -16,17 +17,20 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.clock.WorldClocks;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.phys.Vec3;
@@ -95,6 +99,11 @@ public final class PaletteClientTest implements ClientModInitializer {
     private record Step(String name, Consumer<Minecraft> action) {}
     private record Capture(String name, Consumer<NativeImage> check, int deadline) {}
     private record SavedPalette(String id, List<Pigments.Face> tones) {}
+    private record FaceColor(double red, double green, double blue) {
+        double distance(FaceColor other) {
+            return (Math.abs(red - other.red) + Math.abs(green - other.green) + Math.abs(blue - other.blue)) / 3;
+        }
+    }
     private record Panel(int x, int y, int width, int frameWidth, int frameHeight, int logicalWidth) {
         double scale() { return width / (double) logicalWidth; }
     }
@@ -104,6 +113,16 @@ public final class PaletteClientTest implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         waitFor("the disposable flat world", client -> client.player != null && client.getSingleplayerServer() != null && ClientInput.screen(client) == null);
+        if ("paint-terrain".equals(System.getenv("WANDS_PALETTE_CLIENT_CASE"))) {
+            exerciseTerrainCapture();
+        } else {
+            exercisePaletteEditor();
+        }
+        step("pass", client -> complete(client, "PASS"));
+        ClientTickEvents.END_CLIENT_TICK.register(this::advance);
+    }
+
+    private void exercisePaletteEditor() {
         exerciseScale(2);
         exerciseScale(3);
         exerciseHudAndUndo();
@@ -143,8 +162,185 @@ public final class PaletteClientTest implements ClientModInitializer {
         exerciseWallHistoryAfterReload();
         exerciseSurvivalAutomatic();
         exerciseStandalonePalette();
-        step("pass", client -> complete(client, "PASS"));
-        ClientTickEvents.END_CLIENT_TICK.register(this::advance);
+    }
+
+    private void exerciseTerrainCapture() {
+        var wall = BlockPos.betweenClosedStream(new BlockPos(4, 101, 0), new BlockPos(10, 104, 0))
+                .map(BlockPos::immutable).toList();
+        var oak = Blocks.OAK_PLANKS.defaultBlockState();
+        var original = wall.stream().collect(java.util.stream.Collectors.toMap(pos -> pos, pos -> oak));
+        var camera = new Vec3(12.5, 104, -6.5);
+        List<List<FaceColor>> samples = new ArrayList<>();
+        int noon = 6000;
+
+        server("stage the north-facing oak wall and a two-swatch Palette in fixed clear daylight", player -> {
+            var level = player.level();
+            var server = level.getServer();
+            level.getGameRules().set(GameRules.ADVANCE_TIME, false, server);
+            level.getGameRules().set(GameRules.ADVANCE_WEATHER, false, server);
+            level.getWeatherData().setRaining(false);
+            level.getWeatherData().setThundering(false);
+            level.setRainLevel(0);
+            level.setThunderLevel(0);
+            level.clockManager().setTotalTicks(level.registryAccess().lookupOrThrow(Registries.WORLD_CLOCK)
+                    .getOrThrow(WorldClocks.OVERWORLD), noon);
+            for (var cell : wall) level.setBlockAndUpdate(cell, oak);
+            for (var cell : BlockPos.betweenClosed(-4, 100, -12, 17, 100, 7)) {
+                level.setBlockAndUpdate(cell, Blocks.SMOOTH_STONE.defaultBlockState());
+            }
+            level.setBlockAndUpdate(BlockPos.containing(camera.add(0, -1, 0)), Blocks.SMOOTH_STONE.defaultBlockState());
+            player.teleportTo(camera.x, camera.y, camera.z);
+
+            var brush = new ItemStack(Compat.getItemById("wands:paintbrush"));
+            var palette = new ItemStack(Compat.getItemById("wands:palette"));
+            var swatches = new SimpleContainer(new ItemStack(Items.BIRCH_PLANKS), new ItemStack(Items.DARK_OAK_PLANKS));
+            PaletteItem.setInventory(palette, swatches, level);
+            PaletteItem.setPattern(palette, PaletteItem.PaletteMode.ROUND_ROBIN);
+            player.getInventory().setItem(0, brush);
+            player.getInventory().setItem(10, palette);
+            player.getInventory().setSelectedSlot(0);
+            require(PaintMaterials.selectPalette(player, brush, PaletteItem.getOrCreateId(palette)),
+                    "Could not select the terrain fixture's two-swatch Palette");
+            for (int i = 0; i < 20; i++) PaintService.adjust(player, brush, WandKeys.PAINT_INTENSITY_UP);
+            player.getInventory().setSelectedSlot(1);
+            player.connection.send(new ClientboundSetHeldSlotPacket(1));
+            player.inventoryMenu.broadcastChanges();
+        });
+        waitFor("the observer, synchronized noon and the unpainted wall", client -> client.player.onGround()
+                && client.player.position().distanceToSqr(camera) < .0001 && client.player.getMainHandItem().isEmpty()
+                && client.level.getOverworldClockTime() == noon && !client.level.isRaining()
+                && original.entrySet().stream().allMatch(entry -> client.level.getBlockState(entry.getKey()) == entry.getValue()));
+        step("frame the front, top, and east end of the wall without the HUD", client -> {
+            client.options.fov().set(65);
+            client.options.bobView().set(false);
+            client.options.cloudStatus().set(CloudStatus.OFF);
+            ClientInput.key(client, InputConstants.KEY_F1, '\0', InputConstants.PRESS, 0);
+            ClientInput.key(client, InputConstants.KEY_F1, '\0', InputConstants.RELEASE, 0);
+            Vec3 aim = new Vec3(7.5, 103, 0).subtract(client.player.getEyePosition());
+            client.player.setYRot((float) Math.toDegrees(Math.atan2(-aim.x, aim.z)));
+            client.player.setXRot((float) -Math.toDegrees(Math.atan2(aim.y, aim.horizontalDistance())));
+            client.player.yRotO = client.player.getYRot();
+            client.player.xRotO = client.player.getXRot();
+        });
+        captureTerrain("paint-terrain-01-before", samples, colors -> true);
+
+        terrainHotbar(InputConstants.KEY_1, '1');
+        waitFor("the Palette Paintbrush to target the entire north face", client -> PaintClient.selection() != null
+                && PaintClient.selection().face() == Direction.NORTH
+                && PaintClient.selection().cells().size() == wall.size()
+                && PaintClient.selection().cells().containsAll(wall));
+        usePhysicalPalette("lock the terrain preview");
+        waitFor("the locked full-wall preview", client -> PaintClient.locked() && PaintClient.changes().keySet().equals(original.keySet()));
+        server("verify the locked plan uses both swatches and leaves the wall untouched", player -> {
+            expectedPlan = PaintService.plan(player, PlayerWand.get(player).paintLock);
+            require(expectedPlan.keySet().equals(original.keySet())
+                            && expectedPlan.containsValue(Blocks.BIRCH_PLANKS.defaultBlockState())
+                            && expectedPlan.containsValue(Blocks.DARK_OAK_PLANKS.defaultBlockState()),
+                    "The Palette plan must cover the full wall using both swatches");
+            require(wall.stream().allMatch(cell -> player.level().getBlockState(cell) == oak),
+                    "The locked preview changed the server wall");
+        });
+        waitFor("the same preview plan on the client", client -> PaintClient.changes().equals(expectedPlan));
+        captureTerrain("paint-terrain-02-locked-preview", samples,
+                colors -> colors.getFirst().distance(samples.getFirst().getFirst()) >= 24);
+
+        terrainHotbar(InputConstants.KEY_2, '2');
+        waitFor("switching away to release the lock and clear the preview", client -> client.player.getMainHandItem().isEmpty()
+                && !PaintClient.locked() && PaintClient.changes().isEmpty());
+        captureTerrain("paint-terrain-02b-deselected", samples, colors -> originalColors(colors, samples.getFirst()));
+        terrainHotbar(InputConstants.KEY_1, '1');
+        waitFor("the Paintbrush to target the wall again", client -> PaintClient.selection() != null
+                && PaintClient.selection().face() == Direction.NORTH
+                && PaintClient.selection().cells().size() == wall.size()
+                && PaintClient.selection().cells().containsAll(wall));
+        usePhysicalPalette("re-lock the terrain preview");
+        waitFor("the re-locked full-wall preview", client -> PaintClient.locked() && PaintClient.changes().equals(expectedPlan));
+
+        usePhysicalPalette("apply the locked terrain preview");
+        waitFor("the painted wall to match the preview", client -> !PaintClient.locked()
+                && expectedPlan.entrySet().stream().allMatch(entry -> client.level.getBlockState(entry.getKey()) == entry.getValue()));
+        server("verify the painted server wall matches the preview", player -> require(expectedPlan.entrySet().stream()
+                .allMatch(entry -> player.level().getBlockState(entry.getKey()) == entry.getValue()),
+                "The painted server wall diverged from the preview"));
+        terrainHotbar(InputConstants.KEY_2, '2');
+        waitFor("the idle view of the painted wall", client -> client.player.getMainHandItem().isEmpty());
+        captureTerrain("paint-terrain-03-painted", samples, colors -> IntStream.range(0, colors.size())
+                .allMatch(i -> colors.get(i).distance(samples.getFirst().get(i)) >= 24));
+
+        terrainHotbar(InputConstants.KEY_1, '1');
+        waitFor("the Paintbrush to be ready for undo", PaintClient::equipped);
+        step("press Undo", client -> ClientInput.key(client, InputConstants.KEY_U, 'u', InputConstants.PRESS, 0));
+        step("release Undo", client -> ClientInput.key(client, InputConstants.KEY_U, 'u', InputConstants.RELEASE, 0));
+        waitFor("the restored oak wall", client -> !PaintClient.locked()
+                && wall.stream().allMatch(cell -> client.level.getBlockState(cell) == oak));
+        server("verify one undo restored the whole server wall", player -> require(wall.stream()
+                .allMatch(cell -> player.level().getBlockState(cell) == oak), "Undo did not restore the whole wall"));
+        terrainHotbar(InputConstants.KEY_2, '2');
+        waitFor("the idle view of the restored wall", client -> client.player.getMainHandItem().isEmpty());
+        captureTerrain("paint-terrain-04-undo", samples, colors -> originalColors(colors, samples.getFirst()));
+        step("compare the three visible faces in the captured frames", client -> {
+            List<String> faces = List.of("front", "top", "east end");
+            List<String> mismatches = new ArrayList<>();
+            for (int i = 0; i < faces.size(); i++) {
+                FaceColor before = samples.get(0).get(i);
+                FaceColor preview = samples.get(1).get(i);
+                FaceColor deselected = samples.get(2).get(i);
+                FaceColor painted = samples.get(3).get(i);
+                FaceColor undo = samples.get(4).get(i);
+                double change = before.distance(painted);
+                double previewError = preview.distance(painted);
+                double deselectedError = deselected.distance(before);
+                double undoError = undo.distance(before);
+                LOG.info("Paint terrain {} mean RGB differences: paint={}, preview-to-painted={}, deselected-to-before={}, undo-to-before={}",
+                        faces.get(i), change, previewError, deselectedError, undoError);
+                if (change < 24 || previewError > Math.max(15, change * .35) || deselectedError > 15 || undoError > 15) {
+                    mismatches.add(faces.get(i));
+                }
+            }
+            require(mismatches.isEmpty(), "The captured paint and undo colors diverged on " + mismatches);
+        });
+    }
+
+    private void terrainHotbar(int key, char symbol) {
+        step("select hotbar slot " + symbol, client -> {
+            ClientInput.key(client, key, symbol, InputConstants.PRESS, 0);
+            ClientInput.key(client, key, symbol, InputConstants.RELEASE, 0);
+        });
+    }
+
+    private static boolean originalColors(List<FaceColor> colors, List<FaceColor> original) {
+        return IntStream.range(0, colors.size()).allMatch(i -> colors.get(i).distance(original.get(i)) <= 15);
+    }
+
+    private void captureTerrain(String name, List<List<FaceColor>> samples, Predicate<List<FaceColor>> rendered) {
+        waitFor("the terrain mesh before " + name, client -> client.levelRenderer.hasRenderedAllSections());
+        frame(name, image -> {
+            var colors = List.of(faceColor(image, 480, 470, 16, 12),
+                    faceColor(image, 535, 288, 25, 2), faceColor(image, 400, 455, 6, 12));
+            require(rendered.test(colors), "Framebuffer did not reach " + name + " (face colors " + colors + ")");
+            samples.add(colors);
+        });
+    }
+
+    private static FaceColor faceColor(NativeImage image, int centerX, int centerY, int halfWidth, int halfHeight) {
+        // Scale interior patches from the runner's reference framebuffer to the actual image size.
+        double scaleX = image.getWidth() / 1440.0;
+        double scaleY = image.getHeight() / 900.0;
+        int left = (int) Math.round((centerX - halfWidth) * scaleX);
+        int right = (int) Math.round((centerX + halfWidth) * scaleX);
+        int top = (int) Math.round((centerY - halfHeight) * scaleY);
+        int bottom = (int) Math.round((centerY + halfHeight) * scaleY);
+        double red = 0, green = 0, blue = 0;
+        for (int y = top; y <= bottom; y++) {
+            for (int x = left; x <= right; x++) {
+                int pixel = image.getPixel(x, y);
+                red += pixel >>> 16 & 255;
+                green += pixel >>> 8 & 255;
+                blue += pixel & 255;
+            }
+        }
+        int count = (right - left + 1) * (bottom - top + 1);
+        return new FaceColor(red / count, green / count, blue / count);
     }
 
     private void exerciseScale(int scale) {
