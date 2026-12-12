@@ -31,7 +31,7 @@ import java.util.Map;
 
 /** A non-pausing brush draft over the actual selected surface. Only Use mix writes the brush. */
 public final class PaintbrushScreen extends Screen {
-    private static final int WHITE = 0xfffaf6e9, MUTED = 0xffc5c8b9, GREEN = 0xffbbec9b, WARN = 0xffffba8b;
+    private static final int WHITE = 0xffffffff, MUTED = 0xffc4c4c4, HIGHLIGHT = 0xffe0e0e0;
     private static final int PANEL = 148, COLS = 6, CELL = 21;
     private final PaintSelection selection;
     private final int slot;
@@ -176,8 +176,8 @@ public final class PaintbrushScreen extends Screen {
             button(gui, 4, 4, 18, 18, Compat.literal(">"), false, () -> collapsed = false);
             return;
         }
-        gui.fill(4, 4, PANEL, height-4, 0xf523251f);
-        gui.fill(PANEL-1, 4, PANEL, height-4, 0xff737766);
+        gui.fill(4, 4, PANEL, height-4, 0xff242424);
+        gui.fill(PANEL-1, 4, PANEL, height-4, 0xff737373);
         text(gui, title, 8, 10, 55, WHITE);
         button(gui, 131, 7, 13, 14, Compat.literal("<"), false, () -> {
             edit(-1);
@@ -193,8 +193,8 @@ public final class PaintbrushScreen extends Screen {
             if (editing >= 0) refreshChoices();
             else choose(looks[mix.look()]);
         })) tip = Compat.translatable("palette.wands.inventory_help");
-        gui.fill(65, 10, 73, 18, 0xff191b15);
-        if (inventory) gui.fill(67, 12, 71, 16, GREEN);
+        gui.fill(65, 10, 73, 18, 0xff171717);
+        if (inventory) gui.fill(67, 12, 71, 16, HIGHLIGHT);
         text(gui, Compat.translatable("palette.wands.inventory"), 75, 10, 53, WHITE);
         if (editing < 0) overview(gui);
         else picker(gui, delta);
@@ -217,11 +217,11 @@ public final class PaintbrushScreen extends Screen {
         }
         if (!patternOpen) materials(gui);
         button(gui, 10, 156, 132, 16, patternName(mix.pattern()), patternOpen, () -> patternOpen = true);
-        text(gui, Compat.literal(patternOpen ? "^" : "v"), 132, 160, 8, GREEN);
+        text(gui, Compat.literal(patternOpen ? "^" : "v"), 132, 160, 8, HIGHLIGHT);
         text(gui, label("intensity", intensity), 10, 176, 132, WHITE);
         if (height >= 256) {
-            gui.fill(10, 188, 142, 191, 0xff52564a);
-            gui.fill(10, 188, 10+132*intensity/100, 191, GREEN);
+            gui.fill(10, 188, 142, 191, 0xff535353);
+            gui.fill(10, 188, 10+132*intensity/100, 191, HIGHLIGHT);
         }
         if (height >= 280) text(gui, label("drag"), 10, 199, 132, MUTED);
         if (height >= 296) text(gui, label("swap_hint"), 10, 212, 132, MUTED);
@@ -231,7 +231,7 @@ public final class PaintbrushScreen extends Screen {
         if (stock != null && !selection.creative())
             for (var entry : needed.entrySet()) missing += Math.max(0, entry.getValue()-stock.getOrDefault(entry.getKey(), 0));
         Component status = missing > 0 ? label("missing", missing) : plan.isEmpty() ? label("unchanged") : label("changes", plan.size());
-        text(gui, status, 10, height-39, 132, missing > 0 ? WARN : MUTED);
+        text(gui, status, 10, height-39, 132, missing > 0 ? WHITE : MUTED);
         if (saved != null && button(gui, 10, height-26, 35, 18, label("reset"), false, () -> save(null)))
             tip = label("reset_help");
         int left = saved == null ? 10 : 48;
@@ -272,7 +272,8 @@ public final class PaintbrushScreen extends Screen {
             gui.item(item.getDefaultInstance(), 13, y+3);
             text(gui, block.getName(), 32, y+3, 84, WHITE);
             text(gui, label("role." + i), 32, y+13, 88, MUTED);
-            center(gui, Compat.literal(repeat ? "-" : Integer.toString(count)), 114, y+8, 28, shortfall ? WARN : GREEN);
+            if (shortfall && !repeat) text(gui, Compat.literal("!"), 105, y+13, 6, WHITE);
+            center(gui, Compat.literal(repeat ? "-" : Integer.toString(count)), 114, y+8, 28, shortfall ? WHITE : HIGHLIGHT);
         }
     }
 
@@ -302,7 +303,7 @@ public final class PaintbrushScreen extends Screen {
             gui.item(block.asItem().getDefaultInstance(), x+2, y+2);
         }
         preview(hovered);
-        if (choices.isEmpty()) text(gui, label("empty"), 10, 94, 132, WARN);
+        if (choices.isEmpty()) text(gui, label("empty"), 10, 94, 132, WHITE);
         else text(gui, label("range", row*COLS+1, Math.min(choices.size(), (row+rows())*COLS), choices.size()), 10, height-18, 132, MUTED);
     }
 
@@ -319,8 +320,8 @@ public final class PaintbrushScreen extends Screen {
         Hit hit = new Hit(x, y, w, h, action);
         hits.add(hit);
         boolean over = hit.contains(mx, my);
-        gui.fill(x, y, x+w, y+h, over ? WHITE : active ? GREEN : 0xff55584f);
-        gui.fill(x+1, y+1, x+w-1, y+h-1, active ? 0xff426037 : over ? 0xff50554b : 0xff353831);
+        gui.fill(x, y, x+w, y+h, over ? WHITE : active ? HIGHLIGHT : 0xff626262);
+        gui.fill(x+1, y+1, x+w-1, y+h-1, active ? 0xff606060 : over ? 0xff494949 : 0xff363636);
         if (value != null) center(gui, value, x, y+(h-8)/2, w, WHITE);
         return over;
     }
