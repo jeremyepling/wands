@@ -11,6 +11,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Item;
 import net.nicguzzo.wands.client.screens.PaintbrushScreen;
 import net.nicguzzo.wands.paint.BrushMix;
+import net.nicguzzo.wands.paint.BrushDepth;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.nicguzzo.wands.WandsMod;
@@ -411,6 +412,13 @@ public final class PaintClient {
         ItemStack brush = mc.player.getMainHandItem();
         PaintStyle current = style;
         boolean shiftAction = !mix && !current.simple(brush) && current.hasStrength() && Compat.hasShiftDown();
+        if (Compat.hasShiftDown() && !shiftAction) {
+            BrushDepth depth = BrushDepth.read(brush);
+            depth.amount(depth.amount() + (amount > 0 ? 1 : -1)).store(brush);
+            update(mc, true);
+            send(amount > 0 ? WandKeys.PAINT_DEPTH_UP : WandKeys.PAINT_DEPTH_DOWN);
+            return true;
+        }
         WandKeys adjustment = shiftAction
                 ? (amount > 0 ? WandKeys.PAINT_STRENGTH_UP : WandKeys.PAINT_STRENGTH_DOWN)
                 : (amount > 0 ? WandKeys.PAINT_INTENSITY_UP : WandKeys.PAINT_INTENSITY_DOWN);
@@ -631,6 +639,11 @@ public final class PaintClient {
                 }
                 default -> rows.add(mouseControl(action, mc.options.keyUse, "", ""));
             }
+        }
+        if (locked() && !"apply_blend".equals(action) && !"apply_effect".equals(action)) {
+            BrushDepth depth = BrushDepth.read(mc.player.getMainHandItem());
+            if (depth.active()) rows.add(control("depth", "Shift+" + Compat.translatable("paint.wands.controls.scroll").getString()
+                    + " " + depth.amount() + "%"));
         }
         rows.add(control("looks", WandsModClient.getKeyName(WandKeys.PALETTE_MENU)));
         rows.add(mouseControl(locked() ? "add_surface" : "sample", mc.options.keyPickItem, "", ""));

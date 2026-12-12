@@ -66,6 +66,7 @@ import net.nicguzzo.wands.extrude.ExtrudeService;
 import net.nicguzzo.wands.paint.PaintMemory;
 import net.nicguzzo.wands.paint.PaintSelection;
 import net.nicguzzo.wands.paint.BrushMix;
+import net.nicguzzo.wands.paint.BrushDepth;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.compat.PoweredMining;
 import net.nicguzzo.wands.compat.RcId;
@@ -771,7 +772,7 @@ public class Wand {
                     }
                 });
                 // A saved brush mix should not lose its accents halfway through a stroke.
-                if (paint != null && BrushMix.read(wand_stack) != null
+                if (paint != null && (BrushMix.read(wand_stack) != null || BrushDepth.read(wand_stack).active())
                         && block_accounting.values().stream().anyMatch(count -> count.needed > count.available())) return;
             }
             undoManager.beginAction();

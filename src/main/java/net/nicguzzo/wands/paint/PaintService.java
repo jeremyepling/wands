@@ -228,7 +228,7 @@ public final class PaintService {
     private static final List<String> SURFACE_KEYS = surfaceKeys();
 
     private static List<String> surfaceKeys() {
-        var keys = new ArrayList<>(List.of("PaintbrushMix", DARKER, INTENSITY, "PaintDistribution",
+        var keys = new ArrayList<>(List.of("PaintbrushMix", BrushDepth.KEY, DARKER, INTENSITY, "PaintDistribution",
                 "PaintSimpleStyle", "PaintEffect", "PaintTextureWindow", "PaintBlendPatchSize", "PaintBlendStrength"));
         for (PaintStyle style : PaintStyle.values()) {
             keys.add("PaintAmount" + style.name());
@@ -280,11 +280,12 @@ public final class PaintService {
         if (mix == null) {
             PaintStyle style = PaintStyle.current(brush);
             if (style != PaintStyle.TEXTURE || PaintMaterials.hasTextureWindow(brush))
-                return new Preview(null, applyTone(level, selection, planAutomatic(level, selection, analysis, brush, style),
-                        darker(brush), scrollValue(brush, selection, style)));
+                return new Preview(null, DepthPlanner.apply(level, selection,
+                        applyTone(level, selection, planAutomatic(level, selection, analysis, brush, style),
+                                darker(brush), scrollValue(brush, selection, style)), BrushDepth.read(brush), 0));
             mix = BrushSuggestions.original(level, selection);
         }
-        return new Preview(mix, planMix(player, selection, mix, PaintStyle.TEXTURE.amount(brush, selection), analysis, darker(brush)));
+        return new Preview(mix, planMix(player, selection, mix, PaintStyle.TEXTURE.amount(brush, selection), analysis, darker(brush), BrushDepth.read(brush)));
     }
 
     private static Map<BlockPos, BlockState> planAutomatic(Level level, PaintSelection selection,
@@ -353,6 +354,11 @@ public final class PaintService {
 
     public static Map<BlockPos, BlockState> planMix(Player player, PaintSelection selection, BrushMix mix,
                                                     int intensity, ArchitecturalEffects.Analysis analysis, boolean darker) {
+        return planMix(player, selection, mix, intensity, analysis, darker, BrushDepth.read(player.getMainHandItem()));
+    }
+
+    public static Map<BlockPos, BlockState> planMix(Player player, PaintSelection selection, BrushMix mix,
+            int intensity, ArchitecturalEffects.Analysis analysis, boolean darker, BrushDepth depth) {
         if (selection == null || mix == null || !mix.valid() || !isBrush(player.getMainHandItem())
                 || WandsMod.config.disable_destroy_replace || selection.creative() && !Compat.is_creative(player)) return Map.of();
         Level level = Compat.player_level(player);
@@ -363,7 +369,7 @@ public final class PaintService {
             if (selection.stillEligible(level, pos))
                 addChange(level, selection, changes, pos, block.withPropertiesOf(level.getBlockState(pos)));
         });
-        return applyTone(level, selection, changes, darker, intensity);
+        return DepthPlanner.apply(level, selection, applyTone(level, selection, changes, darker, intensity), depth, mix.seed());
     }
 
     /** Keep the original footprint. Favor the darkest swatch earlier as intensity rises. */
@@ -577,6 +583,12 @@ public final class PaintService {
                 else tag.putBoolean(MATCH_PALETTE, !matchPalette(brush));
                 Compat.saveCustomData(brush, tag);
             }
+            case PAINT_DEPTH_UP, PAINT_DEPTH_DOWN -> {
+                if (wand.paintLock == null) return;
+                BrushDepth depth = BrushDepth.read(brush);
+                saveDepth(player, depth.amount(depth.amount() + (key == WandKeys.PAINT_DEPTH_UP ? 1 : -1)));
+                return;
+            }
             case PAINT_INTENSITY_UP, PAINT_INTENSITY_DOWN, PAINT_STRENGTH_UP, PAINT_STRENGTH_DOWN -> {
                 adjust(player, brush, key, wand.paintLock);
                 rememberPreview(player, wand);
@@ -633,12 +645,22 @@ public final class PaintService {
         }
     }
 
-    public static void saveScroll(ServerPlayer player, int steps, boolean darker) {
-        if (steps < -20 || steps > 20) return;
+    public static void saveDepth(ServerPlayer player, BrushDepth depth) {
+        cancelIfChanged(player);
+        Wand wand = PlayerWand.get(player);
+        if (wand == null || wand.paintLock == null || !isBrush(player.getMainHandItem()) || !depth.valid()) return;
+        depth.store(player.getMainHandItem());
+        rememberPreview(player, wand);
+        player.inventoryMenu.broadcastChanges();
+    }
+
+    public static void saveScroll(ServerPlayer player, int steps, boolean darker, BrushDepth depth) {
+        if (steps < -20 || steps > 20 || !depth.valid()) return;
         cancelIfChanged(player);
         Wand wand = PlayerWand.get(player);
         ItemStack brush = player.getMainHandItem();
         if (wand == null || wand.paintLock == null || BrushMix.read(brush) != null) return;
+        depth.store(brush);
         setDarker(brush, darker);
         if (steps != 0) adjust(brush, wand.paintLock, scrollStyle(player, brush, wand.paintLock), steps, false);
         rememberPreview(player, wand);
@@ -655,11 +677,16 @@ public final class PaintService {
     }
 
     public static void saveMix(ServerPlayer player, BrushMix mix, int intensity, boolean darker) {
+        saveMix(player, mix, intensity, darker, mix == null ? BrushDepth.FLAT : BrushDepth.read(player.getMainHandItem()));
+    }
+
+    public static void saveMix(ServerPlayer player, BrushMix mix, int intensity, boolean darker, BrushDepth depth) {
         ItemStack brush = player.getMainHandItem();
         if (!isBrush(brush) || !player.isAlive() || player.isSpectator()
-                || intensity < -1 || intensity > 100 || mix != null && !mix.valid()) return;
+                || !depth.valid() || intensity < -1 || intensity > 100 || mix != null && !mix.valid()) return;
         cancelIfChanged(player);
         BrushMix.store(brush, mix);
+        depth.store(brush);
         setDarker(brush, darker);
         if (mix != null && intensity >= 0) PaintStyle.TEXTURE.setAmount(brush, intensity);
         Wand wand = PlayerWand.get(player);
@@ -671,6 +698,7 @@ public final class PaintService {
     }
 
     private static boolean observesGeometry(ServerPlayer player, PaintSelection selection) {
+        if (BrushDepth.read(player.getMainHandItem()).active()) return true;
         BrushMix mix = BrushMix.read(player.getMainHandItem());
         return mix != null ? mix.pattern() == BrushMix.Pattern.GROUND
                 : PaintStyle.current(player, player.getMainHandItem()).usesGeometry(selection.face());

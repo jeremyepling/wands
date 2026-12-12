@@ -27,6 +27,8 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.gamerules.GameRules;
@@ -42,6 +44,7 @@ import net.nicguzzo.wands.items.MagicBagItem;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.menues.PhysicalPaletteEditor;
+import net.nicguzzo.wands.paint.BrushDepth;
 import net.nicguzzo.wands.paint.BrushMix;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.PaintStyle;
@@ -95,7 +98,7 @@ public final class PaletteClientTest implements ClientModInitializer {
     private List<BlockPos> lockedCells;
     private Map<BlockPos, BlockState> expectedPlan, oakPlan;
     private Map<BlockPos, BlockState> sidebarStartPlan, sidebarScrolledPlan;
-    private Map<BlockPos, BlockState> rememberedSidebarPlan, freshSidebarPlan;
+    private Map<BlockPos, BlockState> rememberedSidebarPlan, freshSidebarPlan, wornSidebarPlan;
     private BrushMix mixBeforeShuffle, acceptedMix;
     private BrushMix freshSidebarMix;
     private BrushMix sidebarMix;
@@ -594,6 +597,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         waitFor("Escape to restore the saved Darker mix and preview", client ->
                 ClientInput.screen(client) == null && sameLock() && acceptedMix.equals(BrushMix.read(client.player.getMainHandItem()))
                         && PaintClient.changes().equals(expectedPlan));
+        exerciseBrushDepth();
         aimAtWall("the original locked stone brick wall", sample);
         step("scroll down with the saved mix on the locked wall", client -> ClientInput.scroll(client, -1));
         waitFor("locked-world scrolling to preview the saved mix at 95% intensity", client ->
@@ -626,6 +630,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         waitFor("the sampled Andesite to become the main block of a new Original preview", client ->
                 ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.mix() != null
                         && !screen.darker() && screen.mix().main() == Blocks.ANDESITE && screen.intensity() == 20
+                        && screen.depth().amount() == 0
                         && screen.mix().pattern() == BrushMix.Pattern.PATCHES
                         && BrushMix.read(client.player.getMainHandItem()) == null);
         step("close the new sample's automatic sidebar", client ->
@@ -641,8 +646,9 @@ public final class PaletteClientTest implements ClientModInitializer {
         waitFor("the painted wall to be available in history", client -> PaintClient.showingRemembered()
                 && PaintClient.selection() != null && PaintClient.selection().cells().equals(lockedCells));
         rightClick("restore the prior surface after sampling Andesite");
-        waitFor("the previous surface to restore its saved Darker settings", client ->
+        waitFor("the previous surface to restore its saved Darker and Worn settings", client ->
                 sameLock() && acceptedMix.equals(BrushMix.read(client.player.getMainHandItem()))
+                        && hasWornDepth(client.player.getMainHandItem())
                         && PaintService.darker(client.player.getMainHandItem())
                         && PaintStyle.TEXTURE.amount(client.player.getMainHandItem(), PaintClient.selection()) == 100);
 
@@ -658,6 +664,81 @@ public final class PaletteClientTest implements ClientModInitializer {
         closePhysicalEditor();
     }
 
+    private static boolean hasWornDepth(ItemStack brush) {
+        var depth = BrushDepth.read(brush);
+        return depth.amount() == 12 && depth.mask() == 3;
+    }
+
+    private void openWornDepth() {
+        openBrushSidebar();
+        waitFor("the accepted mix to reopen without depth", client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && acceptedMix.equals(screen.mix())
+                        && screen.darker() && screen.intensity() == 100 && screen.depth().amount() == 0);
+        clickBrushSidebar("Depth", 75, 230);
+        clickBrushSidebar("Worn", 42, 88);
+        waitFor("Worn to introduce stairs but no walls on the thin facade", client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && sameLock()
+                        && screen.depth().amount() == 12 && screen.depth().mask() == 3
+                        && PaintClient.changes().values().stream().anyMatch(state -> state.getBlock() instanceof StairBlock)
+                        && PaintClient.changes().values().stream().noneMatch(state -> state.getBlock() instanceof WallBlock));
+    }
+
+    private void exerciseBrushDepth() {
+        openWornDepth();
+        step("record the Worn preview and move off the controls", client -> {
+            wornSidebarPlan = Map.copyOf(PaintClient.changes());
+            pointAtBrushGui(client, 165, 100);
+        });
+        frame("paintbrush-sidebar-depth-worn", image -> {});
+        clickBrushSidebar("disable Stairs", 18, 139);
+        waitFor("the walls-only mask to restore the flat preview on this thin wall", client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && sameLock()
+                        && screen.depth().amount() == 12 && screen.depth().mask() == 2
+                        && PaintClient.changes().equals(expectedPlan));
+        clickBrushSidebar("enable Stairs again", 18, 139);
+        waitFor("re-enabling Stairs to restore the exact Worn preview", client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.depth().mask() == 3
+                        && PaintClient.changes().equals(wornSidebarPlan));
+        clickBrushSidebar("Back to mix", 70, 35);
+        step("press Escape to discard Worn", client ->
+                ClientInput.key(client, InputConstants.KEY_ESCAPE, '\0', InputConstants.PRESS, 0));
+        step("release Escape", client -> ClientInput.key(client, InputConstants.KEY_ESCAPE, '\0', InputConstants.RELEASE, 0));
+        waitFor("Escape to discard the depth draft without changing the saved mix", client ->
+                ClientInput.screen(client) == null && sameLock() && BrushDepth.read(client.player.getMainHandItem()).amount() == 0
+                        && acceptedMix.equals(BrushMix.read(client.player.getMainHandItem())) && PaintClient.changes().equals(expectedPlan));
+        server("verify the discarded depth draft never reached the server", player ->
+                require(BrushDepth.read(player.getMainHandItem()).amount() == 0
+                                && PaintService.plan(player, PlayerWand.get(player).paintLock).equals(expectedPlan),
+                        "Escape changed the server's flat preview"));
+
+        openWornDepth();
+        clickBrushSidebar("Back to mix with Worn selected", 70, 35);
+        clickBrushSidebar("Use mix with Worn depth", 75, -16);
+        waitFor("the accepted Worn preview to return to the locked world", client ->
+                ClientInput.screen(client) == null && sameLock() && hasWornDepth(client.player.getMainHandItem())
+                        && acceptedMix.equals(BrushMix.read(client.player.getMainHandItem()))
+                        && PaintClient.changes().equals(wornSidebarPlan));
+        server("compare the saved depth preview with the server", player ->
+                require(hasWornDepth(player.getMainHandItem())
+                                && PaintService.plan(player, PlayerWand.get(player).paintLock).equals(wornSidebarPlan),
+                        "Use mix must preserve the exact Worn preview on the server"));
+        for (int direction : new int[]{1, -1}) {
+            step("Shift-scroll depth by " + direction, client -> {
+                shift = true;
+                ClientInput.scroll(client, direction);
+                shift = false;
+            });
+            int amount = direction > 0 ? 13 : 12;
+            waitFor("depth " + amount + " with unchanged intensity and mix", client -> {
+                var brush = client.player.getMainHandItem();
+                return sameLock() && BrushDepth.read(brush).amount() == amount && acceptedMix.equals(BrushMix.read(brush))
+                        && PaintStyle.TEXTURE.amount(brush, PaintClient.selection()) == 100
+                        && (amount != 12 || PaintClient.changes().equals(wornSidebarPlan));
+            });
+        }
+        step("retain the accepted Worn preview for recall and painting", client -> expectedPlan = wornSidebarPlan);
+    }
+
     private void exerciseSidebarSurfaceHistory(int savedOffset) {
         int freshOffset = savedOffset + 40;
         var freshWall = SAMPLE.east(freshOffset);
@@ -666,7 +747,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         server("stage a new wall while the held brush still has the saved Darker mix", player -> {
             var brush = player.getMainHandItem();
             require(acceptedMix.equals(BrushMix.read(brush)) && PaintService.darker(brush)
-                            && PaintStyle.TEXTURE.amount(brush) == 95,
+                            && hasWornDepth(brush) && PaintStyle.TEXTURE.amount(brush) == 95,
                     "The new-surface check must start with the previous surface's settings still on the held brush");
             player.level().setBlockAndUpdate(BlockPos.containing(freshCamera.add(0, -1, 0)), Blocks.SMOOTH_STONE.defaultBlockState());
             for (int x = -3; x <= 4; x++) for (int y = -1; y <= 6; y++) {
@@ -719,6 +800,7 @@ public final class PaletteClientTest implements ClientModInitializer {
     private boolean hasDefaultSidebarSurface(Minecraft client, BlockPos anchor) {
         return PaintClient.locked() && PaintClient.selection().anchor().equals(anchor)
                 && PaintClient.selection().cells().size() == 64
+                && BrushDepth.read(client.player.getMainHandItem()).amount() == 0
                 && BrushMix.read(client.player.getMainHandItem()) == null && !PaintService.darker(client.player.getMainHandItem())
                 && PaintStyle.TEXTURE.amount(client.player.getMainHandItem(), PaintClient.selection()) == 20;
     }
@@ -730,8 +812,9 @@ public final class PaletteClientTest implements ClientModInitializer {
                 PaintClient.showingRemembered() && PaintClient.selection() != null && PaintClient.selection().anchor().equals(anchor)
                         && PaintClient.selection().cells().equals(lockedCells));
         rightClick("recall the combined surface with its saved settings");
-        waitFor("the saved mix, Darker tone and 95% preview to return", client ->
+        waitFor("the saved mix, Worn depth, Darker tone and 95% preview to return", client ->
                 sameLock() && acceptedMix.equals(BrushMix.read(client.player.getMainHandItem()))
+                        && hasWornDepth(client.player.getMainHandItem())
                         && PaintService.darker(client.player.getMainHandItem())
                         && PaintStyle.TEXTURE.amount(client.player.getMainHandItem(), PaintClient.selection()) == 95
                         && PaintClient.changes().equals(rememberedSidebarPlan));
@@ -739,9 +822,9 @@ public final class PaletteClientTest implements ClientModInitializer {
             var lock = PlayerWand.get(player).paintLock;
             var brush = player.getMainHandItem();
             require(lock != null && lock.cells().equals(lockedCells) && acceptedMix.equals(BrushMix.read(brush))
-                            && PaintService.darker(brush) && PaintStyle.TEXTURE.amount(brush, lock) == 95
+                            && hasWornDepth(brush) && PaintService.darker(brush) && PaintStyle.TEXTURE.amount(brush, lock) == 95
                             && PaintService.plan(player, lock).equals(rememberedSidebarPlan),
-                    "Recalling the saved surface must restore its exact mix, tone, amount and preview");
+                    "Recalling the saved surface must restore its exact mix, depth, tone, amount and preview");
         });
     }
 

@@ -36,6 +36,7 @@ import net.nicguzzo.wands.items.BlueprintItem;
 import net.nicguzzo.wands.items.WandItem;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.BrushMix;
+import net.nicguzzo.wands.paint.BrushDepth;
 import java.util.List;
 import net.nicguzzo.wands.paint.BlockCatalog;
 import net.nicguzzo.wands.menues.BlueprintMenu;
@@ -333,18 +334,19 @@ public class Networking {
         }
     }
 
-    public record BrushSettingsPacket(int slot, int choice, int seed, List<Integer> materials) implements CustomPacketPayload {
+    public record BrushSettingsPacket(int slot, int choice, int seed, List<Integer> materials, List<Integer> shapeSettings) implements CustomPacketPayload {
         public static final Type<BrushSettingsPacket> TYPE = new Type<>(BRUSH_SETTINGS_PACKET.id());
         public static final StreamCodec<ByteBuf, BrushSettingsPacket> STREAM_CODEC = StreamCodec.composite(
                 ByteBufCodecs.VAR_INT, BrushSettingsPacket::slot, ByteBufCodecs.VAR_INT, BrushSettingsPacket::choice,
                 ByteBufCodecs.VAR_INT, BrushSettingsPacket::seed,
                 ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(BrushMix.MAX_BLOCKS)), BrushSettingsPacket::materials,
+                ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(5)), BrushSettingsPacket::shapeSettings,
                 BrushSettingsPacket::new);
 
         @Override
         public Type<? extends CustomPacketPayload> type() { return TYPE; }
 
-        void receive(ServerPlayer player) { receiveBrushSettings(player, slot, choice, seed, materials); }
+        void receive(ServerPlayer player) { receiveBrushSettings(player, slot, choice, seed, materials, shapeSettings); }
     }
 
     public record PaletteCatalogPickPacket(int containerId, String itemId) implements CustomPacketPayload {
@@ -634,10 +636,12 @@ public class Networking {
         return itemId != null && !itemId.isEmpty() && itemId.length() <= MAX_ITEM_ID_LENGTH;
     }
 
-    public static void receiveBrushSettings(ServerPlayer player, int slot, int choice, int seed, List<Integer> materials) {
+    public static void receiveBrushSettings(ServerPlayer player, int slot, int choice, int seed, List<Integer> materials, List<Integer> shapeSettings) {
         ItemStack brush = player.getMainHandItem();
         if (slot < 0 || slot >= 9 || player.getInventory().getItem(slot) != brush || !PaintService.isBrush(brush)
                 || !player.isAlive() || player.isSpectator() || player.containerMenu != player.inventoryMenu) return;
+        BrushDepth depth = BrushDepth.decode(shapeSettings);
+        if (depth == null) return;
         if (choice == REQUEST_BRUSH_STOCK) {
             var stock = InventoryManager.availableMaterials(player, brush, BlockCatalog.ITEMS, Integer.MAX_VALUE);
             CompoundTag response = new CompoundTag();
@@ -647,7 +651,7 @@ public class Networking {
                     .toArray());
             SendPlayerData(player, response);
         } else if (choice == SAVE_BRUSH_SCROLL) {
-            if (materials.size() == 1) PaintService.saveScroll(player, seed, materials.get(0) == 1);
+            if (materials.size() == 1) PaintService.saveScroll(player, seed, materials.get(0) == 1, depth);
         } else if (choice == CLEAR_BRUSH_MIX) {
             PaintService.saveMix(player, null);
         } else if (choice >= 0 && choice < 2 * CHOICES_PER_TONE) {
@@ -660,7 +664,7 @@ public class Networking {
             var blocks = materials.stream().map(BuiltInRegistries.BLOCK::byId).toList();
             if (blocks.contains(null)) return;
             BrushMix mix = new BrushMix(blocks, mixChoice / 3, mixChoice % 3, seed, pattern);
-            PaintService.saveMix(player, mix, choice / MIX_CHOICES - 1, darker);
+            PaintService.saveMix(player, mix, choice / MIX_CHOICES - 1, darker, depth);
         }
     }
 
@@ -863,7 +867,8 @@ public class Networking {
             ServerPlayNetworking.registerGlobalReceiver(BRUSH_SETTINGS_PACKET.id(), (server, player, handler, buf, responseSender) -> {
                 int slot = buf.readVarInt(), choice = buf.readVarInt(), seed = buf.readVarInt();
                 var materials = java.util.Arrays.stream(buf.readVarIntArray(BrushMix.MAX_BLOCKS)).boxed().toList();
-                server.execute(() -> receiveBrushSettings(player, slot, choice, seed, materials));
+                var shapeSettings = java.util.Arrays.stream(buf.readVarIntArray(5)).boxed().toList();
+                server.execute(() -> receiveBrushSettings(player, slot, choice, seed, materials, shapeSettings));
             });
             ServerPlayNetworking.registerGlobalReceiver(Networking.PALETTE_CATALOG_PICK_PACKET.id(), (server, player, handler, buf, responseSender) -> {
                 int containerId = buf.readVarInt();
@@ -1087,7 +1092,8 @@ public class Networking {
                         Networking.ReceiveWandPacket(player, item);
                     } else if (pid.equals(BRUSH_SETTINGS_PACKET.id())) {
                         receiveBrushSettings(player, buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
-                                java.util.Arrays.stream(buf.readVarIntArray(BrushMix.MAX_BLOCKS)).boxed().toList());
+                                java.util.Arrays.stream(buf.readVarIntArray(BrushMix.MAX_BLOCKS)).boxed().toList(),
+                                java.util.Arrays.stream(buf.readVarIntArray(5)).boxed().toList());
                     } else if (pid.equals(Networking.PALETTE_CATALOG_PICK_PACKET.id())) {
                         Networking.ReceivePaletteCatalogPick(player, buf.readVarInt(), buf.readUtf(MAX_ITEM_ID_LENGTH));
                     } else if (pid.equals(Networking.BLUEPRINT_ACTION_PACKET.id())) {

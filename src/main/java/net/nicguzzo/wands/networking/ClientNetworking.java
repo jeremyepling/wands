@@ -28,6 +28,7 @@ import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.client.WandsModClient;
 import net.nicguzzo.wands.client.PaintClient;
 import net.nicguzzo.wands.paint.BrushMix;
+import net.nicguzzo.wands.paint.BrushDepth;
 import java.util.List;
 import net.nicguzzo.wands.client.render.ClientRender;
 import net.nicguzzo.wands.compat.Compat;
@@ -330,12 +331,12 @@ public class ClientNetworking {
         *///?}
     }
 
-    public static void saveBrushScroll(int slot, int steps, boolean darker) {
-        sendBrushSettings(slot, Networking.SAVE_BRUSH_SCROLL, steps, List.of(darker ? 1 : 0));
+    public static void saveBrushScroll(int slot, int steps, boolean darker, BrushDepth depth) {
+        sendBrushSettings(slot, Networking.SAVE_BRUSH_SCROLL, steps, List.of(darker ? 1 : 0), depth);
     }
 
     public static void requestBrushStock(int slot, int requestId) {
-        sendBrushSettings(slot, Networking.REQUEST_BRUSH_STOCK, requestId, List.of());
+        sendBrushSettings(slot, Networking.REQUEST_BRUSH_STOCK, requestId, List.of(), BrushDepth.FLAT);
     }
 
     public static void sendBrushMix(int slot, BrushMix mix) {
@@ -347,18 +348,22 @@ public class ClientNetworking {
     }
 
     public static void sendBrushMix(int slot, BrushMix mix, int intensity, boolean darker) {
+        sendBrushMix(slot, mix, intensity, darker, BrushDepth.FLAT);
+    }
+
+    public static void sendBrushMix(int slot, BrushMix mix, int intensity, boolean darker, BrushDepth depth) {
         if (mix == null) {
-            sendBrushSettings(slot, Networking.CLEAR_BRUSH_MIX, 0, List.of());
+            sendBrushSettings(slot, Networking.CLEAR_BRUSH_MIX, 0, List.of(), BrushDepth.FLAT);
         } else if (mix.valid() && intensity >= -1 && intensity <= 100) {
             int choice = (darker ? Networking.CHOICES_PER_TONE : 0) + mix.pattern().ordinal() * Networking.CHOICES_PER_PATTERN
                     + (intensity + 1) * Networking.MIX_CHOICES + mix.look() * 3 + mix.detail();
-            sendBrushSettings(slot, choice, mix.seed(), mix.blocks().stream().map(BuiltInRegistries.BLOCK::getId).toList());
+            sendBrushSettings(slot, choice, mix.seed(), mix.blocks().stream().map(BuiltInRegistries.BLOCK::getId).toList(), depth);
         }
     }
 
-    private static void sendBrushSettings(int slot, int choice, int seed, List<Integer> materials) {
+    private static void sendBrushSettings(int slot, int choice, int seed, List<Integer> materials, BrushDepth depth) {
         //? if >= 1.20.5 {
-        var packet = new Networking.BrushSettingsPacket(slot, choice, seed, materials);
+        var packet = new Networking.BrushSettingsPacket(slot, choice, seed, materials, depth.encode());
         //? if fabric {
         ClientPlayNetworking.send(packet);
         //?}
@@ -375,6 +380,7 @@ public class ClientNetworking {
         packet.writeVarInt(choice);
         packet.writeVarInt(seed);
         packet.writeVarIntArray(materials.stream().mapToInt(Integer::intValue).toArray());
+        packet.writeVarIntArray(depth.encode().stream().mapToInt(Integer::intValue).toArray());
         //? if fabric {
         ClientPlayNetworking.send(Networking.BRUSH_SETTINGS_PACKET.id(), packet);
         //?}

@@ -151,6 +151,12 @@ The brush can target a visible surface from the same distance as Chalk (40 block
 
 Right-click a new surface to sample its colors and start with Original, Patches and the default intensity for its size. Right-click a remembered face to restore its outline and settings. Your last 100 surfaces are saved with your player in this world, including your block choices, pattern, shuffle, tone and intensity. Shift + right-click scans the surface again.
 
+Open Depth below the pattern to add recesses without changing your color mix. Flat leaves the surface alone. Subtle, Worn and Ruined aim for 5%, 12% and 25% of eligible positions. Shift-scroll on a locked texture preview adjusts depth by one point. Normal scrolling still adjusts color intensity.
+
+Toggle stairs, walls or slabs. Auto matches each material. Click Auto to choose a specific block, or enable Similar colors for materials without a matching shape. Thin walls only get details with a solid back. Floors skip walls, and targeting the top of a stair roof follows its slope. Corners and unsafe positions can reduce coverage.
+
+Use mix saves the preview settings for this surface. Right-click to paint. In Survival, bring all the shapes listed in the preview. A missing material stops the whole depth pass.
+
 A fresh brush starts in Texture. Small walls, floors and ceilings start at 20% Amount. Larger walls start lower to keep the texture subtle.
 
 Hold Alt and scroll to cycle the standard styles. Shadow darkens blocks beneath projecting beams or eaves. Runoff leaves trails under projecting edges. Ground Weathering follows nearby outdoor terrain. These wall treatments start at 35% Amount.

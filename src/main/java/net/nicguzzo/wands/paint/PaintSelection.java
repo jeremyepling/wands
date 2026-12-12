@@ -6,6 +6,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.GameMasterBlock;
 import net.minecraft.world.level.block.FallingBlock;
@@ -71,6 +72,7 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
         Set<Block> sources = new HashSet<>(palette);
         sources.remove(Blocks.AIR);
         sources.add(source);
+        if (face == Direction.UP && source instanceof StairBlock) sources.add(BrushDepth.full(source));
         return new PaintSelection(pos, pos, face, source, List.of(pos), false, sources, Map.of(), creative,
                 level.getBlockState(pos), Map.of(pos, level.getBlockState(pos)));
     }
@@ -141,6 +143,15 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
             if (!start.sources.contains(exposedMaterial(level, cell, start.face(), start.creative))) continue;
             if (cells.size() == limit) return start.capture(level, start.anchor(), cells, true);
             cells.add(cell);
+            if (start.face() == Direction.UP && start.source() instanceof StairBlock) {
+                Direction uphill = start.anchorState().getValue(StairBlock.FACING);
+                for (Direction slope : List.of(uphill, uphill.getOpposite())) {
+                    BlockPos next = cell.relative(slope).offset(0, slope == uphill ? 1 : -1, 0);
+                    if (WandUtils.isChunkLoaded(level, next) && start.sources.contains(level.getBlockState(next).getBlock())
+                            && visited.add(next))
+                        frontier.addLast(next);
+                }
+            }
             for (Direction step : Direction.values()) {
                 if (step.getAxis() == start.face().getAxis()) continue;
                 BlockPos neighbor = cell.relative(step);
@@ -219,7 +230,8 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
         BlockPos outside = pos.relative(face);
         if (!WandUtils.isChunkLoaded(level, outside) || !level.getBlockState(outside).isAir()) return Blocks.AIR;
         BlockState state = level.getBlockState(pos);
-        boolean usable = creative ? creativeBlock(state) && pristine(level, pos, state) : buildingBlock(level, pos, state);
+        boolean usable = creative ? creativeBlock(state) && pristine(level, pos, state)
+                : buildingBlock(level, pos, state) || BrushDepth.dryShape(state) && state.getDestroySpeed(level, pos) >= 0;
         return usable ? state.getBlock() : Blocks.AIR;
     }
 
