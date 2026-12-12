@@ -34,6 +34,7 @@ import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.PaintStyle;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 public class PaintbrushGameTests implements FabricGameTest {
@@ -352,6 +353,59 @@ public class PaintbrushGameTests implements FabricGameTest {
                 level.setBlockAndUpdate(base.offset(0, y, z), Blocks.AIR.defaultBlockState());
             }
             clear(level, base);
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void automaticBrushMixSizesAndSavedBlocksRemainExact(GameTestHelper test) {
+        var player = painter(test, 0);
+        var level = test.getLevel();
+        var base = test.absolutePos(new BlockPos(1, 34, 4));
+        var brush = player.getMainHandItem();
+        var stone = Blocks.STONE_BRICKS.defaultBlockState();
+        var smallWall = BlockPos.betweenClosedStream(base, base.offset(7, 7, 0)).map(BlockPos::immutable).toList();
+        var largeWall = BlockPos.betweenClosedStream(base, base.offset(11, 11, 0)).map(BlockPos::immutable).toList();
+        try {
+            smallWall.forEach(pos -> level.setBlockAndUpdate(pos, stone));
+            var small = PaintSelection.surface(level, PaintSelection.corner(level, base, Direction.NORTH), smallWall.size());
+            test.assertTrue(small.cells().size() == 64, "Expected the full 8-by-8 wall");
+            var smallMix = PaintService.preview(player, small, null, brush).mix();
+            test.assertTrue(smallMix != null && smallMix.blocks().size() == 3 && smallMix.blocks().stream().distinct().count() == 3,
+                    "The automatic mix for 64 stone bricks should contain three distinct blocks");
+
+            largeWall.forEach(pos -> level.setBlockAndUpdate(pos, stone));
+            var large = PaintSelection.surface(level, PaintSelection.corner(level, base, Direction.NORTH), largeWall.size());
+            test.assertTrue(large.cells().size() == 144, "Expected the full 12-by-12 wall");
+            var largeMix = PaintService.preview(player, large, null, brush).mix();
+            test.assertTrue(largeMix != null && largeMix.blocks().size() == 5 && largeMix.blocks().stream().distinct().count() == 5,
+                    "The automatic mix for 144 stone bricks should contain five distinct blocks");
+
+            var materials = List.of(Blocks.BIRCH_PLANKS, Blocks.DARK_OAK_PLANKS, Blocks.WHITE_CONCRETE,
+                    Blocks.RED_CONCRETE, Blocks.BLUE_CONCRETE);
+            var patterns = List.of(BrushMix.Pattern.RANDOM, BrushMix.Pattern.VERTICAL, BrushMix.Pattern.HORIZONTAL);
+            for (int count = 1; count <= materials.size(); count++) {
+                var blocks = materials.subList(0, count);
+                for (var pattern : patterns) {
+                    var mix = largeMix.withBlocks(blocks).withSeed(431).withPattern(pattern);
+                    PaintService.saveMix(player, mix, 100);
+                    var restored = Compat.ItemStack_read(Compat.ItemStack_save(brush, level), level).orElseThrow();
+                    test.assertTrue(mix.equals(BrushMix.read(restored)) && PaintStyle.TEXTURE.amount(restored, large) == 100,
+                            "Saving must retain the exact ordered list of " + count + " blocks and the " + pattern + " settings");
+                    var plan = PaintService.preview(player, large, null, restored).changes();
+                    test.assertTrue(plan.size() == largeWall.size() && plan.keySet().containsAll(largeWall)
+                                    && plan.values().stream().allMatch(state -> blocks.contains(state.getBlock()))
+                                    && plan.equals(PaintService.plan(player, large)),
+                            pattern + " must preview the same full wall after reload using only its " + count + " saved blocks");
+                    if (pattern == BrushMix.Pattern.RANDOM) {
+                        test.assertTrue(plan.values().stream().map(BlockState::getBlock).distinct().count() == count,
+                                "Random must use all " + count + " saved blocks on this wall");
+                    }
+                }
+            }
+            test.succeed();
+        } finally {
+            largeWall.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState()));
             PlayerWand.remove_player(player);
         }
     }
