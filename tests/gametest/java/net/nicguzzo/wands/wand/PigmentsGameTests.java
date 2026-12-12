@@ -66,25 +66,72 @@ public class PigmentsGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void nearestOnlyUsesColorAndCatalogIncludesUnusualBlocks(GameTestHelper test) {
+    public void catalogIncludesUnusualBlocks(GameTestHelper test) {
         var catalog = Pigments.candidates(Direction.NORTH);
         Set<String> ids = new HashSet<>();
         catalog.forEach(f -> ids.add(f.id()));
         test.assertTrue(ids.containsAll(Set.of("minecraft:barrel", "minecraft:loom", "minecraft:white_wool",
                 "minecraft:terracotta", "minecraft:mushroom_stem", "minecraft:dead_brain_coral_block")),
                 "The color index must include functional and decorative pigments");
-        var anchor = Pigments.appearance(Blocks.CLAY.defaultBlockState(), Direction.NORTH);
-        var alternatives = Pigments.nearest(anchor, Direction.NORTH, 10);
-        test.assertTrue(alternatives.size() == 10, "Picker should offer ten alternatives");
-        var orderedDistances = catalog.stream()
-                .map(Pigments::pickerFace).distinct()
-                .filter(f -> !f.texture().equals(anchor.texture()))
-                .mapToDouble(f -> distance(anchor, f)).sorted().limit(10).toArray();
-        for (int i = 0; i < 10; i++) {
-            test.assertTrue(Math.abs(orderedDistances[i] - distance(anchor, alternatives.get(i))) < 1e-10,
-                    "An alternative was promoted over a closer color");
-        }
         test.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void similarPrioritizesAutomaticRampAndRanksFamilyColors(GameTestHelper test) {
+        var normal = Direction.NORTH;
+        var clay = Blocks.CLAY.defaultBlockState();
+        var stairs = Blocks.STONE_STAIRS.defaultBlockState();
+        var player = test.makeMockServerPlayerInLevel();
+        var palette = PigmentPalette.automatic(clay, normal);
+        var data = Compat.getTags(palette);
+        var tones = new ListTag();
+        for (var state : List.of(clay, stairs)) {
+            tones.add(PigmentPalette.write(Pigments.appearance(state, normal)));
+        }
+        data.put("PigmentTones", tones);
+        Compat.saveCustomData(palette, data);
+        player.setItemInHand(InteractionHand.MAIN_HAND, palette);
+        PaletteItem.openPaletteMenu(player);
+        var menu = (PaletteMenu) player.containerMenu;
+
+        var clayMatches = menu.physical.similar();
+        assertSimilarFamily(test, clayMatches, clay, normal);
+        test.assertTrue(menu.clickMenuButton(player, 1) && menu.physical.selected == 1,
+                "The second swatch should become the source for Similar");
+        var stairsMatches = menu.physical.similar();
+        test.assertFalse(clayMatches.equals(stairsMatches), "Similar should refresh when the selected swatch changes");
+        assertSimilarFamily(test, stairsMatches, stairs, normal);
+        test.succeed();
+    }
+
+    private static void assertSimilarFamily(GameTestHelper test, List<Pigments.Face> matches,
+                                            BlockState state, Direction normal) {
+        var anchor = Pigments.appearance(state, normal);
+        test.assertTrue(anchor != null, "The test swatch needs a measured face for " + state);
+        var ramp = Pigments.ramp(state, normal);
+        var expectedPrefix = ramp.stream().map(Pigments::pickerFace).filter(Objects::nonNull)
+                .filter(face -> !face.texture().equals(anchor.texture())).distinct().toList();
+        test.assertFalse(expectedPrefix.isEmpty(), "The test swatch needs alternative ramp textures for " + state);
+        test.assertTrue(matches.size() == PhysicalPaletteEditor.SIMILAR_COUNT
+                        && matches.subList(0, expectedPrefix.size()).equals(expectedPrefix),
+                "Similar should start with the automatic ramp's other picker textures for " + state);
+
+        var excludedTextures = new HashSet<String>();
+        excludedTextures.add(anchor.texture());
+        expectedPrefix.forEach(face -> excludedTextures.add(face.texture()));
+        var orderedDistances = Pigments.candidates(normal).stream()
+                .map(Pigments::pickerFace).distinct()
+                .filter(face -> !excludedTextures.contains(face.texture()))
+                .mapToDouble(face -> familyDistance(ramp, face)).sorted()
+                .limit(matches.size() - expectedPrefix.size()).toArray();
+        for (int i = expectedPrefix.size(); i < matches.size(); i++) {
+            var match = matches.get(i);
+            test.assertTrue(match.face() == normal && match.equals(Pigments.pickerFace(match))
+                            && excludedTextures.add(match.texture()),
+                    "Similar should show each texture once using its picker representative: " + match);
+            test.assertTrue(Math.abs(orderedDistances[i - expectedPrefix.size()] - familyDistance(ramp, match)) < 1e-10,
+                    "Similar should rank additional textures by their closest ramp swatch for " + state + ": " + match);
+        }
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
@@ -389,5 +436,9 @@ public class PigmentsGameTests implements FabricGameTest {
     private static double distance(Pigments.Face anchor, Pigments.Face other) {
         double l = anchor.l() - other.l(), a = anchor.a() - other.a(), b = anchor.b() - other.b();
         return l * l + a * a + b * b;
+    }
+
+    private static double familyDistance(List<Pigments.Face> ramp, Pigments.Face face) {
+        return ramp.stream().mapToDouble(swatch -> distance(swatch, face)).min().orElseThrow();
     }
 }

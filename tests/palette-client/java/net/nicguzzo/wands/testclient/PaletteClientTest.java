@@ -87,7 +87,7 @@ public final class PaletteClientTest implements ClientModInitializer {
     private float savedPitch;
     private List<BlockPos> lockedCells;
     private Map<BlockPos, BlockState> expectedPlan, oakPlan;
-    private Pigments.Face similarThirdRowFace, filteredSimilarFace;
+    private Pigments.Face emeraldThirdRowFace, similarThirdRowFace, filteredSimilarFace;
     private Item stockedTone;
     private List<Item> sampledBlocks;
     private List<Pigments.Face> expectedFaces;
@@ -937,20 +937,29 @@ public final class PaletteClientTest implements ClientModInitializer {
         });
         searchCatalog("");
         exerciseGridPages("All Blocks", "all-blocks-grid", ALL_TAB_X);
-        clickControl("show colors near the selected diamond swatch", SIMILAR_TAB_X, SEARCH_Y + 8);
+        clickControl("select the emerald swatch", SWATCH_LEFT + 8, SWATCH_TOP + 8);
+        waitFor("emerald to be selected", client -> menu(client).physical.selected == 0);
+        clickControl("show the emerald swatch's Similar colors", SIMILAR_TAB_X, SEARCH_Y + 8);
+        captureGrid("similar-emerald-grid", false, SIMILAR_TAB_X);
+        step("record emerald's first Similar face in row three", client ->
+                emeraldThirdRowFace = menu(client).physical.similar().get(2 * CATALOG_COLUMNS));
+        clickControl("select diamond while the Similar tab stays open", SWATCH_LEFT + SWATCH_STEP + 8, SWATCH_TOP + 8);
+        waitFor("diamond to be selected", client -> menu(client).physical.selected == 1);
         captureGrid("similar-grid", false, SIMILAR_TAB_X);
-        step("record the first Similar face in row three", client -> {
+        step("record diamond's first Similar face in row three", client -> {
             var editor = menu(client).physical;
             require(!editor.inventorySource(), "Similar should keep the previous All Blocks generation source");
             var similar = editor.similar();
             similarThirdRowFace = similar.get(2 * CATALOG_COLUMNS);
+            require(!similarThirdRowFace.equals(emeraldThirdRowFace),
+                    "Diamond and emerald should have different Similar results at the tile under test");
             filteredSimilarFace = similar.stream().skip(CATALOG_COLUMNS)
                     .filter(face -> similar.stream().filter(other -> other.id().contains(face.id())).findFirst().orElseThrow().equals(face))
                     .filter(face -> PhysicalPaletteEditor.catalog().stream().noneMatch(item -> editor.catalogCount(item) > 0
                             && BuiltInRegistries.ITEM.getKey(item).toString().contains(face.id())))
                     .findFirst().orElseThrow(() -> new AssertionError("The diamond fixture needs an unstocked, searchable Similar face"));
         });
-        clickControl("add the first similar block in row three", GRID_X, GRID_Y + 2 * SLOT_SIZE);
+        clickControl("add diamond's first Similar block in row three", GRID_X, GRID_Y + 2 * SLOT_SIZE);
         waitFor("the selected similar face in the third swatch", client -> {
             var editor = menu(client).physical;
             int count = editor.swatches().size();
