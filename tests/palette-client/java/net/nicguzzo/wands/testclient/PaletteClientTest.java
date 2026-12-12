@@ -201,7 +201,7 @@ public final class PaletteClientTest implements ClientModInitializer {
             var brush = new ItemStack(Compat.getItemById("wands:paintbrush"));
             player.getInventory().setItem(0, brush);
             player.getInventory().setSelectedSlot(0);
-            var mix = new BrushMix(Blocks.BIRCH_PLANKS, Blocks.DARK_OAK_PLANKS, Blocks.DARK_OAK_PLANKS,
+            var mix = new BrushMix(Blocks.WHITE_CONCRETE, Blocks.DARK_OAK_PLANKS, Blocks.DARK_OAK_PLANKS,
                     0, 1, 0, BrushMix.Pattern.RANDOM);
             PaintService.saveMix(player, mix, 100);
             player.getInventory().setSelectedSlot(1);
@@ -236,9 +236,9 @@ public final class PaletteClientTest implements ClientModInitializer {
         server("verify the locked plan uses both materials and leaves the wall untouched", player -> {
             expectedPlan = PaintService.plan(player, PlayerWand.get(player).paintLock);
             require(expectedPlan.keySet().equals(original.keySet())
-                            && expectedPlan.containsValue(Blocks.BIRCH_PLANKS.defaultBlockState())
+                            && expectedPlan.containsValue(Blocks.WHITE_CONCRETE.defaultBlockState())
                             && expectedPlan.containsValue(Blocks.DARK_OAK_PLANKS.defaultBlockState()),
-                    "The BrushMix plan must cover the full wall with birch and dark oak");
+                    "The BrushMix plan must cover the full wall with white concrete and dark oak");
             require(wall.stream().allMatch(cell -> player.level().getBlockState(cell) == oak),
                     "The locked preview changed the server wall");
         });
