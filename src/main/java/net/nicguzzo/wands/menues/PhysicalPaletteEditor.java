@@ -33,7 +33,6 @@ public final class PhysicalPaletteEditor {
     private static final String SLOT = "PaletteEditorSlot", NESTED = "PaletteEditorNestedSlot";
     private static final String STOCK_KEY = "PaletteCatalogStock";
     private static final String INVENTORY_ONLY_KEY = "PaletteInventoryOnly";
-    public static final int SIMILAR_RESULT = 54, SIMILAR_COUNT = 32;
     public static final int LEFT = 90, RIGHT = 91, REMOVE = 92,
             ROTATE = 96, LESS = 97, MORE = 98, SAVE = 100, SAVE_NEW = 101,
             CONVERT = 109, BAND = 111, HEIGHT_LESS = 112, HEIGHT_MORE = 113,
@@ -44,7 +43,8 @@ public final class PhysicalPaletteEditor {
     public final boolean automatic;
     public Face source;
     public int selected, targetBand;
-    public boolean inventorySource() { return inventoryOnly(draft); }
+    private boolean inventoryFilter;
+    public boolean inventorySource() { return inventoryFilter; }
     private final PaletteLocation location;
     private final ItemStack holder, openingHand;
     private ItemStack expectedNested;
@@ -54,6 +54,7 @@ public final class PhysicalPaletteEditor {
     private final List<ItemStack> entries = new ArrayList<>();
     private final List<Face> faces = new ArrayList<>();
     private Face suggestionSource;
+    private boolean suggestionsStocked;
     private List<Face> suggestions = List.of();
     private final Map<Item, Integer> catalogStock;
 
@@ -162,6 +163,7 @@ public final class PhysicalPaletteEditor {
         }
         this.catalogStock = Map.copyOf(counts);
         reload(player.level());
+        inventoryFilter = Compat.getBoolean(Compat.getTags(draft), INVENTORY_ONLY_KEY).orElse(automatic && source != null);
     }
 
     private void reload(Level level) {
@@ -216,9 +218,20 @@ public final class PhysicalPaletteEditor {
     private Face appearance(ItemStack stack) { return Pigments.appearance(Block.byItem(stack.getItem()).defaultBlockState(), side()); }
     public List<Face> similar() {
         Face current = entries.isEmpty() ? null : faces.get(selected);
-        if (!java.util.Objects.equals(current, suggestionSource)) {
+        boolean stocked = inventorySource();
+        if (stocked != suggestionsStocked || !java.util.Objects.equals(current, suggestionSource)) {
+            suggestionsStocked = stocked;
             suggestionSource = current;
-            suggestions = Pigments.nearest(current, side(), SIMILAR_COUNT);
+            suggestions = Pigments.similar(current, side());
+            if (stocked && !suggestions.isEmpty()) {
+                // A texture may be shared by several blocks. Offer the stocked variant.
+                var available = new HashMap<Face, Face>();
+                for (Face face : Pigments.candidates(side())) {
+                    if (catalogCount(Pigments.state(face).getBlock().asItem()) > 0)
+                        available.putIfAbsent(Pigments.pickerFace(face), face);
+                }
+                suggestions = suggestions.stream().map(available::get).filter(java.util.Objects::nonNull).toList();
+            }
         }
         return suggestions;
     }
@@ -226,13 +239,6 @@ public final class PhysicalPaletteEditor {
     public boolean action(PaletteMenu menu, Player player, int id) {
         if (player instanceof ServerPlayer && (player.containerMenu != menu || !valid(player))) return false;
         if (id >= 0 && id < entries.size()) { selected = id; targetBand = band(id)-1; return true; }
-        if (id >= SIMILAR_RESULT && id < SIMILAR_RESULT + SIMILAR_COUNT) {
-            int index = id - SIMILAR_RESULT;
-            var choices = similar();
-            if (index >= choices.size()) return false;
-            Face face = choices.get(index);
-            return append(new ItemStack(Pigments.state(face).getBlock()), face);
-        }
         switch (id) {
             case LEFT, RIGHT -> {
                 int other = selected + (id == LEFT ? -1 : 1);
@@ -285,8 +291,10 @@ public final class PhysicalPaletteEditor {
             }
             case SOURCE_INVENTORY, SOURCE_ALL_BLOCKS -> {
                 boolean inventoryOnly = id == SOURCE_INVENTORY;
-                if (!automatic || inventorySource() == inventoryOnly) return true;
+                if (inventorySource() == inventoryOnly) return true;
+                inventoryFilter = inventoryOnly;
                 setInventoryOnly(draft, inventoryOnly);
+                if (!automatic) return true;
                 if (source != null && !editedSwatches) {
                     applySample(draft, source, player.level(), true, inventoryOnly, catalogStock);
                     reload(player.level());
@@ -313,6 +321,14 @@ public final class PhysicalPaletteEditor {
         if (id == LEFT || id == RIGHT || id == REMOVE || id == LESS || id == MORE || id == CONVERT)
             editedSwatches = true;
         return true;
+    }
+
+    boolean pickSimilar(Player player, int index) {
+        if (player instanceof ServerPlayer && !valid(player)) return false;
+        var choices = similar();
+        if (index < 0 || index >= choices.size()) return false;
+        Face face = choices.get(index);
+        return append(new ItemStack(Pigments.state(face).getBlock()), face);
     }
 
     boolean pickCatalogItem(Player player, Item item) {
