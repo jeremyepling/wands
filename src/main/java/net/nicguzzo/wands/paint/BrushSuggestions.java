@@ -26,6 +26,7 @@ public final class BrushSuggestions {
                 .sorted(Comparator.comparing(Compat::getBlockId)).toList();
     }
 
+    private final int targetSize;
     private final Direction normal;
     private final BlockState sample;
     private final Block main;
@@ -41,6 +42,7 @@ public final class BrushSuggestions {
 
     private BrushSuggestions(Level level, PaintSelection selection, BlockState sample, Map<Item, Integer> stock,
                              Collection<Block> blocks) {
+        this.targetSize = selection.cells().size() >= 144 ? BrushMix.MAX_BLOCKS : 3;
         this.normal = selection.face();
         this.sample = sample;
         this.main = sample.getBlock();
@@ -75,7 +77,7 @@ public final class BrushSuggestions {
         BlockState sample = selection.anchorState();
         var suggestions = new BrushSuggestions(level, selection, sample, Map.of(), rampBlocks(sample, selection.face()));
         var original = suggestions.original(false);
-        if (original.variation() != original.main()) return original;
+        if (!suggestions.needsMore(original.blocks().size() - 1)) return original;
         return new BrushSuggestions(level, selection, sample, Map.of()).original(false);
     }
 
@@ -95,11 +97,16 @@ public final class BrushSuggestions {
             var textures = new HashSet<String>();
             textures.add(reference.texture());
             addTones(tones, textures, rampBlocks(sample, normal), reference, inventoryOnly);
-            if (tones.isEmpty()) addTones(tones, textures, ranked(reference), reference, inventoryOnly);
+            if (needsMore(tones.size())) addTones(tones, textures, ranked(reference), reference, inventoryOnly);
         }
-        Block variation = tones.isEmpty() ? main : tones.get(0);
-        Block accent = tones.size() < 2 ? variation : tones.get(1);
-        return new BrushMix(main, variation, accent, 0, 0, 0);
+        tones.add(0, main);
+        return new BrushMix(tones, 0, 0, 0, BrushMix.Pattern.PATCHES);
+    }
+
+    private boolean needsMore(int matches) {
+        // Preserve the original face ramp on small surfaces. Larger walls can draw
+        // extra close shades from the same color family when the ramp runs short.
+        return matches == 0 || targetSize == BrushMix.MAX_BLOCKS && matches < targetSize - 1;
     }
 
     private void addTones(List<Block> tones, Set<String> textures, Collection<Block> candidates,
@@ -109,7 +116,7 @@ public final class BrushSuggestions {
                 .filter(block -> faces.get(block).closeTextureTone(reference))
                 .sorted(Comparator.comparingDouble(block -> faces.get(block).distanceTo(reference)))
                 .forEachOrdered(block -> {
-                    if (textures.add(faces.get(block).texture())) tones.add(block);
+                    if (tones.size() < targetSize - 1 && textures.add(faces.get(block).texture())) tones.add(block);
                 });
     }
 
@@ -129,18 +136,14 @@ public final class BrushSuggestions {
     }
 
     private List<Block> similarSwaps(BrushMix mix, int role, boolean inventoryOnly) {
-        Block selected = switch (role) {
-            case 1 -> mix.variation();
-            case 2 -> mix.accent();
-            default -> mix.main();
-        };
+        Block selected = role < mix.blocks().size() ? mix.blocks().get(role) : mix.main();
         Face reference = faces.get(selected);
         if (reference == null && selected == main) reference = Pigments.appearance(sample, normal);
         return availableSwaps(ranked(reference), mix, inventoryOnly);
     }
 
     private List<Block> availableSwaps(List<Block> candidates, BrushMix mix, boolean inventoryOnly) {
-        Set<Block> used = new HashSet<>(List.of(mix.main(), mix.variation(), mix.accent()));
+        Set<Block> used = new HashSet<>(mix.blocks());
         return candidates.stream().filter(block -> !used.contains(block) && (!inventoryOnly || count(block) > 0)).toList();
     }
 

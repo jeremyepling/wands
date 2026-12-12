@@ -14,28 +14,44 @@ import java.util.IntSummaryStatistics;
 import java.util.List;
 import java.util.function.BiConsumer;
 
-/** A brush's three material roles. Registry names keep a saved mix stable across world loads. */
-public record BrushMix(Block main, Block variation, Block accent, int look, int detail, int seed, Pattern pattern) {
+/** A brush's ordered materials. Registry names keep a saved mix stable across world loads. */
+public record BrushMix(List<Block> blocks, int look, int detail, int seed, Pattern pattern) {
     // Append only. Indices are saved on brushes and sent in settings packets.
     public enum Pattern { PATCHES, RANDOM, VERTICAL, HORIZONTAL, GROUND }
+
+    public static final int MAX_BLOCKS = 5;
+
+    public BrushMix {
+        blocks = List.copyOf(blocks);
+    }
+
+    public BrushMix(Block main, Block variation, Block accent, int look, int detail, int seed, Pattern pattern) {
+        this(List.of(main, variation, accent), look, detail, seed, pattern);
+    }
+
+    public Block main() { return blocks.get(0); }
+    public Block variation() { return blocks.get(Math.min(1, blocks.size() - 1)); }
+    public Block accent() { return blocks.get(blocks.size() - 1); }
+
+    public BrushMix withBlocks(List<Block> value) {
+        return new BrushMix(value, look, detail, seed, pattern);
+    }
 
     public BrushMix(Block main, Block variation, Block accent, int look, int detail, int seed) {
         this(main, variation, accent, look, detail, seed, Pattern.PATCHES);
     }
 
     public BrushMix withSeed(int value) {
-        return new BrushMix(main, variation, accent, look, detail, value, pattern);
+        return new BrushMix(blocks, look, detail, value, pattern);
     }
 
     public BrushMix withPattern(Pattern value) {
-        return new BrushMix(main, variation, accent, look, detail, seed, value);
+        return new BrushMix(blocks, look, detail, seed, value);
     }
 
     private static final String KEY = "PaintbrushMix";
 
-    public List<Block> blocks() {
-        return List.of(main, variation, accent);
-    }
+    private static final String[] KEYS = {"Main", "Variation", "Accent", "Fourth", "Fifth"};
 
     public static BrushMix read(ItemStack brush) {
         CompoundTag data = Compat.getExistingTags(brush);
@@ -44,7 +60,16 @@ public record BrushMix(Block main, Block variation, Block accent, int look, int 
         if (tag == null) return null;
         int pattern = Compat.getInt(tag, "Pattern").orElse(0);
         if (pattern < 0 || pattern >= Pattern.values().length) return null;
-        BrushMix mix = new BrushMix(block(tag, "Main"), block(tag, "Variation"), block(tag, "Accent"),
+        // Brushes saved before variable mixes always wrote the three named roles.
+        int count = Compat.getInt(tag, "Count").orElse(3);
+        if (count < 1 || count > MAX_BLOCKS) return null;
+        var blocks = new ArrayList<Block>(count);
+        for (int i = 0; i < count; i++) {
+            Block value = block(tag, KEYS[i]);
+            if (value == null) return null;
+            blocks.add(value);
+        }
+        BrushMix mix = new BrushMix(blocks,
                 Compat.getInt(tag, "Look").orElse(-1), Compat.getInt(tag, "Detail").orElse(-1),
                 Compat.getInt(tag, "Seed").orElse(0), Pattern.values()[pattern]);
         return mix.valid() ? mix : null;
@@ -56,7 +81,7 @@ public record BrushMix(Block main, Block variation, Block accent, int look, int 
 
     public boolean valid() {
         return pattern != null && look >= 0 && look <= 2 && detail >= 0 && detail <= 2
-                && main != null && variation != null && accent != null
+                && !blocks.isEmpty() && blocks.size() <= MAX_BLOCKS
                 && blocks().stream().allMatch(block -> PaintSelection.creativeBlock(block.defaultBlockState()));
     }
 
@@ -66,9 +91,9 @@ public record BrushMix(Block main, Block variation, Block accent, int look, int 
             data.remove(KEY);
         } else {
             CompoundTag tag = new CompoundTag();
-            tag.putString("Main", Compat.getBlockId(mix.main));
-            tag.putString("Variation", Compat.getBlockId(mix.variation));
-            tag.putString("Accent", Compat.getBlockId(mix.accent));
+            tag.putInt("Count", mix.blocks.size());
+            for (int i = 0; i < mix.blocks.size(); i++)
+                tag.putString(KEYS[i], Compat.getBlockId(mix.blocks.get(i)));
             tag.putInt("Look", mix.look);
             tag.putInt("Detail", mix.detail);
             tag.putInt("Seed", mix.seed);
@@ -96,7 +121,8 @@ public record BrushMix(Block main, Block variation, Block accent, int look, int 
             spans.computeIfAbsent(axis, ignored -> new IntSummaryStatistics()).accept(PaintMaterials.coordinate(pos, axis));
         }
         List<Block> materials = blocks();
-        int[] weights = { 1, 2, 3 };
+        int[] weights = new int[materials.size()];
+        for (int i = 0; i < weights.length; i++) weights[i] = i + 1;
         for (BlockPos pos : selection.cells()) {
             BlockPos sample = sample(pos);
             if (!PaintMaterials.affects(sample, intensity)) continue;
@@ -112,7 +138,7 @@ public record BrushMix(Block main, Block variation, Block accent, int look, int 
     private void patches(PaintSelection selection, int intensity, BiConsumer<BlockPos, Block> place) {
         // The existing surface supplies the base color outside the coverage mask.
         var tones = blocks().stream().distinct()
-                .filter(block -> block != selection.anchorState().getBlock() || block != main)
+                .filter(block -> block != selection.anchorState().getBlock() || block != main())
                 .sorted(Comparator.comparingDouble(block -> {
                     var face = Pigments.appearance(block.withPropertiesOf(selection.anchorState()), selection.face());
                     return face == null ? .5 : face.l();
@@ -150,17 +176,29 @@ public record BrushMix(Block main, Block variation, Block accent, int look, int 
         cells.sort(Comparator.comparingDouble(Cell::score).reversed().thenComparingLong(cell -> cell.pos.asLong()));
         if (pattern == Pattern.GROUND) {
             int count = Math.round(cells.size() * (intensity / 100f));
+            double cutoff = .2 + detail * .1;
+            int middle = blocks.size() - 2;
             for (int i = 0; i < count; i++) {
                 BlockPos pos = cells.get(i).pos();
                 double tone = OrganicBlend.field(sample(pos).offset(113, -31, 67), 4);
-                place.accept(pos, tone < .2 + detail * .1 ? accent : variation);
+                if (tone < cutoff || middle <= 0) place.accept(pos, accent());
+                else {
+                    int band = Math.min(middle - 1, (int) ((tone - cutoff) / (1 - cutoff) * middle));
+                    place.accept(pos, blocks.get(1 + band));
+                }
             }
             return;
         }
         int varied = (int) Math.round(cells.size() * (.15 + detail * .15));
         int accented = (int) Math.round(varied / 3.0);
         for (int i = 0; i < cells.size(); i++) {
-            place.accept(cells.get(i).pos, i < accented ? accent : i < varied ? variation : main);
+            Block material = main();
+            if (i < accented) material = accent();
+            else if (i < varied && blocks.size() > 1) {
+                int band = (i - accented) * Math.max(1, blocks.size() - 2) / (varied - accented);
+                material = blocks.get(1 + band);
+            }
+            place.accept(cells.get(i).pos, material);
         }
     }
 }

@@ -135,39 +135,37 @@ id: wands:paintbrush
 title: Paintbrush Recipe
 ```
 
-Hold a Palette in your offhand to apply it with the brush, or press {key:cycle_palette} to select a carried Palette. Press {key:palette_menu} or use Pick Block (middle-click by default) with the brush to open that item's Palette editor. Save your changes there, then use the brush to apply them. To take a new sample, right-click a block with the Palette itself.
+Press {key:palette_menu} with the Paintbrush to edit the live preview. The brush uses its own mix. A Palette or block in your offhand does not select paint colors.
 
-With a replacement block in your offhand, the brush paints with that material. With no selected material or Palette, the brush can use colors matched to the surface you aim at.
+Automatic matching starts with up to three blocks. At 144 selected blocks it expands to five when enough close matches are available. Each row shows the block and how many you need. Click a row to swap it, + to add a block, or - to remove one. You can keep one to five blocks.
+
+Original matches right-click and scroll. Darker favors the darkest shade in the preview sooner. Choose a pattern, then use Shuffle to move the pattern around. Choose Use mix to keep your edits. Escape discards the draft. Reset clears a saved mix and restores automatic matching.
+
+Use Pick Block (middle-click by default) to sample a block and open the sidebar. With a surface already selected, Pick Block adds another surface instead. Press {key:palette_menu} when you are ready to edit them together.
 
 In Survival, the brush checks your inventory, carried shulker boxes and magic bags, and supported storage such as a linked AE2 network in wireless range. Painting checks the supply again and skips changes you cannot pay for.
-
-Automatic Texture starts with up to three close colors. Amount controls how much of the wall receives texture.
 
 The brush can target a visible surface from the same distance as Chalk (40 blocks by default). It outlines connected, exposed blocks of the same type on the targeted face. Right-click to lock that area and preview its new textures. You can look away while adjusting it. Scroll to adjust Amount in steps of 5%, then right-click to paint. Use {key:clear_wand} to cancel.
 
 Aim at the same face of your last surface and right-click to reuse its outline, even after painting it with several materials. Shift + right-click finds a fresh surface from the block under your crosshair.
 
-The Palette editor shows the face you sampled. A barrel lid can turn to face a wall. A smithing table's bottom can only face down, so aim at a ceiling from below to choose that texture. When painting another side with a saved Palette, the brush skips swatches it cannot turn toward that side.
-
-With no Palette selected, a fresh brush starts in Texture. Small walls, floors and ceilings start at 20% Amount. Larger walls start lower to keep the texture subtle. Once you adjust Amount on a locked surface, the brush remembers your setting for later surfaces.
+A fresh brush starts in Texture. Small walls, floors and ceilings start at 20% Amount. Larger walls start lower to keep the texture subtle. Once you adjust Amount on a locked surface, the brush remembers your setting for later surfaces.
 
 Hold Alt and scroll to cycle the standard styles. Shadow darkens blocks beneath projecting beams or eaves. Runoff leaves trails under projecting edges. Ground Weathering follows nearby outdoor terrain. These wall treatments start at 35% Amount.
 
-Ground Weathering mixes mossy and neutral blocks near outdoor soil, leaving much of the original wall visible. A few patches of glow lichen attach to open wall faces, with occasional vines under deep overhangs. A chosen block or Palette sets the pigment materials. In Survival, carry the planned blocks and growth items. Placed lichen emits light and vines can spread as usual.
+Ground Weathering mixes mossy and neutral blocks near outdoor soil, leaving much of the original wall visible. A few patches of glow lichen attach to open wall faces, with occasional vines under deep overhangs. In Survival, carry the planned blocks and growth items. Placed lichen emits light and vines can spread as usual.
 
 Use {key:wand_mode} to switch to Rectangle for small accents or sections divided by a beam. Click two opposite corners on the same plane. Air, windows and framing keep their shape.
 
-On a small wall, automatic Shadow and Gradient use tones close to the wall color. Larger walls gradually open up the full palette range. A hand-picked palette keeps its chosen range.
+On a small wall, automatic Shadow and Gradient use tones close to the wall color. Larger walls gradually open up the full palette range.
 
 Carry the appropriate mining tool in Survival.
 
-Hold Shift and Alt while scrolling to choose advanced modes, including Random speckles, Organic Patches, Gradient and Organic Blend. Alt-scroll returns to the standard modes. Gradient uses the full extent of the locked surface along the chosen direction. Neighboring tones overlap in irregular patches, and larger weights give a material more room. Set the direction and swatch order in the Palette editor. Amount controls how much of the surface the brush covers.
+Hold Shift and Alt while scrolling to choose advanced modes, including Random speckles, Organic Patches, Gradient and Organic Blend. Alt-scroll returns to the standard modes. Gradient uses the full extent of the locked surface along the chosen direction. Neighboring tones overlap in irregular patches. Choose Vertical Gradient or Horizontal Gradient in the sidebar. Amount controls how much of the surface the brush covers.
 
 Use Organic Blend for broad patches of related tones on walls, floors or ceilings. After locking the surface, scroll to change patch size from 6 to 18 blocks. Shift-scroll changes blend strength in steps of 5%. Each brush starts at 9 blocks and 35% and remembers both settings.
 
 In advanced wall treatments, lock the surface and scroll to change how far the effect reaches. Shift-scroll adjusts its strength.
-
-For wall treatments, arrange the Palette swatches from dark to light. Include the wall's original block where it belongs in that order. If it is absent, the brush treats it as lighter than the listed tones. The brush reads the same order on the server, including when players use different resource packs.
 
 Try these dark-to-light arrangements with the vanilla textures:
 
@@ -178,4 +176,4 @@ Try these dark-to-light arrangements with the vanilla textures:
 * Sandstone: sandstone, cut sandstone, smooth sandstone.
 * Wood: dark oak, spruce, oak and birch planks.
 
-To refine a textured wall, hold Shift and press {key:wand_mode} to include blocks already present in your palette. The brush still follows the exposed plane. Toggle it again for exact source matching.
+To refine a textured wall, hold Shift and press {key:wand_mode} to include blocks already present in your saved brush mix. The brush still follows the exposed plane. Toggle it again for exact source matching.

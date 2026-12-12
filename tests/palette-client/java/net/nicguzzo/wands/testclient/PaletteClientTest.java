@@ -61,6 +61,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 import java.util.stream.IntStream;
 
 /** A client-side fixture for the real keyboard, renderer, inventory menu and integrated server. */
@@ -95,6 +96,7 @@ public final class PaletteClientTest implements ClientModInitializer {
     private Map<BlockPos, BlockState> expectedPlan, oakPlan;
     private Map<BlockPos, BlockState> sidebarStartPlan, sidebarScrolledPlan;
     private BrushMix mixBeforeShuffle, acceptedMix;
+    private List<Block> sidebarBlocks;
     private Pigments.Face secondPageSimilarFace, filteredSimilarFace;
     private Item stockedTone, appendedTone;
     private List<Item> sampledBlocks;
@@ -376,6 +378,7 @@ public final class PaletteClientTest implements ClientModInitializer {
             client.options.guiScale().set(2);
             client.options.bobView().set(false);
             client.resizeGui();
+            require(client.getWindow().getGuiScaledHeight() >= 290, "The five-row sidebar fixture needs a GUI height of at least 290");
         });
         step("right press on the stone bricks to lock the surface", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
         step("release use", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
@@ -383,6 +386,10 @@ public final class PaletteClientTest implements ClientModInitializer {
                 && PaintClient.selection().anchor().equals(sample) && !PaintClient.changes().isEmpty());
         step("record the frozen stone brick selection and preview", client -> {
             lockedCells = List.copyOf(PaintClient.selection().cells());
+            require(lockedCells.size() >= 144 && lockedCells.size() <= 384 && lockedCells.contains(sample)
+                            && !lockedCells.contains(picked)
+                            && lockedCells.stream().allMatch(cell -> client.level.getBlockState(cell) == original),
+                    "Expected at least 144 visible stone bricks and a separate red wool sample, got " + lockedCells.size() + " cells");
             expectedPlan = Map.copyOf(PaintClient.changes());
         });
         server("hold yellow concrete in the offhand while the wall stays locked", player -> {
@@ -435,8 +442,8 @@ public final class PaletteClientTest implements ClientModInitializer {
                         "Shift+J opened a screen or changed the preview with a filled Palette equipped"));
 
         openBrushSidebar();
-        waitFor("Patches to be the default brush pattern", client ->
-                ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.mix() != null
+        waitFor("the automatic stone brick mix to have five distinct blocks and use Patches", client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && hasFiveDistinctBlocks(screen.mix())
                         && screen.mix().pattern() == BrushMix.Pattern.PATCHES);
         step("verify the fresh sidebar opens on Original and preserves the preview", client -> {
             var screen = (PaintbrushScreen) ClientInput.screen(client);
@@ -536,6 +543,7 @@ public final class PaletteClientTest implements ClientModInitializer {
                 ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.darker() && sameLock()
                         && PaintClient.changes().containsKey(picked)
                         && PaintClient.changes().keySet().stream().anyMatch(cell -> !cell.equals(picked)));
+        exerciseBrushMixEdits();
         step("record the Patches preview before switching to Random", client -> expectedPlan = Map.copyOf(PaintClient.changes()));
         chooseBrushPattern(BrushMix.Pattern.RANDOM, 1);
         waitFor("Random to distribute replacements differently from Patches", client ->
@@ -558,21 +566,22 @@ public final class PaletteClientTest implements ClientModInitializer {
             expectedPlan = Map.copyOf(PaintClient.changes());
         });
         clickBrushSidebar("Use mix", 75, -16);
-        waitFor("Use mix to return control with the saved brush mix and the exact preview", client ->
+        waitFor("Use mix to return control with the five saved blocks and the exact preview", client ->
                 ClientInput.screen(client) == null && sameLock() && acceptedMix.equals(BrushMix.read(client.player.getMainHandItem()))
                         && PaintClient.changes().equals(expectedPlan));
         server("verify Use mix saved only the brush settings and the same plan", player -> {
             var wand = PlayerWand.get(player);
             var mix = BrushMix.read(player.getMainHandItem());
-            require(acceptedMix.equals(mix) && wand.paintLock != null
+            require(hasFiveDistinctBlocks(mix) && acceptedMix.equals(mix) && wand.paintLock != null
                             && PaintService.plan(player, wand.paintLock).equals(expectedPlan)
                             && lockedCells.stream().allMatch(cell -> player.level().getBlockState(cell)
                                     == (cell.equals(picked) ? Blocks.RED_WOOL.defaultBlockState() : original)),
                     "Use mix failed to preserve both surfaces or save the shuffled Darker preview");
         });
         openBrushSidebar();
-        waitFor("reopening to preserve the accepted Darker mix and preview", client ->
-                ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.darker() && acceptedMix.equals(screen.mix())
+        waitFor("reopening to preserve the five edited blocks and the accepted Darker preview", client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.darker()
+                        && hasFiveDistinctBlocks(screen.mix()) && acceptedMix.equals(screen.mix())
                         && PaintClient.changes().equals(expectedPlan));
         chooseBrushPattern(BrushMix.Pattern.VERTICAL, 2);
         clickBrushSidebar("Original", 42, 40);
@@ -676,8 +685,43 @@ public final class PaletteClientTest implements ClientModInitializer {
         return plan.values().stream().mapToDouble(state -> Pigments.appearance(state, Direction.NORTH).l()).average().orElseThrow();
     }
 
+    private static boolean hasFiveDistinctBlocks(BrushMix mix) {
+        return mix != null && mix.blocks().size() == 5 && mix.blocks().stream().distinct().count() == 5;
+    }
+
+    private void exerciseBrushMixEdits() {
+        step("record the five automatic blocks before editing", client -> {
+            var mix = ((PaintbrushScreen) ClientInput.screen(client)).mix();
+            require(hasFiveDistinctBlocks(mix), "Expected five distinct blocks before editing the Darker mix");
+            sidebarBlocks = List.copyOf(mix.blocks());
+        });
+        clickBrushSidebar("remove the fifth block", 134, 89 + 20 * 4);
+        waitFor("removing the fifth block to retain the first four in order", client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.darker() && sameLock()
+                        && screen.mix().blocks().equals(sidebarBlocks.subList(0, 4)));
+        clickBrushSidebar("add a fifth block", 60, 68);
+        clickBrushSidebar("the first block offered for addition", 20, 100);
+        waitFor("adding a distinct fifth block while retaining the first four", client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.darker() && sameLock()
+                        && hasFiveDistinctBlocks(screen.mix())
+                        && screen.mix().blocks().subList(0, 4).equals(sidebarBlocks.subList(0, 4)));
+        step("record the five blocks before swapping", client ->
+                sidebarBlocks = List.copyOf(((PaintbrushScreen) ClientInput.screen(client)).mix().blocks()));
+        clickBrushSidebar("swap the second block", 45, 89 + 20);
+        clickBrushSidebar("the first block offered for the swap", 20, 100);
+        waitFor("swapping only the second block and preserving the five-block preview", client -> {
+            if (!(ClientInput.screen(client) instanceof PaintbrushScreen screen) || !hasFiveDistinctBlocks(screen.mix())) return false;
+            var blocks = screen.mix().blocks();
+            return screen.darker() && screen.mix().pattern() == BrushMix.Pattern.PATCHES && screen.intensity() == 100
+                    && sameLock() && !PaintClient.changes().isEmpty()
+                    && blocks.getFirst() == sidebarBlocks.getFirst() && blocks.get(1) != sidebarBlocks.get(1)
+                    && blocks.subList(2, 5).equals(sidebarBlocks.subList(2, 5));
+        });
+    }
+
     private void chooseBrushPattern(BrushMix.Pattern pattern, int row) {
-        clickBrushSidebar("the Pattern dropdown", 70, 164);
+        clickBrushSidebar("the Pattern dropdown", 70, client ->
+                87 + 20 * ((PaintbrushScreen) ClientInput.screen(client)).mix().blocks().size());
         clickBrushSidebar("the " + pattern + " pattern row", 70, 75 + 18 * row);
         waitFor("the live brush mix to remain Darker and use " + pattern, client ->
                 ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.darker() && screen.mix() != null
@@ -690,9 +734,13 @@ public final class PaletteClientTest implements ClientModInitializer {
     }
 
     private void clickBrushSidebar(String name, int guiX, int guiY) {
+        clickBrushSidebar(name, guiX, client -> guiY);
+    }
+
+    private void clickBrushSidebar(String name, int guiX, ToIntFunction<Minecraft> guiY) {
         step("point at " + name, client -> {
             require(ClientInput.screen(client) instanceof PaintbrushScreen, "Expected the Paintbrush sidebar");
-            pointAtBrushGui(client, guiX, guiY);
+            pointAtBrushGui(client, guiX, guiY.applyAsInt(client));
         });
         step("click " + name, client -> mouseButton(client, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.PRESS));
         step("release " + name, client -> mouseButton(client, InputConstants.MOUSE_BUTTON_LEFT, InputConstants.RELEASE));
