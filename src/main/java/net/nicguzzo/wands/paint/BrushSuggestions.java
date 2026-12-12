@@ -135,36 +135,62 @@ public final class BrushSuggestions {
         });
     }
 
-    public record Swaps(List<Block> lighter, List<Block> same, List<Block> darker, List<Block> other) {}
+    public record Swaps(List<Block> lighter, List<Block> same, List<Block> darker, List<Block> other,
+                        List<Block> remainingMix) {}
 
     public int swatchColor(Block block) {
         Face face = faces.get(block);
         return face == null ? 0 : 0xff000000 | Pigments.rgb(face);
     }
 
-    // Compare chromaticity independently of lightness. For near-neutral blocks the
-    // hue angle is unstable, so keep only other near-neutrals on the shade scale.
-    private static boolean sameHue(Face base, Face face, double chromaDistance) {
-        double baseChroma = Math.hypot(base.a(), base.b());
-        double chroma = Math.hypot(face.a(), face.b());
-        if (baseChroma < .025) return chroma < .025 && chromaDistance <= .025;
-        if (chroma < .015 || chromaDistance > .045) return false;
+    private static final double MAX_LIGHTNESS_CHANGE = .34;
+    private static final double NEUTRAL = .040;
+    private static final double SHADE_ANGLE = Math.toRadians(22);
+    private static final double NEIGHBOR_ANGLE = Math.toRadians(65);
+
+    private static double chroma(Face face) {
+        return Math.hypot(face.a(), face.b());
+    }
+
+    // Shortest angle around the OKLab hue circle. Near gray the angle is
+    // unstable, so rank by the actual change in tint instead.
+    private static double hueDifference(Face base, Face face) {
+        if (chroma(base) <= NEUTRAL) return Math.hypot(face.a() - base.a(), face.b() - base.b());
+        double cross = base.a() * face.b() - base.b() * face.a();
         double dot = base.a() * face.a() + base.b() * face.b();
-        return dot >= Math.cos(Math.toRadians(18)) * baseChroma * chroma;
+        return Math.atan2(Math.abs(cross), dot);
+    }
+
+    private enum Match { SHADE, NEIGHBOR, NONE }
+
+    private static Match match(Face base, Face face) {
+        if (base == null || face == null || Math.abs(face.l() - base.l()) > MAX_LIGHTNESS_CHANGE) return Match.NONE;
+        double source = chroma(base), candidate = chroma(face);
+        double difference = hueDifference(base, face);
+        if (source <= NEUTRAL) {
+            if (candidate <= NEUTRAL && difference <= NEUTRAL) return Match.SHADE;
+            return difference <= .11 ? Match.NEIGHBOR : Match.NONE;
+        }
+        // Strong colors can lose more saturation without changing hue (wool
+        // to terracotta, for example). Keep the hue window itself narrow.
+        double tolerance = .025 + .55 * Math.max(source, candidate);
+        if (candidate < .015 || Math.abs(source - candidate) > tolerance) return Match.NONE;
+        if (difference <= SHADE_ANGLE) return Match.SHADE;
+        return difference <= NEIGHBOR_ANGLE ? Match.NEIGHBOR : Match.NONE;
     }
 
     public Swaps swaps(BrushMix mix, int role, boolean inventoryOnly, String query) {
         Block selected = role < mix.blocks().size() ? mix.blocks().get(role) : mix.main();
         Face measured = faces.get(selected);
         Face base = measured == null && selected == main ? Pigments.appearance(sample, normal) : measured;
-        Set<Block> used = new HashSet<>(mix.blocks());
         String needle = query.strip().toLowerCase(Locale.ROOT);
         var lighter = new ArrayList<Block>();
         var same = new ArrayList<Block>();
         var darker = new ArrayList<Block>();
         var other = new ArrayList<Block>();
+        var remainingMix = new ArrayList<Block>();
         for (Block block : catalog) {
-            if (used.contains(block) || inventoryOnly && count(block) == 0) continue;
+            if (inventoryOnly && count(block) == 0) continue;
             // Explicit name searches can reach the whole eligible catalog, even
             // blocks without measured textures. Never silently use it as a fallback.
             if (!needle.isEmpty()) {
@@ -172,14 +198,19 @@ public final class BrushSuggestions {
                         || Compat.getBlockId(block).contains(needle)) other.add(block);
                 continue;
             }
+            if (block == selected) continue; // Shown in the reference row.
             Face face = faces.get(block);
-            if (base == null || face == null || Math.abs(face.l() - base.l()) > .20) continue;
-            double chromaDistance = Math.hypot(face.a() - base.a(), face.b() - base.b());
-            if (sameHue(base, face, chromaDistance)) {
-                if (face.l() > base.l()) lighter.add(block);
-                else if (face.l() < base.l()) darker.add(block);
-                else same.add(block);
-            } else if (chromaDistance <= .08) other.add(block);
+            switch (match(base, face)) {
+                case SHADE -> {
+                    if (face.l() > base.l()) lighter.add(block);
+                    else if (face.l() < base.l()) darker.add(block);
+                    else same.add(block);
+                }
+                case NEIGHBOR -> other.add(block);
+                case NONE -> {
+                    if (mix.blocks().contains(block)) remainingMix.add(block);
+                }
+            }
         }
         if (needle.isEmpty() && base != null) {
             // Both sides read light to dark. The closest shades meet at the selected row.
@@ -188,8 +219,9 @@ public final class BrushSuggestions {
             lighter.sort(byLight);
             same.sort(byLight);
             darker.sort(byLight);
-            other.sort(Comparator.comparingDouble(block -> faces.get(block).distanceTo(base)));
+            other.sort(Comparator.comparingDouble((Block block) -> hueDifference(base, faces.get(block)))
+                    .thenComparingDouble(block -> faces.get(block).distanceTo(base)));
         }
-        return new Swaps(lighter, same, darker, other);
+        return new Swaps(lighter, same, darker, other, remainingMix);
     }
 }

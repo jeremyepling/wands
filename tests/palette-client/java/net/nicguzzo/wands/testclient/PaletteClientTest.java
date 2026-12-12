@@ -98,7 +98,7 @@ public final class PaletteClientTest implements ClientModInitializer {
     private Map<BlockPos, BlockState> rememberedSidebarPlan, freshSidebarPlan;
     private BrushMix mixBeforeShuffle, acceptedMix;
     private BrushMix freshSidebarMix;
-    private List<Block> sidebarBlocks;
+    private BrushMix sidebarMix;
     private Pigments.Face secondPageSimilarFace, filteredSimilarFace;
     private Item stockedTone, appendedTone;
     private List<Item> sampledBlocks;
@@ -822,31 +822,78 @@ public final class PaletteClientTest implements ClientModInitializer {
         step("record the five automatic blocks before editing", client -> {
             var mix = ((PaintbrushScreen) ClientInput.screen(client)).mix();
             require(hasFiveDistinctBlocks(mix), "Expected five distinct blocks before editing the Darker mix");
-            sidebarBlocks = List.copyOf(mix.blocks());
+            sidebarMix = mix;
         });
         clickBrushSidebar("remove the fifth block", 134, 89 + 20 * 4);
         waitFor("removing the fifth block to retain the first four in order", client ->
                 ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.darker() && sameLock()
-                        && screen.mix().blocks().equals(sidebarBlocks.subList(0, 4)));
+                        && screen.mix().blocks().equals(sidebarMix.blocks().subList(0, 4)));
         clickBrushSidebar("add a fifth block", 60, 68);
-        clickBrushSidebar("the first block offered for addition", 20, 100);
+        searchBrushPicker("minecraft:birch_planks");
+        clickBrushSidebar("Birch Planks for the fifth block", 20, 100);
         waitFor("adding a distinct fifth block while retaining the first four", client ->
                 ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.darker() && sameLock()
-                        && hasFiveDistinctBlocks(screen.mix())
-                        && screen.mix().blocks().subList(0, 4).equals(sidebarBlocks.subList(0, 4)));
-        step("record the five blocks before swapping", client ->
-                sidebarBlocks = List.copyOf(((PaintbrushScreen) ClientInput.screen(client)).mix().blocks()));
+                        && hasFiveDistinctBlocks(screen.mix()) && screen.mix().blocks().getLast() == Blocks.BIRCH_PLANKS
+                        && screen.mix().blocks().subList(0, 4).equals(sidebarMix.blocks().subList(0, 4)));
+        step("record the five blocks and preview before swapping", client -> {
+            sidebarMix = ((PaintbrushScreen) ClientInput.screen(client)).mix();
+            require(sidebarMix.main() == Blocks.STONE_BRICKS && !sidebarMix.blocks().contains(Blocks.OAK_PLANKS),
+                    "The swap fixture needs Stone Bricks in the first row and Oak Planks available");
+            expectedPlan = Map.copyOf(PaintClient.changes());
+        });
         clickBrushSidebar("swap the second block", 45, 89 + 20);
         frame("paintbrush-sidebar-swap", image -> {});
-        clickBrushSidebar("the first block offered for the swap", 20, 100);
+        searchBrushPicker("minecraft:stone_bricks");
+        step("hover the checked Stone Bricks result", client -> pointAtBrushGui(client, 20, 100));
+        frame("paintbrush-sidebar-swap-checked", PaletteClientTest::checkBrushPickerMark);
+        clickBrushSidebar("the already-used Stone Bricks result", 20, 100);
+        step("verify the checked result leaves the picker, mix and preview intact", client -> {
+            require(ClientInput.screen(client) instanceof PaintbrushScreen screen && sameLock()
+                            && screen.darker() && screen.intensity() == 100 && sidebarMix.equals(screen.mix())
+                            && brushPickerSearch(screen).getValue().equals("minecraft:stone_bricks")
+                            && PaintClient.changes().equals(expectedPlan),
+                    "A checked result must keep the search open without replacing or previewing a duplicate block");
+        });
+        searchBrushPicker("minecraft:oak_planks");
+        clickBrushSidebar("Oak Planks for the second block", 20, 100);
         waitFor("swapping only the second block and preserving the five-block preview", client -> {
             if (!(ClientInput.screen(client) instanceof PaintbrushScreen screen) || !hasFiveDistinctBlocks(screen.mix())) return false;
             var blocks = screen.mix().blocks();
             return screen.darker() && screen.mix().pattern() == BrushMix.Pattern.PATCHES && screen.intensity() == 100
                     && sameLock() && !PaintClient.changes().isEmpty()
-                    && blocks.getFirst() == sidebarBlocks.getFirst() && blocks.get(1) != sidebarBlocks.get(1)
-                    && blocks.subList(2, 5).equals(sidebarBlocks.subList(2, 5));
+                    && blocks.getFirst() == sidebarMix.main() && blocks.get(1) == Blocks.OAK_PLANKS
+                    && blocks.subList(2, 5).equals(sidebarMix.blocks().subList(2, 5));
         });
+    }
+
+    private static EditBox brushPickerSearch(PaintbrushScreen screen) {
+        return screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast)
+                .filter(EditBox::isVisible).findFirst()
+                .orElseThrow(() -> new AssertionError("Expected the brush picker search to remain visible"));
+    }
+
+    private void searchBrushPicker(String query) {
+        clickBrushSidebar("the brush picker search", 30, 62);
+        step("search the brush picker for " + query, client -> {
+            ClientInput.key(client, InputConstants.KEY_A, 'a', InputConstants.PRESS, InputConstants.MOD_CONTROL);
+            ClientInput.key(client, InputConstants.KEY_A, 'a', InputConstants.RELEASE, InputConstants.MOD_CONTROL);
+            ClientInput.type(client, query);
+        });
+        waitFor("the brush picker to show results for " + query, client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && brushPickerSearch(screen).getValue().equals(query));
+    }
+
+    private static void checkBrushPickerMark(NativeImage image) {
+        var window = Minecraft.getInstance().getWindow();
+        double scale = image.getWidth() / (double) window.getGuiScaledWidth();
+        // The first result starts at (11, 90). Sample the dark badge and both strokes of its white check.
+        require((image.getPixel((int) (23.5 * scale), (int) (91.5 * scale)) & 0xffffff) == 0x171717,
+                "The already-used Stone Bricks result needs a dark checkmark badge");
+        int[] rows = {94, 95, 96, 95, 94, 93, 92};
+        for (int i = 0; i < rows.length; i++) {
+            int pixel = image.getPixel((int) ((23.5 + i) * scale), (int) ((rows[i] + .5) * scale));
+            require((pixel & 0xffffff) == 0xffffff, "Missing checkmark stroke on Stone Bricks at column " + i);
+        }
     }
 
     private void chooseBrushPattern(BrushMix.Pattern pattern, int row) {
