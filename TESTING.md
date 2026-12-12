@@ -15,9 +15,11 @@ Run with JDK 25 and a graphical display. On Windows, use `gradlew.bat`.
 ./gradlew :26.3-fabric:runPaletteClientTest
 ```
 
-On Linux without a desktop, prefix the command with `xvfb-run -a -s '-screen 0 1600x1000x24'`. Both tests open a disposable integrated world and exit on their own. The fixture opens the shared Palette editor with the item and from the Paintbrush using Shift+J and Pick Block. It exercises the block catalogs, swatch clicks and drags, and saving at GUI scales 2 and 3. It checks the saved Palette after rejoining and verifies brush preview, painting, and undo on a locked surface. The fixture supplies its input events in Minecraft.
+On Linux without a desktop, prefix the command with `xvfb-run -a -s '-screen 0 1600x1000x24'`. Both tests open a disposable integrated world and exit on their own. The fixture opens the Palette editor with the item and from the Paintbrush using Shift+J. It exercises the block catalogs, swatch clicks and drags, and saving at GUI scales 2 and 3. It checks the saved Palette after rejoining and verifies brush preview, painting, and undo on a locked surface. The fixture supplies its input events in Minecraft.
 
 Logs, framebuffers, disposable saves and the `result.txt` pass marker are under the selected target's `build/palette-client-test/`. For a reproduction with optional mouse or inventory mods, put the matching test JARs in that directory's `mods/` before running.
+
+The same runner covers the Paintbrush sidebar. Set `WANDS_PALETTE_CLIENT_CASE=paintbrush-sidebar` to run only that case. It opens the sidebar with J, checks that suggested looks and scrolling change the live preview, and verifies that Escape discards those changes. Pick Block samples a different main material for the same locked wall. Accepting the mix keeps the original blocks intact until normal paint confirmation. The `paintbrush-sidebar-01-live-look.png`, `paintbrush-sidebar-02-original.png`, and `paintbrush-sidebar-03-preview-restored.png` framebuffers show the same in-world view as the player holds and releases Space.
 
 ## Test environment setup
 
