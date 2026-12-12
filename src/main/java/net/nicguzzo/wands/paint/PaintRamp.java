@@ -12,19 +12,14 @@ import java.util.List;
 final class PaintRamp {
     private final List<Pigments.Face> faces;
     private final List<BlockState> states;
-    private final BlockState[] statesBySwatch;
     private final int[] bands;
     private final boolean measuredOrder;
 
     PaintRamp(List<Pigments.Face> entries, Direction face) {
         var oriented = new ArrayList<Pigments.Face>();
-        statesBySwatch = new BlockState[entries.size()];
-        for (int i = 0; i < entries.size(); i++) {
-            var swatch = Pigments.orient(entries.get(i), face);
-            if (swatch != null) {
-                oriented.add(swatch);
-                statesBySwatch[i] = Pigments.state(swatch);
-            }
+        for (var entry : entries) {
+            var swatch = Pigments.orient(entry, face);
+            if (swatch != null) oriented.add(swatch);
         }
         faces = List.copyOf(oriented);
         boolean ordered = faces.size() > 1;
@@ -38,10 +33,6 @@ final class PaintRamp {
     }
 
     List<BlockState> states() { return states; }
-
-    BlockState swatchState(int index) {
-        return index < statesBySwatch.length ? statesBySwatch[index] : null;
-    }
 
     /** Smaller panels have fewer rows over which to develop contrast. Keep the clicked tone as the anchor. */
     PaintRamp forSurface(Pigments.Face anchor, int cells) {

@@ -5,7 +5,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.nicguzzo.wands.compat.Compat;
-import net.nicguzzo.wands.items.PaletteItem;
 
 public enum PaintStyle {
     RANDOM(0), PATCHES(0), GRADIENT(0), SHADOW(3), RUNOFF(5), GROUND(3), ORGANIC_BLEND(0), TEXTURE(0);
@@ -30,10 +29,10 @@ public enum PaintStyle {
     }
 
     public static PaintStyle current(Player player, ItemStack brush) {
-        return current(brush, PaintMaterials.palette(player, brush));
+        return current(brush);
     }
 
-    public static PaintStyle current(ItemStack brush, ItemStack source) {
+    public static PaintStyle current(ItemStack brush) {
         var data = Compat.getTags(brush);
         int simple = Compat.getInt(data, SIMPLE).orElse(-1);
         if (simple == RETIRED_TEXTURE_STYLE) return TEXTURE;
@@ -43,7 +42,6 @@ public enum PaintStyle {
         int effect = Compat.getInt(data, EFFECT).orElse(-1);
         if (effect == RETIRED_TEXTURE_STYLE) return TEXTURE;
         if (effect >= SHADOW.ordinal() && effect <= ORGANIC_BLEND.ordinal()) return values()[effect];
-        if (source.getItem() instanceof PaletteItem) return values()[PaintMaterials.distribution(brush, source).ordinal()];
         if (!data.contains("PaintDistribution") && !data.contains("paint_intensity")) return TEXTURE;
         return values()[PaintMaterials.distribution(brush).ordinal()];
     }
@@ -63,25 +61,18 @@ public enum PaintStyle {
     }
 
     public static void cycle(Player player, ItemStack brush, int step, boolean vertical) {
-        cycle(brush, PaintMaterials.palette(player, brush), step, vertical);
-    }
-
-    static void cycle(ItemStack brush, ItemStack palette, int step, boolean vertical) {
         if (step == 0) return;
-        PaintStyle next = current(brush, palette);
-        PaintStyle pattern = palette.getItem() instanceof PaletteItem
-                ? values()[PaintMaterials.distribution(brush, palette).ordinal()] : null;
+        PaintStyle next = current(brush);
         if (next == TEXTURE) next = RANDOM;
         do {
             next = values()[Math.floorMod(next.ordinal() + Integer.signum(step), TEXTURE.ordinal())];
-        } while (pattern != null && next.ordinal() < SHADOW.ordinal() && next != pattern
-                || !vertical && next.requiresWall() && next != pattern);
+        } while (!vertical && next.requiresWall());
         var data = Compat.getTags(brush);
         data.remove(SIMPLE);
         if (next.ordinal() >= SHADOW.ordinal()) data.putInt(EFFECT, next.ordinal());
         else data.remove(EFFECT);
         Compat.saveCustomData(brush, data);
-        if (pattern == null && next.ordinal() < SHADOW.ordinal()) PaintMaterials.setDistribution(brush, PaintMaterials.Distribution.values()[next.ordinal()]);
+        if (next.ordinal() < SHADOW.ordinal()) PaintMaterials.setDistribution(brush, PaintMaterials.Distribution.values()[next.ordinal()]);
     }
 
     public int reach(ItemStack brush) {

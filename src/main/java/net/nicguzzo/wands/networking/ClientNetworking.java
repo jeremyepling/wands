@@ -328,8 +328,8 @@ public class ClientNetworking {
         *///?}
     }
 
-    public static void saveBrushScroll(int slot, int steps) {
-        sendBrushSettings(slot, Networking.SAVE_BRUSH_SCROLL, steps, 0, 0, 0);
+    public static void saveBrushScroll(int slot, int steps, boolean darker) {
+        sendBrushSettings(slot, Networking.SAVE_BRUSH_SCROLL, steps, darker ? 1 : 0, 0, 0);
     }
 
     public static void requestBrushStock(int slot, int requestId) {
@@ -341,10 +341,14 @@ public class ClientNetworking {
     }
 
     public static void sendBrushMix(int slot, BrushMix mix, int intensity) {
+        sendBrushMix(slot, mix, intensity, false);
+    }
+
+    public static void sendBrushMix(int slot, BrushMix mix, int intensity, boolean darker) {
         if (mix == null) {
             sendBrushSettings(slot, Networking.CLEAR_BRUSH_MIX, 0, 0, 0, 0);
         } else if (mix.valid() && intensity >= -1 && intensity <= 100) {
-            int choice = mix.pattern().ordinal() * Networking.CHOICES_PER_PATTERN
+            int choice = (darker ? Networking.CHOICES_PER_TONE : 0) + mix.pattern().ordinal() * Networking.CHOICES_PER_PATTERN
                     + (intensity + 1) * Networking.MIX_CHOICES + mix.look() * 3 + mix.detail();
             sendBrushSettings(slot, choice, mix.seed(), BuiltInRegistries.BLOCK.getId(mix.main()),
                     BuiltInRegistries.BLOCK.getId(mix.variation()), BuiltInRegistries.BLOCK.getId(mix.accent()));

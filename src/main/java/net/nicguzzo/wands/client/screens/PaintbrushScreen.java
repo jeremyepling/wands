@@ -54,7 +54,7 @@ public final class PaintbrushScreen extends Screen {
     private Map<BlockPos, BlockState> plan = Map.of();
     private BrushSuggestions suggestions;
     private BrushMix mix, shown;
-    private BrushMix[] looks;
+    private boolean darker;
     private int materialPage;
     private int intensity, shownIntensity = -1, editing = -1, row;
     private boolean inventory, comparing, collapsed, dragging, similar, patternOpen;
@@ -70,6 +70,7 @@ public final class PaintbrushScreen extends Screen {
         this.slot = slot;
         draft = player.getMainHandItem().copy();
         saved = BrushMix.read(draft);
+        darker = sampled == null && PaintService.darker(draft);
         sampling = sampled != null;
         initial = sampling ? null : active;
         mix = initial;
@@ -86,6 +87,7 @@ public final class PaintbrushScreen extends Screen {
 
     public BrushMix mix() { return mix; }
     public int intensity() { return intensity; }
+    public boolean darker() { return darker; }
 
     private static Component label(String key, Object... args) {
         return Compat.translatable("brush.wands." + key, args);
@@ -109,24 +111,37 @@ public final class PaintbrushScreen extends Screen {
 
     private void rebuild(Map<Item, Integer> counts) {
         suggestions = new BrushSuggestions(minecraft.level, selection, sample, counts);
-        suggest();
-        if (sampling && mix == null) mix = looks[0];
+        if (sampling && mix == null) mix = suggestedMix();
         if (editing >= 0) refreshChoices();
         preview(mix);
     }
 
-    private void suggest() {
+    private BrushMix suggestedMix() {
         int seed = mix == null ? 0 : mix.seed();
         Pattern pattern = mix != null ? mix.pattern() : saved != null ? saved.pattern() : Pattern.PATCHES;
-        BrushMix clean = !inventory && initial != null && initial.look() == 0 ? initial : suggestions.clean(inventory);
-        looks = suggestions.looks(clean.withSeed(seed).withPattern(pattern), inventory);
+        BrushMix original = !inventory && initial != null ? initial : suggestions.original(inventory);
+        return original.withSeed(seed).withPattern(pattern);
+    }
+
+    private void selectTone(boolean value) {
+        if (darker == value) return;
+        darker = value;
+        PaintService.setDarker(draft, darker);
+        shown = null;
+        if (mix == null) previewAutomatic();
+        else preview(mix);
+    }
+
+    private void previewAutomatic() {
+        setPlan(PaintService.preview(minecraft.player, selection, null, draft).changes());
+        if (!comparing) PaintClient.preview(this, plan);
     }
 
     private void preview(BrushMix value) {
         if (value == null || (value.equals(shown) && shownIntensity == intensity)) return;
         shown = value;
         shownIntensity = intensity;
-        setPlan(PaintService.planMix(minecraft.player, selection, value, intensity));
+        setPlan(PaintService.planMix(minecraft.player, selection, value, intensity, null, darker));
         if (!comparing) PaintClient.preview(this, plan);
     }
 
@@ -171,8 +186,8 @@ public final class PaintbrushScreen extends Screen {
         if (PaintClient.equipped(minecraft) && PaintClient.selection() == selection) {
             if (mix == null) {
                 int unit = originalStyle.hasStrength() && !originalStyle.simple(draft) ? 1 : 5;
-                if (intensity != originalValue) ClientNetworking.saveBrushScroll(slot, (intensity - originalValue) / unit);
-            } else ClientNetworking.sendBrushMix(slot, value, intensity);
+                ClientNetworking.saveBrushScroll(slot, (intensity - originalValue) / unit, darker);
+            } else ClientNetworking.sendBrushMix(slot, value, intensity, darker);
         }
         onClose();
     }
@@ -212,9 +227,8 @@ public final class PaintbrushScreen extends Screen {
         }
         if (button(gui, 63, 7, 66, 14, null, inventory, () -> {
             inventory = !inventory;
-            suggest();
             if (editing >= 0) refreshChoices();
-            else if (mix != null) choose(looks[mix.look()]);
+            else if (mix != null) choose(suggestedMix());
         })) tip = Compat.translatable("palette.wands.inventory_help");
         gui.fill(65, 10, 73, 18, 0xff171717);
         if (inventory) gui.fill(67, 12, 71, 16, HIGHLIGHT);
@@ -229,15 +243,10 @@ public final class PaintbrushScreen extends Screen {
     *///?}
 
     private void overview(GuiGraphicsExtractor gui) {
-        for (int i = 0; i < 3; i++) {
-            BrushMix look = looks[i];
-            int x = 10 + 45*i;
-            if (button(gui, x, 26, 43, 32, null, mix != null && mix.look() == i, () -> choose(look)))
-                tip = label("look_help." + i);
-            gui.item(look.variation().asItem().getDefaultInstance(), x+5, 28);
-            gui.item(look.accent().asItem().getDefaultInstance(), x+21, 28);
-            center(gui, label("look." + i), x, 46, 43, WHITE);
-        }
+        if (button(gui, 10, 26, 65, 29, label("tone.original"), !darker, () -> selectTone(false)))
+            tip = label("tone.original_help");
+        if (button(gui, 77, 26, 65, 29, label("tone.darker"), darker, () -> selectTone(true)))
+            tip = label("tone.darker_help");
         if (mix == null) currentMaterials(gui);
         else {
             if (!patternOpen) materials(gui);
@@ -272,7 +281,6 @@ public final class PaintbrushScreen extends Screen {
                 if (button(gui, 10, 66 + pattern.ordinal()*18, 132, 18, patternName(pattern), pattern == mix.pattern(), () -> {
                     patternOpen = false;
                     choose(mix.withPattern(pattern));
-                    suggest();
                 })) tip = label("pattern_help." + pattern.ordinal());
             }
         }
@@ -294,7 +302,7 @@ public final class PaintbrushScreen extends Screen {
             if (mx >= x && mx < x + 16 && my >= y && my < y + 16)
                 tip = item.getDefaultInstance().getHoverName();
         }
-        text(gui, label("choose_look"), 10, 163, 132, MUTED);
+        button(gui, 10, 156, 132, 16, label("customize"), false, () -> choose(suggestedMix()));
     }
 
     private static Component patternName(Pattern pattern) {
@@ -305,7 +313,6 @@ public final class PaintbrushScreen extends Screen {
         text(gui, label("mix"), 10, 64, 58, WHITE);
         button(gui, 72, 61, 70, 15, label("shuffle"), false, () -> {
             choose(mix.withSeed(minecraft.player.getRandom().nextInt()));
-            suggest();
         });
         for (int i = 0; i < 3; i++) {
             int role = i, y = 79 + 25*i;
@@ -435,10 +442,7 @@ public final class PaintbrushScreen extends Screen {
             PaintService.adjust(draft, selection, style, step, false);
             intensity = PaintService.scrollValue(draft, selection, style);
             if (mix != null) preview(mix);
-            else {
-                setPlan(PaintService.preview(minecraft.player, selection, null, ItemStack.EMPTY, draft).changes());
-                if (!comparing) PaintClient.preview(this, plan);
-            }
+            else previewAutomatic();
         }
         return true;
     }

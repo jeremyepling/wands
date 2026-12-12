@@ -636,7 +636,7 @@ public class WandsModClient {
                     lineCount++; // Settings
 
                     String gradient = paletteItems.isEmpty() || PaletteItem.getMode(paletteStack) != PaletteItem.PaletteMode.VERTICAL_GRADIENT ? ""
-                            : net.nicguzzo.wands.paint.PaintMaterials.gradientCaption(paletteStack, paletteItems,
+                            : PaletteItem.gradientCaption(paletteStack, paletteItems,
                                     ClientRender.wand.palette.gradientFace(ClientRender.wand)).getString();
                     if (!gradient.isEmpty()) lineCount++;
                     // Calculate max width

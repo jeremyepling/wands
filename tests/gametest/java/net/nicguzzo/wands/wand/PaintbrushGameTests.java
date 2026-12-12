@@ -207,9 +207,29 @@ public class PaintbrushGameTests implements FabricGameTest {
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             aim(player, base.east(6).above(2));
             press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var rectangle = wand.paintLock;
+            int xpBefore = player.totalExperience;
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
-            test.assertTrue(countPainted(level, base) == 5 && player.getOffhandItem().isEmpty(),
-                    "A five-plank stock should produce five changes and spend exactly five planks");
+            test.assertTrue(rectangle != null && rectangle.cells().size() == 18
+                            && rectangle.cells().stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.OAK_PLANKS))
+                            && player.getOffhandItem().is(Items.SPRUCE_PLANKS) && player.getOffhandItem().getCount() == 5
+                            && player.totalExperience == xpBefore && player.getMainHandItem().getDamageValue() == 0
+                            && player.getInventory().getItem(3).getDamageValue() == 0,
+                    "Five planks cannot cover the saved mix, so neither panel nor any stock or tool should change");
+
+            player.getOffhandItem().grow(15);
+            if (wand.paintLock == null) {
+                aim(player, base);
+                press(player, WandsMod.WandKeys.PAINT_SELECT);
+                aim(player, base.east(6).above(2));
+                press(player, WandsMod.WandKeys.PAINT_SELECT);
+            }
+            test.assertTrue(wand.paintLock != null && wand.paintLock.cells().equals(rectangle.cells()),
+                    "Restocking should allow the same two-panel rectangle to be painted");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(countPainted(level, base) == 18 && player.getOffhandItem().is(Items.SPRUCE_PLANKS)
+                            && player.getOffhandItem().getCount() == 2,
+                    "Painting both panels should use exactly eighteen of the twenty spruce planks");
             test.assertTrue(level.getBlockState(base.east(3)).is(Blocks.GLASS)
                             && level.getBlockState(base.east(3).above()).isAir()
                             && level.getBlockState(base.east(3).above(2)).isAir(),
@@ -522,7 +542,11 @@ public class PaintbrushGameTests implements FabricGameTest {
         var brush = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "paintbrush"));
         test.assertFalse(brush == Items.AIR, "Paintbrush should be registered");
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(brush));
-        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.SPRUCE_PLANKS, materials));
+        if (materials > 0) {
+            PaintService.saveMix(player, new BrushMix(Blocks.SPRUCE_PLANKS, Blocks.SPRUCE_PLANKS,
+                    Blocks.SPRUCE_PLANKS, 1, 1, 431, BrushMix.Pattern.RANDOM), 100);
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.SPRUCE_PLANKS, materials));
+        }
         player.getInventory().setItem(3, new ItemStack(Items.IRON_AXE));
         PlayerWand.get(player).player_data.putIntArray("Tools", new int[]{3});
         player.giveExperiencePoints(100);

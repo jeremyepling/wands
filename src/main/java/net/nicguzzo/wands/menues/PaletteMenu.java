@@ -10,9 +10,6 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.DataSlot;
 import net.minecraft.world.item.ItemStack;
 import net.nicguzzo.wands.compat.Compat;
-import net.nicguzzo.wands.paint.PaintMaterials;
-import net.nicguzzo.wands.paint.PaintService;
-import net.nicguzzo.wands.wand.PlayerWand;
 import net.nicguzzo.wands.wand.InventoryManager;
 import net.minecraft.server.level.ServerPlayer;
 //?if fabric{
@@ -82,21 +79,6 @@ public class PaletteMenu extends AbstractContainerMenu {
             stock.add(slot);
         }
         refreshStock();
-    }
-
-    public static void openForBrush(ServerPlayer player) {
-        ItemStack brush = player.getMainHandItem();
-        if (!PaintService.isBrush(brush) || player.isSpectator() || !player.isAlive()) return;
-        PaintService.cancelIfChanged(player);
-        var wand = PlayerWand.get(player);
-        var target = wand != null && wand.paintLock != null ? wand.paintLock
-                : PaintService.target(player, wand == null ? null : wand.paintCorner);
-        var location = PaintMaterials.editorPalette(player, brush, target == null ? null : target.anchorState());
-        if (location == null) {
-            Compat.displayClientMessage(player, Compat.translatable("palette.wands.no_palette"), true);
-            return;
-        }
-        PhysicalPaletteEditor.open(player, location, null);
     }
 
     void reportSaveFailure() { saveFailure.set(1); }

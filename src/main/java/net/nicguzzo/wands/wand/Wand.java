@@ -399,7 +399,6 @@ public class Wand {
     public int chalkHeight = 1;
     public ExtrudeService.Lock extrusion;
     public ExtrudePreview extrudePreview = ExtrudePreview.EMPTY;
-    public PaintService.WallDraft paintDraft;
     public PaintSelection paintLock;
     public PaintSelection paintCorner;
     public ItemStack paintBrush;

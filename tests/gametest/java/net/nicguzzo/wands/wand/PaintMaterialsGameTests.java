@@ -17,7 +17,7 @@ import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.paint.PaintMaterials;
-import net.nicguzzo.wands.paint.PigmentPalette;
+import net.nicguzzo.wands.networking.Networking;
 import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.menues.PhysicalPaletteEditor;
 import net.nicguzzo.wands.paint.Pigments;
@@ -30,82 +30,49 @@ import java.util.Arrays;
 
 public class PaintMaterialsGameTests implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
-    public void brushSelectsPaletteWithoutChangingWandOffhand(GameTestHelper test) {
+    public void brushRejectsPaletteKeysAndPackets(GameTestHelper test) {
         var player = test.makeMockServerPlayerInLevel();
         var brush = item("paintbrush");
-        var spruce = palette(test, new ItemStack(Items.SPRUCE_PLANKS), ItemStack.EMPTY);
-        var stone = palette(test, new ItemStack(Items.STONE), ItemStack.EMPTY);
-        player.setItemInHand(InteractionHand.MAIN_HAND, brush);
-        player.setItemInHand(InteractionHand.OFF_HAND, spruce);
-        player.getInventory().setItem(12, stone);
-        test.assertTrue(chosen(player, brush).is(Items.SPRUCE_PLANKS), "Fresh brush should use explicit offhand");
-
-        test.assertTrue(PaintMaterials.cyclePalette(player, brush), "Need a selectable palette in the inventory");
-        PaintMaterials.rememberOffhand(player, brush);
-        test.assertTrue(PaintMaterials.palette(player, brush) == stone && chosen(player, brush).is(Items.STONE),
-                "Cycling and observing the same offhand must keep the selected stone palette");
-        test.assertTrue(player.getOffhandItem() == spruce && player.getInventory().getItem(12) == stone,
-                "Brush cycling must keep the wand offhand and saved palette in their slots");
-        player.setItemInHand(InteractionHand.MAIN_HAND, item("diamond_wand"));
-        test.assertTrue(player.getOffhandItem() == spruce, "The wand still has its spruce palette after the brush cycle");
-
-        var restoredBrush = brush.copy();
-        player.setItemInHand(InteractionHand.MAIN_HAND, restoredBrush);
-        test.assertTrue(chosen(player, restoredBrush).is(Items.STONE),
-                "The brush item must remember its palette through a copied stack and tool swap");
-        var temporary = palette(test, new ItemStack(Items.BRICKS), ItemStack.EMPTY);
-        player.setItemInHand(InteractionHand.OFF_HAND, temporary);
-        PaintMaterials.rememberOffhand(player, restoredBrush);
-        test.assertTrue(chosen(player, restoredBrush).is(Items.BRICKS), "Equipping a new offhand palette must override the saved choice");
-        player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
-        player.getInventory().setItem(13, temporary);
-        PaintMaterials.rememberOffhand(player, restoredBrush);
-        test.assertTrue(chosen(player, restoredBrush).is(Items.STONE), "Removing the temporary palette must restore the saved choice");
-        var material = new ItemStack(Items.DIRT, 8);
-        material.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal("Material sample"));
-        player.setItemInHand(InteractionHand.OFF_HAND, material);
-        test.assertTrue(chosen(player, restoredBrush).is(Items.DIRT), "A deliberate offhand change must override the cycle");
-        PaintMaterials.rememberOffhand(player, restoredBrush);
-        player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
-        PaintMaterials.rememberOffhand(player, restoredBrush);
-        var remembered = chosen(player, restoredBrush);
-        test.assertTrue(remembered.is(Items.DIRT) && remembered.getCount() == 1
-                        && remembered.getHoverName().getString().equals("Material sample") && material.getCount() == 8,
-                "Remembering a material must preserve its components without removing or resizing the physical source");
-        test.succeed();
-    }
-
-    @GameTest(template = EMPTY_STRUCTURE)
-    public void brushResolvesAndEditsTheSavedPaletteInAShulker(GameTestHelper test) {
-        var player = test.makeMockServerPlayerInLevel();
-        var brush = item("paintbrush");
+        var held = palette(test, new ItemStack(Items.SPRUCE_PLANKS), ItemStack.EMPTY);
+        var saved = palette(test, new ItemStack(Items.STONE), ItemStack.EMPTY);
         var shulker = new ItemStack(Items.SHULKER_BOX);
         var slots = Compat.get_shulker_contents(shulker);
-        slots.set(4, palette(test, new ItemStack(Items.STONE), ItemStack.EMPTY));
+        slots.set(4, palette(test, new ItemStack(Items.BRICKS), ItemStack.EMPTY));
         Compat.set_shulker_contents(shulker, slots);
         player.setItemInHand(InteractionHand.MAIN_HAND, brush);
+        player.setItemInHand(InteractionHand.OFF_HAND, held);
+        player.getInventory().setItem(12, saved);
         player.getInventory().setItem(17, shulker);
-        test.assertTrue(PaintMaterials.cyclePalette(player, brush), "A saved palette in a shulker should be selectable");
-        var active = PaintMaterials.palette(player, brush);
-        test.assertTrue(active.getItem() instanceof PaletteItem && !PaletteItem.getId(active).isBlank(),
-                "The stored physical palette must get a stable identity");
-        WandsMod.process_keys(player, WandsMod.WandKeys.PALETTE_MENU.ordinal(), false, false);
+        var heldBefore = held.copy();
+        var savedBefore = saved.copy();
+        var shulkerBefore = shulker.copy();
+        for (var key : java.util.List.of(WandsMod.WandKeys.MENU, WandsMod.WandKeys.PALETTE_MENU,
+                WandsMod.WandKeys.CYCLE_PALETTE, WandsMod.WandKeys.PALETTE_MODE)) {
+            WandsMod.process_keys(player, key.ordinal(), false, false);
+            test.assertTrue(player.containerMenu == player.inventoryMenu && !Compat.getTags(brush).contains("PaintPalette"),
+                    "A brush must not open or select a physical Palette through " + key);
+        }
+        Networking.ReceivePalette(player, true, true, 17);
+        Networking.ReceivePaletteCatalogPick(player, player.containerMenu.containerId, "minecraft:calcite");
+        test.assertTrue(player.getMainHandItem() == brush && ItemStack.matches(player.getOffhandItem(), heldBefore)
+                        && ItemStack.matches(player.getInventory().getItem(12), savedBefore)
+                        && ItemStack.matches(player.getInventory().getItem(17), shulkerBefore),
+                "Palette shortcuts and packets must leave held, stored and nested Palettes untouched");
+        player.setItemInHand(InteractionHand.MAIN_HAND, saved);
+        player.getInventory().setItem(12, brush);
+        Networking.ReceivePalette(player, true, true, 17);
+        test.assertTrue(PaletteItem.getGradientHeight(saved) == 17 && ItemStack.matches(player.getOffhandItem(), heldBefore),
+                "The same packet should still edit a mainhand Palette");
+        PaletteItem.openPaletteMenu(player);
         var menu = (PaletteMenu) player.containerMenu;
-        test.assertTrue(menu.slots.isEmpty() && menu.physical.swatches().size() == 1
-                        && menu.physical.swatches().getFirst().is(Items.STONE),
-                "The brush must open the actual shulker Palette in the shared editor");
-        menu.clickMenuButton(player, PhysicalPaletteEditor.PATTERN_ORGANIC);
-        menu.pickCatalogItem(player, "minecraft:calcite");
-        menu.clickMenuButton(player, PhysicalPaletteEditor.SAVE);
-        var retained = Compat.get_shulker_contents(shulker).get(4);
-        test.assertTrue(PaletteItem.getMode(retained) == PaletteItem.PaletteMode.ORGANIC_PATCHES
-                        && PaintMaterials.resolve(player, brush.copy()).distribution() == Distribution.ORGANIC_PATCHES
-                        && PaletteItem.getId(retained).equals(PaletteItem.getId(active))
-                        && PigmentPalette.tones(retained).stream().map(face -> Pigments.state(face).getBlock()).toList()
-                                .equals(java.util.List.of(Blocks.STONE, Blocks.CALCITE))
-                        && player.getInventory().getItem(17) == shulker && player.getOffhandItem().isEmpty()
-                        && menu.getCarried().isEmpty() && player.getInventory().countItem(retained.getItem()) == 0,
-                "Shared edits must stay in the original nested palette rather than a duplicate in the brush");
+        int initialSize = menu.physical.swatches().size();
+        player.setItemInHand(InteractionHand.MAIN_HAND, brush);
+        player.getInventory().setItem(12, saved);
+        Networking.ReceivePaletteCatalogPick(player, menu.containerId, "minecraft:calcite");
+        test.assertTrue(!menu.stillValid(player) && menu.physical.swatches().size() == initialSize
+                        && !menu.clickMenuButton(player, PhysicalPaletteEditor.SAVE),
+                "A delayed catalog packet must not edit the previous Palette after switching to a brush");
+        player.closeContainer();
         test.succeed();
     }
 
@@ -115,9 +82,9 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         var brush = item("paintbrush");
         var palette = palette(test, new ItemStack(Items.STONE, 3), new ItemStack(Items.SPRUCE_PLANKS));
         PaletteItem.setMode(palette, PaletteItem.PaletteMode.VERTICAL_GRADIENT);
-        player.setItemInHand(InteractionHand.OFF_HAND, palette);
-        var selection = PaintMaterials.resolve(player, brush);
-        int[] weighted = {3, 4};
+        var inventory = PaletteItem.getInventory(palette, test.getLevel());
+        var items = java.util.List.of(inventory.getItem(3), inventory.getItem(18));
+        int[] weighted = {items.get(0).getCount(), items.get(0).getCount() + items.get(1).getCount()};
         for (int y = 68; y <= 71; y++) {
             int wandIndex = PaintMaterials.materialIndex(Distribution.VERTICAL_GRADIENT, weighted, new BlockPos(-81, y, 327), 68, 71);
             test.assertTrue(wandIndex == (y < 71 ? 0 : 1),
@@ -129,15 +96,16 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         for (int x = -64; x < 64; x++) {
             for (int z = 16; z < 32; z++) {
                 for (int row = 0; row < stoneRows.length; row++) {
-                    var material = selection.materialAt(new BlockPos(x, 68 + row, z), 68, 71);
+                    var material = items.get(PaintMaterials.brushMaterialIndex(Distribution.VERTICAL_GRADIENT,
+                            weighted, new BlockPos(x, 68 + row, z), 68, 71));
                     test.assertTrue(material.is(Items.STONE) || material.is(Items.SPRUCE_PLANKS),
-                            "The Paintbrush should use only the two specified palette entries");
+                            "The blended gradient should use only the two specified palette entries");
                     if (material.is(Items.STONE)) stoneRows[row]++;
                 }
             }
         }
         test.assertTrue(stoneRows[0] > stoneRows[3] && Arrays.stream(stoneRows).sum() > 4096,
-                "The weight and lower placement of the first Paintbrush swatch should survive blending: "
+                "The weight and lower placement of the first blended gradient swatch should survive blending: "
                         + Arrays.toString(stoneRows));
 
         var singleRow = palette(test, new ItemStack(Items.COBBLESTONE), new ItemStack(Items.STONE, 16));
@@ -145,23 +113,22 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         grid.setItem(19, new ItemStack(Items.SPRUCE_PLANKS));
         PaletteItem.setInventory(singleRow, grid, test.getLevel());
         PaletteItem.setMode(singleRow, PaletteItem.PaletteMode.VERTICAL_GRADIENT);
-        player.setItemInHand(InteractionHand.OFF_HAND, singleRow);
-        var oneRowSelection = PaintMaterials.resolve(player, brush);
+        int first = grid.getItem(3).getCount();
+        int second = first + grid.getItem(18).getCount();
+        int[] oneRowWeights = {first, second, second + grid.getItem(19).getCount()};
         for (int x = -16; x <= 16; x++) {
-            test.assertTrue(oneRowSelection.materialAt(new BlockPos(x, 71, 7), 71, 71).is(Items.STONE),
-                    "A one-row Paintbrush selection should sample the middle of the weighted palette");
+            test.assertTrue(PaintMaterials.brushMaterialIndex(Distribution.VERTICAL_GRADIENT, oneRowWeights, new BlockPos(x, 71, 7), 71, 71) == 1,
+                    "A one-row blended gradient selection should sample the middle of the weighted palette");
         }
-        player.setItemInHand(InteractionHand.OFF_HAND, palette);
         PaintMaterials.setDistribution(brush, Distribution.RANDOM);
-        test.assertTrue(PaintMaterials.resolve(player, brush).distribution() == Distribution.VERTICAL_GRADIENT,
-                "A legacy brush distribution must not override the equipped Palette's gradient");
+        test.assertTrue(PaletteItem.getMode(palette) == PaletteItem.PaletteMode.VERTICAL_GRADIENT,
+                "A legacy brush distribution must not override the explicit Palette's gradient");
         PaletteItem.setPattern(palette, PaletteItem.PaletteMode.RANDOM);
-        var random = PaintMaterials.resolve(player, brush);
         int stone = 0;
         for (int x = -64; x < 64; x++) {
             for (int z = -64; z < 64; z++) {
                 var cell = new BlockPos(x, 71, z);
-                if (random.materialAt(cell, 68, 71).is(Items.STONE)) stone++;
+                if (PaintMaterials.materialIndex(Distribution.RANDOM, weighted, cell, 68, 71) == 0) stone++;
             }
         }
         test.assertTrue(stone > 11_795 && stone < 12_780,
@@ -175,8 +142,8 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         var brush = item("paintbrush");
         var palette = palette(test, new ItemStack(Items.STONE), new ItemStack(Items.SPRUCE_PLANKS));
         PaletteItem.setMode(palette, PaletteItem.PaletteMode.VERTICAL_GRADIENT);
-        player.setItemInHand(InteractionHand.OFF_HAND, palette);
-        var selection = PaintMaterials.resolve(player, brush);
+        var inventory = PaletteItem.getInventory(palette, test.getLevel());
+        var items = java.util.List.of(inventory.getItem(3), inventory.getItem(18));
         int[] even = {1, 2};
         int wandMiddleStone = 0;
         int[] brushStoneByRow = new int[31];
@@ -191,9 +158,9 @@ public class PaintMaterialsGameTests implements FabricGameTest {
                 } else {
                     test.assertTrue(y >= 65, "The ordinary wand should keep spruce across the upper half");
                 }
-                var brushMaterial = selection.materialAt(pos, 50, 80);
+                var brushMaterial = items.get(PaintMaterials.brushMaterialIndex(Distribution.VERTICAL_GRADIENT, even, pos, 50, 80));
                 test.assertTrue(brushMaterial.is(Items.STONE) || brushMaterial.is(Items.SPRUCE_PLANKS),
-                        "A Paintbrush should use one of the two explicit gradient swatches on every cell");
+                        "A blended gradient should use one of the two explicit gradient swatches on every cell");
                 if (brushMaterial.is(Items.STONE)) brushStoneByRow[y - 50]++;
             }
             test.assertTrue(wandStoneRows == 15 || wandStoneRows == 16, "Equal weights should split the ordinary wand's 31 rows");
@@ -205,7 +172,7 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         test.assertTrue(mixedRows >= 3 && brushStoneByRow[10] > brushStoneByRow[20]
                         && brushStoneByRow[14] < 64 && brushStoneByRow[16] > 0
                         && totalStone > 800 && totalStone < 1184,
-                "Equal weights should blend both ways across several Paintbrush rows while keeping the overall vertical order and balance");
+                "Equal weights should blend both ways across several blended gradient rows while keeping the overall vertical order and balance");
         test.succeed();
     }
 
@@ -242,26 +209,17 @@ public class PaintMaterialsGameTests implements FabricGameTest {
 
     @GameTest(template = EMPTY_STRUCTURE)
     public void tonalOrderAndAccentAreExplicit(GameTestHelper test) {
-        var player = test.makeMockServerPlayerInLevel();
-        var brush = item("paintbrush");
-        var palette = item("palette");
-        var grid = new SimpleContainer(54);
-        grid.setItem(0, new ItemStack(Items.TUFF));
-        grid.setItem(1, new ItemStack(Items.COBBLESTONE));
-        grid.setItem(2, new ItemStack(Items.ANDESITE));
-        grid.setItem(53, new ItemStack(Items.MOSSY_COBBLESTONE));
-        PaletteItem.setInventory(palette, grid, test.getLevel());
-        player.setItemInHand(InteractionHand.OFF_HAND, palette);
-        var tones = TonalPalette.from(player, brush, Blocks.ANDESITE);
+        var dark = new ItemStack(Items.TUFF);
+        var middle = new ItemStack(Items.COBBLESTONE);
+        var base = new ItemStack(Items.ANDESITE);
+        var accent = new ItemStack(Items.MOSSY_COBBLESTONE);
+        var tones = new TonalPalette(java.util.List.of(dark, middle, base), 2, accent);
         var pos = BlockPos.ZERO;
         test.assertTrue(tones.sample(pos, PaintStyle.SHADOW, 1, 1).is(Items.TUFF), "Deepest shadow uses darkest tone");
         test.assertTrue(tones.sample(pos, PaintStyle.SHADOW, 0.5, 1).is(Items.COBBLESTONE), "Half shadow selects middle tone");
         test.assertTrue(tones.sample(pos, PaintStyle.RUNOFF, 1, 0).isEmpty(), "Zero strength preserves original");
         test.assertTrue(tones.accent().is(Items.MOSSY_COBBLESTONE), "The accent is outside the tonal range");
-        grid.setItem(0, new ItemStack(Items.COBBLESTONE));
-        grid.setItem(1, new ItemStack(Items.TUFF));
-        PaletteItem.setInventory(palette, grid, test.getLevel());
-        var edited = TonalPalette.from(player, brush, Blocks.ANDESITE);
+        var edited = new TonalPalette(java.util.List.of(middle, dark, base), 2, accent);
         test.assertTrue(edited.sample(pos, PaintStyle.SHADOW, 1, 1).is(Items.COBBLESTONE), "Manual order controls server choice");
         int first = 0, second = 0;
         for (int x = 0; x < 128; x++) {
@@ -274,34 +232,32 @@ public class PaintMaterialsGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void brushOpensTheSamePaletteAndDiscardsUnsavedEdits(GameTestHelper test) {
+    public void heldPaletteDiscardsUnsavedEditsAndPersistsSavedWeights(GameTestHelper test) {
         var player = test.makeMockServerPlayerInLevel();
-        var brush = item("paintbrush");
         var weighted = palette(test, new ItemStack(Items.BRICKS, 7), ItemStack.EMPTY);
         weighted.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal("Facade study"));
-        player.setItemInHand(InteractionHand.MAIN_HAND, brush);
-        player.setItemInHand(InteractionHand.OFF_HAND, weighted);
-        WandsMod.process_keys(player, WandsMod.WandKeys.PALETTE_MENU.ordinal(), true, false);
+        player.setItemInHand(InteractionHand.MAIN_HAND, weighted);
+        PaletteItem.openPaletteMenu(player);
         var menu = (PaletteMenu) player.containerMenu;
         test.assertTrue(menu.slots.isEmpty() && menu.physical.swatches().size() == 1
                         && menu.physical.swatches().getFirst().getCount() == 7,
-                "The shared brush shortcut should open the weighted offhand Palette");
+                "The held Palette should open with its original weights");
         menu.pickCatalogItem(player, "minecraft:calcite");
         player.closeContainer();
         PaletteItem.openPaletteMenu(player);
         var reopened = (PaletteMenu) player.containerMenu;
         test.assertTrue(reopened.physical.swatches().size() == 1 && reopened.physical.swatches().getFirst().getCount() == 7,
-                "Closing from the brush should discard the unsaved draft when the Palette item opens again");
+                "Closing without saving should discard the unsaved draft when the Palette item opens again");
         reopened.pickCatalogItem(player, "minecraft:calcite");
         reopened.clickMenuButton(player, PhysicalPaletteEditor.SAVE);
-        WandsMod.process_keys(player, WandsMod.WandKeys.PALETTE_MENU.ordinal(), false, false);
+        PaletteItem.openPaletteMenu(player);
         var saved = (PaletteMenu) player.containerMenu;
         test.assertTrue(saved.physical.swatches().stream().map(ItemStack::getItem).toList()
                         .equals(java.util.List.of(Items.BRICKS, Items.CALCITE))
                         && saved.physical.swatches().getFirst().getCount() == 7
                         && weighted.getHoverName().getString().equals("Facade study")
-                        && player.getOffhandItem() == weighted && player.getMainHandItem() == brush && saved.getCarried().isEmpty(),
-                "Both entry points must edit the same named Palette and leave its weighted bricks intact");
+                        && player.getMainHandItem() == weighted && player.getOffhandItem().isEmpty() && saved.getCarried().isEmpty(),
+                "Saving must retain the Palette name and weighted bricks");
         test.succeed();
     }
 
@@ -617,7 +573,7 @@ public class PaintMaterialsGameTests implements FabricGameTest {
             test.assertTrue(player.containerMenu == player.inventoryMenu && player.getMainHandItem() == brush
                             && player.getOffhandItem() == sticks && sticks.getCount() == 7
                             && player.getInventory().countItem(item("palette").getItem()) == 0,
-                    "The brush shortcut must preserve the hands and require a physical Palette in " + mode);
+                    "The brush shortcut must preserve the hands and leave the item editor closed in " + mode);
         }
         test.succeed();
     }
@@ -637,10 +593,6 @@ public class PaintMaterialsGameTests implements FabricGameTest {
         test.assertTrue(PaintStyle.SHADOW.reach(brush.copy()) == 4 && PaintStyle.SHADOW.strength(brush.copy()) == 70,
                 "Reach and strength survive tool copies and style changes");
         test.succeed();
-    }
-
-    private static ItemStack chosen(net.minecraft.world.entity.player.Player player, ItemStack brush) {
-        return PaintMaterials.resolve(player, brush).materialAt(new BlockPos(0, 2, 0), 1, 4);
     }
 
     private static ItemStack item(String name) {

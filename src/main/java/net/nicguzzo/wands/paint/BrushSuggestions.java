@@ -1,8 +1,6 @@
 package net.nicguzzo.wands.paint;
 
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -20,13 +18,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.StreamSupport;
 
 /** A searchable set of paint targets for a single surface and inventory snapshot. */
 public final class BrushSuggestions {
     private static final class Catalog {
-        static final List<Block> BLOCKS = StreamSupport.stream(BuiltInRegistries.ITEM.spliterator(), false)
-                .filter(BlockItem.class::isInstance).map(Block::byItem).distinct()
+        static final List<Block> BLOCKS = BlockCatalog.ITEMS.stream().map(Block::byItem).distinct()
                 .sorted(Comparator.comparing(Compat::getBlockId)).toList();
     }
 
@@ -75,12 +71,12 @@ public final class BrushSuggestions {
     }
 
     /** A fresh stroke only needs the automatic ramp unless it has no usable tones. */
-    static BrushMix clean(Level level, PaintSelection selection) {
+    static BrushMix original(Level level, PaintSelection selection) {
         BlockState sample = selection.anchorState();
         var suggestions = new BrushSuggestions(level, selection, sample, Map.of(), rampBlocks(sample, selection.face()));
-        var clean = suggestions.clean(false);
-        if (clean.variation() != clean.main()) return clean;
-        return new BrushSuggestions(level, selection, sample, Map.of()).clean(false);
+        var original = suggestions.original(false);
+        if (original.variation() != original.main()) return original;
+        return new BrushSuggestions(level, selection, sample, Map.of()).original(false);
     }
 
     private static Set<Block> rampBlocks(BlockState sample, Direction normal) {
@@ -92,7 +88,7 @@ public final class BrushSuggestions {
         return candidates;
     }
 
-    public BrushMix clean(boolean inventoryOnly) {
+    public BrushMix original(boolean inventoryOnly) {
         Face reference = Pigments.appearance(sample, normal);
         var tones = new ArrayList<Block>();
         if (reference != null) {
@@ -104,34 +100,6 @@ public final class BrushSuggestions {
         Block variation = tones.isEmpty() ? main : tones.get(0);
         Block accent = tones.size() < 2 ? variation : tones.get(1);
         return new BrushMix(main, variation, accent, 0, 0, 0);
-    }
-
-    /** Both variations keep Clean's base and first match, widening only the accent. */
-    public BrushMix[] looks(BrushMix clean, boolean inventoryOnly) {
-        Block worn = clean.accent(), rustic = clean.accent();
-        Face reference = Pigments.appearance(sample, normal);
-        Face variation = faces.get(clean.variation()), accent = faces.get(clean.accent());
-        if (reference != null && variation != null && accent != null) {
-            var tones = new ArrayList<Block>();
-            var textures = new HashSet<String>();
-            textures.add(reference.texture());
-            textures.add(variation.texture());
-            textures.add(accent.texture());
-            addTones(tones, textures, rampBlocks(sample, normal), reference, inventoryOnly);
-            if (tones.size() < 2) addTones(tones, textures, ranked(reference), reference, inventoryOnly);
-            double span = Math.abs(accent.l() - variation.l());
-            var wider = tones.stream()
-                    .filter(block -> Math.abs(faces.get(block).l() - variation.l()) > span)
-                    .sorted(Comparator.comparingDouble(block -> Math.abs(faces.get(block).l() - variation.l())))
-                    .toList();
-            if (!wider.isEmpty()) {
-                worn = wider.get((wider.size() - 1) / 2);
-                rustic = wider.get(wider.size() - 1);
-            }
-        }
-        return new BrushMix[]{clean,
-                new BrushMix(clean.main(), clean.variation(), worn, 1, 1, clean.seed(), clean.pattern()),
-                new BrushMix(clean.main(), clean.variation(), rustic, 2, 2, clean.seed(), clean.pattern())};
     }
 
     private void addTones(List<Block> tones, Set<String> textures, Collection<Block> candidates,
