@@ -114,13 +114,19 @@ public final class PaintMemory {
         return Collections.unmodifiableList(entries);
     }
 
+    private static boolean withinLimit(PaintSelection selection, int limit) {
+        // Connected searches store the anchor as both endpoints. Keep explicit rectangles independent.
+        if (selection.anchor().equals(selection.end())) limit = PaintService.surfaceLimit(limit);
+        return selection.cells().size() <= limit;
+    }
+
     public boolean hasAny(String dimension, boolean creative, int limit) {
         if (dimension == null || limit <= 0) return false;
         for (int i = 0; i < entries.size(); i++) {
             Entry entry = entries.get(i);
             if (entry.dimension.equals(dimension)
                     && entry.selection.creative() == creative
-                    && entry.selection.cells().size() <= limit) {
+                    && withinLimit(entry.selection, limit)) {
                 return true;
             }
         }
@@ -182,7 +188,7 @@ public final class PaintMemory {
             Entry entry = entries.get(i);
             PaintSelection sel = entry.selection;
             if (sel.creative() != creative
-                    || sel.cells().size() > limit || !entry.dimension.equals(dimension)) {
+                    || !withinLimit(sel, limit) || !entry.dimension.equals(dimension)) {
                 continue;
             }
             if (entry.contains(pos) && sel.faceAt(pos) == face

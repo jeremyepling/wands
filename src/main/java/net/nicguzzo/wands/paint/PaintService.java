@@ -164,7 +164,12 @@ public final class PaintService {
             }
         }
         PaintSelection start = PaintSelection.corner(level, hit.getBlockPos(), hit.getDirection(), sources, creative);
-        return start == null || !forceSurface && rectangle(brush) ? start : PaintSelection.surface(level, start, limit);
+        return start == null || !forceSurface && rectangle(brush) ? start
+                : PaintSelection.surface(level, start, surfaceLimit(limit));
+    }
+
+    static int surfaceLimit(int limit) {
+        return Math.min(limit, Math.max(1, WandsMod.config.paintbrush_surface_limit));
     }
 
     private static int selectionLimit(PaintbrushItem item, boolean creative) {
@@ -243,6 +248,9 @@ public final class PaintService {
         ItemStack source = draft.isEmpty() ? PaintMaterials.chosenSource(player, brush, selection.anchorState()) : draft;
         PaintStyle style = PaintStyle.current(brush, source);
         boolean automatic = source.isEmpty();
+        if (automatic && style == PaintStyle.TEXTURE && !PaintMaterials.hasTextureWindow(brush)) {
+            return planMix(player, selection, BrushSuggestions.clean(level, selection), style.amount(brush, selection));
+        }
         PaintRamp ramp = ramp(selection.anchorState(), selection.face(), style, source, automatic);
         if ((style == PaintStyle.SHADOW || style == PaintStyle.GRADIENT) && automatic) {
             ramp = ramp.forSurface(Pigments.appearance(selection.anchorState(), selection.face()), selection.cells().size());
@@ -490,9 +498,11 @@ public final class PaintService {
             case PAINT_ADD -> {
                 PaintSelection lock = wand.paintLock;
                 if (lock != null && wand.paintDraft == null && player.getAbilities().mayBuild && !WandsMod.config.disable_destroy_replace) {
+                    int limit = surfaceLimit(selectionLimit(item, lock.creative()));
+                    if (lock.cells().size() >= limit) return;
                     BlockHitResult hit = targetHit(player, ChalkService.range());
                     PaintSelection extra = target(player, null, hit, true);
-                    PaintSelection combined = lock.append(extra, selectionLimit(item, lock.creative()));
+                    PaintSelection combined = lock.append(extra, limit);
                     if (combined != lock) {
                         wand.paintLock = combined;
                         remember(player, wand, combined);

@@ -1,4 +1,4 @@
-package net.nicguzzo.wands.client.screens;
+package net.nicguzzo.wands.paint;
 
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -8,13 +8,10 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.nicguzzo.wands.compat.Compat;
-import net.nicguzzo.wands.paint.BrushMix;
-import net.nicguzzo.wands.paint.PaintSelection;
-import net.nicguzzo.wands.paint.PaintStyle;
-import net.nicguzzo.wands.paint.Pigments;
 import net.nicguzzo.wands.paint.Pigments.Face;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -43,12 +40,17 @@ public final class BrushSuggestions {
     private final Map<Face, List<Block>> matches = new HashMap<>();
 
     public BrushSuggestions(Level level, PaintSelection selection, BlockState sample, Map<Item, Integer> stock) {
+        this(level, selection, sample, stock, Catalog.BLOCKS);
+    }
+
+    private BrushSuggestions(Level level, PaintSelection selection, BlockState sample, Map<Item, Integer> stock,
+                             Collection<Block> blocks) {
         this.normal = selection.face();
         this.sample = sample;
         this.main = sample.getBlock();
         this.stock = Map.copyOf(stock);
         var eligible = new ArrayList<Block>();
-        for (Block block : Catalog.BLOCKS) {
+        for (Block block : blocks) {
             BlockState state = block.withPropertiesOf(selection.anchorState());
             if (!eligible(level, selection, state)) continue;
             eligible.add(block);
@@ -72,21 +74,35 @@ public final class BrushSuggestions {
                 && PaintSelection.buildingBlock(level, selection.anchor(), state);
     }
 
-    public BrushMix look(int look, int detail, int seed, boolean inventoryOnly) {
-        Face reference = Pigments.appearance(sample, normal);
-        if (reference == null) return new BrushMix(main, main, main, look, detail, seed);
+    /** A fresh stroke only needs the automatic ramp unless it has no usable tones. */
+    static BrushMix clean(Level level, PaintSelection selection) {
+        BlockState sample = selection.anchorState();
+        var suggestions = new BrushSuggestions(level, selection, sample, Map.of(), rampBlocks(sample, selection.face()));
+        var clean = suggestions.look(0, 0, 0, false);
+        if (clean.variation() != clean.main()) return clean;
+        return new BrushSuggestions(level, selection, sample, Map.of()).look(0, 0, 0, false);
+    }
 
-        // Prefer the brush's automatic ramp. Fill sparse ramps with close family matches.
+    private static Set<Block> rampBlocks(BlockState sample, Direction normal) {
         var candidates = new LinkedHashSet<Block>();
         for (Face tone : Pigments.ramp(sample, normal, PaintStyle.TEXTURE)) {
             Face oriented = Pigments.orient(tone, normal);
             if (oriented != null) candidates.add(Pigments.state(oriented).getBlock());
         }
+        return candidates;
+    }
+
+    public BrushMix look(int look, int detail, int seed, boolean inventoryOnly) {
+        Face reference = Pigments.appearance(sample, normal);
+        if (reference == null) return new BrushMix(main, main, main, look, detail, seed);
+
+        // Prefer the brush's automatic ramp. Fill sparse ramps with close family matches.
         var tones = new ArrayList<Block>();
         var textures = new HashSet<String>();
         textures.add(reference.texture());
-        addTones(tones, textures, candidates, reference, inventoryOnly);
-        if (tones.size() < 4) addTones(tones, textures, ranked(reference), reference, inventoryOnly);
+        addTones(tones, textures, rampBlocks(sample, normal), reference, inventoryOnly);
+        if (tones.isEmpty() || look > 0 && tones.size() < 4)
+            addTones(tones, textures, ranked(reference), reference, inventoryOnly);
         if (tones.isEmpty()) return new BrushMix(main, main, main, look, detail, seed);
         Block variation = tones.get(0);
         // Keep the closest match and widen the tonal span for the other looks.
@@ -103,7 +119,7 @@ public final class BrushSuggestions {
         return new BrushMix(main, variation, accent, look, detail, seed);
     }
 
-    private void addTones(List<Block> tones, Set<String> textures, java.util.Collection<Block> candidates,
+    private void addTones(List<Block> tones, Set<String> textures, Collection<Block> candidates,
                           Face reference, boolean inventoryOnly) {
         candidates.stream()
                 .filter(block -> block != main && faces.containsKey(block) && (!inventoryOnly || count(block) > 0))
