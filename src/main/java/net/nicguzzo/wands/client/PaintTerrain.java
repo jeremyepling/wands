@@ -40,10 +40,10 @@ public final class PaintTerrain {
         var sections = new HashMap<Long, Map<BlockPos, BlockState>>();
         var overlay = new HashMap<BlockPos, BlockState>();
         if (client.level != null && selection != null) {
-            var axis = selection.face().getAxis();
+
             changes.forEach((pos, state) -> {
                 // Growth can be in an empty section with no mesh. Never substitute block entities.
-                if (pos.get(axis) != selection.anchor().get(axis) || state.hasBlockEntity()
+                if (client.level.getBlockState(pos).isAir() || state.hasBlockEntity()
                         || client.level.getBlockState(pos).hasBlockEntity()) {
                     overlay.put(pos, state);
                 } else {

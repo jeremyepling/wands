@@ -43,12 +43,13 @@ final class PaintRender {
         if (drawBoundary && outlined != selection) {
             var cells = new HashSet<>(selection.cells());
             var border = new java.util.ArrayList<Edge>();
-            Direction face = selection.face();
-            Direction u = face.getAxis() == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
-            Direction v = face.getAxis() == Direction.Axis.Y ? Direction.SOUTH : Direction.UP;
             for (BlockPos cell : selection.cells()) {
+                Direction face = selection.faceAt(cell);
+                Direction u = face.getAxis() == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
+                Direction v = face.getAxis() == Direction.Axis.Y ? Direction.SOUTH : Direction.UP;
                 for (Direction outer : Direction.values()) {
-                    if (outer.getAxis() != face.getAxis() && !cells.contains(cell.relative(outer))) {
+                    BlockPos neighbor = cell.relative(outer);
+                    if (outer.getAxis() != face.getAxis() && (!cells.contains(neighbor) || selection.faceAt(neighbor) != face)) {
                         border.add(new Edge(cell, outer, outer.getAxis() == u.getAxis() ? v : u));
                     }
                 }
@@ -58,7 +59,6 @@ final class PaintRender {
         }
 
         var origin = selection.anchor();
-        var face = selection.face();
         var eye = Compat.getCameraPosition(camera);
         pose.pushPose();
         pose.translate(origin.getX() - eye.x, origin.getY() - eye.y, origin.getZ() - eye.z);
@@ -66,7 +66,8 @@ final class PaintRender {
         if (!changes.isEmpty()) ClientRender.submitGeometry(pose, 1, (matrices, vertices) -> {
             for (var entry : changes.entrySet()) {
                 BlockPos cell = entry.getKey();
-                boolean attachment = cell.get(face.getAxis()) != origin.get(face.getAxis());
+                Direction face = selection.faceAt(cell);
+                boolean attachment = client.level.getBlockState(cell).isAir();
                 for (Direction side : Direction.values()) {
                     if (attachment && side != face) continue;
                     BlockPos exterior = attachment ? cell : cell.relative(side);
@@ -94,13 +95,13 @@ final class PaintRender {
                 }
             }
         });
-        pose.translate(face.getStepX() * .008, face.getStepY() * .008, face.getStepZ() * .008);
+
         Colorf color = PaintClient.locked() || PaintClient.showingRemembered() ? LOCKED : TARGET;
         boolean rectangle = !PaintClient.showingRemembered() && PaintService.rectangle(client.player.getMainHandItem());
         List<Edge> boundary = edges;
         if (drawBoundary) ClientRender.submitGeometry(pose, 0, (matrices, vertices) -> {
             if (rectangle) drawRectangle(matrices.last().pose(), vertices, selection, color);
-            for (var edge : boundary) drawEdge(matrices.last().pose(), vertices, origin, face, edge, color);
+            for (var edge : boundary) drawEdge(matrices.last().pose(), vertices, origin, selection.faceAt(edge.cell()), edge, color);
         });
         pose.popPose();
     }

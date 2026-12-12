@@ -106,8 +106,12 @@ public enum PaintStyle {
     }
 
     void adjustAmount(ItemStack brush, int step, PaintSelection selection) {
+        setAmount(brush, amount(brush, selection) + step * 5);
+    }
+
+    void setAmount(ItemStack brush, int amount) {
         var data = Compat.getTags(brush);
-        data.putInt("PaintAmount" + name(), clamp(amount(brush, selection) + step * 5, 0, 100));
+        data.putInt("PaintAmount" + name(), clamp(amount, 0, 100));
         Compat.saveCustomData(brush, data);
     }
 

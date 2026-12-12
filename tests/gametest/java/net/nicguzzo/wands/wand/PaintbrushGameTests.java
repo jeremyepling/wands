@@ -2,27 +2,36 @@ package net.nicguzzo.wands.wand;
 
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
+import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.config.WandsConfig;
 import net.nicguzzo.wands.items.PaintbrushItem;
+import net.nicguzzo.wands.paint.BrushMix;
 import net.nicguzzo.wands.paint.PaintMaterials;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.PaintStyle;
 
 import java.util.LinkedHashMap;
+import java.util.Map;
 
 public class PaintbrushGameTests implements FabricGameTest {
     @GameTest(template = EMPTY_STRUCTURE)
@@ -185,6 +194,120 @@ public class PaintbrushGameTests implements FabricGameTest {
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
+    public void survivalBrushMixAppliesOnlyAfterStockIsReady(GameTestHelper test) {
+        var player = painter(test, 0);
+        var level = test.getLevel();
+        var base = test.absolutePos(new BlockPos(1, 34, 4));
+        var wand = PlayerWand.get(player);
+        var inventory = player.getInventory();
+        var brush = player.getMainHandItem();
+        var axe = inventory.getItem(3);
+        var mix = new BrushMix(Blocks.SPRUCE_PLANKS, Blocks.BIRCH_PLANKS, Blocks.JUNGLE_PLANKS, 1, 2, 431);
+        var dropArea = new AABB(base).inflate(8);
+        boolean previousDrops = WandsMod.config.destroy_in_survival_drop;
+        try {
+            WandsMod.config.destroy_in_survival_drop = true;
+            panels(level, base);
+            for (int z = 1; z <= 2; z++) for (int y = 0; y <= 2; y++) {
+                level.setBlockAndUpdate(base.offset(0, y, z), Blocks.OAK_PLANKS.defaultBlockState());
+            }
+            aim(player, base.east().above());
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            test.assertTrue(wand.paintLock != null && wand.paintLock.cells().size() == 9,
+                    "Expected a locked nine-block oak panel");
+            aimFromWest(player, base.south().above());
+            press(player, WandsMod.WandKeys.PAINT_ADD);
+            var lock = wand.paintLock;
+            test.assertTrue(lock != null && lock.cells().size() == 15
+                            && lock.faceAt(base) == Direction.NORTH && lock.faceAt(base.south()) == Direction.WEST,
+                    "Adding the perpendicular panel should include six new blocks and preserve the first face of each overlap");
+            press(player, WandsMod.WandKeys.PAINT_ADD);
+            test.assertTrue(wand.paintLock != null && wand.paintLock.cells().equals(lock.cells()),
+                    "Adding the same perpendicular panel twice must retain each cell only once");
+            var combined = wand.paintLock;
+            var preview = PaintService.planMix(player, combined, mix, 100);
+            Map<Item, Integer> needed = new LinkedHashMap<>();
+            for (var state : preview.values()) needed.merge(state.getBlock().asItem(), 1, Integer::sum);
+            test.assertTrue(preview.size() == 15 && needed.size() == 3
+                            && needed.containsKey(Items.SPRUCE_PLANKS) && needed.containsKey(Items.BIRCH_PLANKS)
+                            && needed.containsKey(Items.JUNGLE_PLANKS), "The mix should preview all fifteen cells with all three swatches");
+
+            var spruce = new ItemStack(Items.SPRUCE_PLANKS, needed.get(Items.SPRUCE_PLANKS) + 2);
+            player.setItemInHand(InteractionHand.OFF_HAND, spruce);
+            var shulker = new ItemStack(Items.SHULKER_BOX);
+            var shulkerName = Component.literal("Brush stock");
+            shulker.set(DataComponents.CUSTOM_NAME, shulkerName);
+            var contents = Compat.get_shulker_contents(shulker);
+            contents.set(6, new ItemStack(Items.BIRCH_PLANKS, needed.get(Items.BIRCH_PLANKS) + 2));
+            Compat.set_shulker_contents(shulker, contents);
+            inventory.setItem(4, shulker);
+            var namedReserve = new ItemStack(Items.JUNGLE_PLANKS, 16);
+            namedReserve.set(DataComponents.CUSTOM_NAME, Component.literal("Reserved shelf"));
+            inventory.setItem(5, namedReserve);
+            var spruceBefore = spruce.copy();
+            var shulkerBefore = shulker.copy();
+            var reserveBefore = namedReserve.copy();
+            int xpBefore = player.totalExperience;
+            PaintService.saveMix(player, mix, 100);
+            var restored = Compat.ItemStack_read(Compat.ItemStack_save(brush, level), level).orElseThrow();
+            test.assertTrue(mix.equals(BrushMix.read(restored)) && PaintStyle.TEXTURE.amount(restored, lock) == 100
+                            && wand.paintLock == combined && PaintService.plan(player, combined).equals(preview),
+                    "Saving should round-trip the chosen brush mix and keep the exact live preview");
+            test.assertTrue(lock.cells().stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.OAK_PLANKS))
+                            && ItemStack.matches(player.getOffhandItem(), spruceBefore)
+                            && ItemStack.matches(inventory.getItem(4), shulkerBefore)
+                            && ItemStack.matches(inventory.getItem(5), reserveBefore),
+                    "Saving should leave the wall and each stock holder intact");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(lock.cells().stream().allMatch(pos -> level.getBlockState(pos).is(Blocks.OAK_PLANKS))
+                            && ItemStack.matches(player.getOffhandItem(), spruceBefore)
+                            && ItemStack.matches(inventory.getItem(4), shulkerBefore)
+                            && ItemStack.matches(inventory.getItem(5), reserveBefore)
+                            && inventory.countItem(Items.OAK_PLANKS) == 0
+                            && level.getEntitiesOfClass(ItemEntity.class, dropArea).isEmpty()
+                            && player.totalExperience == xpBefore && brush.getDamageValue() == 0 && axe.getDamageValue() == 0,
+                    "A shortage should prevent every replacement, withdrawal, return, drop and charge");
+
+            inventory.setItem(6, new ItemStack(Items.JUNGLE_PLANKS, needed.get(Items.JUNGLE_PLANKS) + 2));
+            if (wand.paintLock == null) {
+                aim(player, base.east().above());
+                press(player, WandsMod.WandKeys.PAINT_SELECT);
+                aimFromWest(player, base.south().above());
+                press(player, WandsMod.WandKeys.PAINT_ADD);
+            }
+            test.assertTrue(wand.paintLock != null && PaintService.plan(player, wand.paintLock).equals(preview),
+                    "Adding the missing stock should preserve the exact proposed layout");
+            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+            test.assertTrue(preview.entrySet().stream().allMatch(entry -> level.getBlockState(entry.getKey()) == entry.getValue())
+                            && level.getBlockState(base.east(5).above()).is(Blocks.OAK_PLANKS),
+                    "Confirmation should paint the complete preview and leave the detached oak panel alone");
+            var remainingShulker = inventory.getItem(4);
+            var remainingBirch = Compat.get_shulker_contents(remainingShulker).get(6);
+            var drops = level.getEntitiesOfClass(ItemEntity.class, dropArea);
+            int droppedOak = drops.stream().mapToInt(entity -> entity.getItem().is(Items.OAK_PLANKS)
+                    ? entity.getItem().getCount() : 0).sum();
+            test.assertTrue(player.getOffhandItem().is(Items.SPRUCE_PLANKS) && player.getOffhandItem().getCount() == 2
+                            && remainingBirch.is(Items.BIRCH_PLANKS) && remainingBirch.getCount() == 2
+                            && shulkerName.equals(remainingShulker.get(DataComponents.CUSTOM_NAME))
+                            && inventory.getItem(6).is(Items.JUNGLE_PLANKS) && inventory.getItem(6).getCount() == 2
+                            && ItemStack.matches(inventory.getItem(5), reserveBefore)
+                            && inventory.countItem(Items.OAK_PLANKS) + droppedOak == 15
+                            && drops.stream().allMatch(entity -> entity.getItem().is(Items.OAK_PLANKS)),
+                    "Each holder should pay its exact share, keeping the named reserve and returning fifteen mined oak planks");
+            test.succeed();
+        } finally {
+            WandsMod.config.destroy_in_survival_drop = previousDrops;
+            level.getEntitiesOfClass(ItemEntity.class, dropArea, entity -> entity.getItem().is(Items.OAK_PLANKS))
+                    .forEach(ItemEntity::discard);
+            for (int z = 1; z <= 2; z++) for (int y = 0; y <= 2; y++) {
+                level.setBlockAndUpdate(base.offset(0, y, z), Blocks.AIR.defaultBlockState());
+            }
+            clear(level, base);
+            PlayerWand.remove_player(player);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
     public void paintSettingsStayOnEachBrushAndClampIntensity(GameTestHelper test) {
         var player = painter(test, 0);
         try {
@@ -302,6 +425,15 @@ public class PaintbrushGameTests implements FabricGameTest {
 
     private static void aim(ServerPlayer player, BlockPos cell) {
         player.setPos(cell.getX() + 0.5, cell.getY() - 1, cell.getZ() - 2.5);
+        lookAt(player, cell);
+    }
+
+    private static void aimFromWest(ServerPlayer player, BlockPos cell) {
+        player.setPos(cell.getX() - 2.5, cell.getY() - 1, cell.getZ() + 0.5);
+        lookAt(player, cell);
+    }
+
+    private static void lookAt(ServerPlayer player, BlockPos cell) {
         Vec3 delta = Vec3.atCenterOf(cell).subtract(player.getEyePosition());
         player.setYRot((float) Math.toDegrees(Math.atan2(-delta.x, delta.z)));
         player.setXRot((float) Math.toDegrees(Math.atan2(-delta.y, Math.hypot(delta.x, delta.z))));

@@ -88,6 +88,7 @@ public final class PaintMemory {
             return other != null
                     && footprintHash == other.footprintHash
                     && selection.face() == other.selection.face()
+                    && selection.faces().equals(other.selection.faces())
                     && selection.creative() == other.selection.creative()
                     && cellSet.size() == other.cellSet.size()
                     && minX == other.minX && minY == other.minY && minZ == other.minZ
@@ -180,11 +181,12 @@ public final class PaintMemory {
         for (int i = 0; i < entries.size(); i++) {
             Entry entry = entries.get(i);
             PaintSelection sel = entry.selection;
-            if (sel.face() != face || sel.creative() != creative
+            if (sel.creative() != creative
                     || sel.cells().size() > limit || !entry.dimension.equals(dimension)) {
                 continue;
             }
-            if (entry.contains(pos) || (growthBacking != null && entry.contains(growthBacking))) {
+            if (entry.contains(pos) && sel.faceAt(pos) == face
+                    || entry.contains(growthBacking) && sel.faceAt(growthBacking) == face) {
                 return i;
             }
         }

@@ -14,16 +14,20 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.client.WandsModClient;
+import net.nicguzzo.wands.client.PaintClient;
+import net.nicguzzo.wands.paint.BrushMix;
 import net.nicguzzo.wands.client.render.ClientRender;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.config.WandsConfig;
@@ -106,6 +110,13 @@ public class ClientNetworking {
             return;
         }
         //?}
+        if (player_data != null && player_data.contains(Networking.BRUSH_STOCK_KEY)) {
+            int[] entries = Compat.getIntArray(player_data, Networking.BRUSH_STOCK_KEY).orElseGet(() -> new int[0]);
+            var stock = new java.util.HashMap<Item, Integer>();
+            for (int i = 0; i + 1 < entries.length; i += 2) stock.put(Item.byId(entries[i]), entries[i + 1]);
+            PaintClient.receiveBrushStock(Compat.getInt(player_data, "Request").orElse(0), stock);
+            return;
+        }
         if (player_data != null && (player_data.contains(net.nicguzzo.wands.paint.PaintService.SYNC_KEY)
                 || player_data.contains(net.nicguzzo.wands.paint.PaintService.MEMORY_SYNC_KEY))) {
             net.nicguzzo.wands.client.PaintClient.receive(player_data);
@@ -314,6 +325,54 @@ public class ClientNetworking {
         //?}
         //? if forge {
         /^Networking.CHANNEL.sendToServer(new Networking.WandsPacket(Networking.SYNC_ROCK_PACKET.id(), packet));
+        ^///?}
+        *///?}
+    }
+
+    public static void requestBrushStock(int slot, int requestId) {
+        sendBrushSettings(slot, Networking.REQUEST_BRUSH_STOCK, requestId, 0, 0, 0);
+    }
+
+    public static void sendBrushMix(int slot, BrushMix mix) {
+        sendBrushMix(slot, mix, -1);
+    }
+
+    public static void sendBrushMix(int slot, BrushMix mix, int intensity) {
+        if (mix == null) {
+            sendBrushSettings(slot, Networking.CLEAR_BRUSH_MIX, 0, 0, 0, 0);
+        } else if (mix.valid() && intensity >= -1 && intensity <= 100) {
+            int choice = (intensity + 1) * Networking.MIX_CHOICES + mix.look() * 3 + mix.detail();
+            sendBrushSettings(slot, choice, mix.seed(), BuiltInRegistries.BLOCK.getId(mix.main()),
+                    BuiltInRegistries.BLOCK.getId(mix.variation()), BuiltInRegistries.BLOCK.getId(mix.accent()));
+        }
+    }
+
+    private static void sendBrushSettings(int slot, int choice, int seed, int main, int variation, int accent) {
+        //? if >= 1.20.5 {
+        var packet = new Networking.BrushSettingsPacket(slot, choice, seed, main, variation, accent);
+        //? if fabric {
+        ClientPlayNetworking.send(packet);
+        //?}
+        //? if neoforge {
+        /*//? if >= 1.21.11 {
+        net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(packet);
+        //?} else {
+        /^net.neoforged.neoforge.network.PacketDistributor.sendToServer(packet);
+        ^///?}
+        *///?}
+        //?}else{
+        /*FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+        packet.writeVarInt(slot);
+        packet.writeVarInt(choice);
+        packet.writeVarInt(seed);
+        packet.writeVarInt(main);
+        packet.writeVarInt(variation);
+        packet.writeVarInt(accent);
+        //? if fabric {
+        ClientPlayNetworking.send(Networking.BRUSH_SETTINGS_PACKET.id(), packet);
+        //?}
+        //? if forge {
+        /^Networking.CHANNEL.sendToServer(new Networking.WandsPacket(Networking.BRUSH_SETTINGS_PACKET.id(), packet));
         ^///?}
         *///?}
     }

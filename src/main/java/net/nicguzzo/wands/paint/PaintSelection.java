@@ -31,15 +31,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** One layer on the clicked face. The captured membership and source are frozen on lock. */
+/** Frozen surface cells. Additional walls may have a different outward face from the anchor. */
 public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Block source, List<BlockPos> cells,
                              boolean capped, Set<Block> sources, Map<BlockPos, Block> variants,
-                             boolean creative, BlockState anchorState, Map<BlockPos, BlockState> states) {
+                             boolean creative, BlockState anchorState, Map<BlockPos, BlockState> states,
+                             Map<BlockPos, Direction> faces) {
     public PaintSelection {
         cells = List.copyOf(cells);
         sources = Set.copyOf(sources);
         variants = Map.copyOf(variants);
         states = Map.copyOf(states);
+        faces = Map.copyOf(faces);
+    }
+
+    public PaintSelection(BlockPos anchor, BlockPos end, Direction face, Block source, List<BlockPos> cells,
+                          boolean capped, Set<Block> sources, Map<BlockPos, Block> variants,
+                          boolean creative, BlockState anchorState, Map<BlockPos, BlockState> states) {
+        this(anchor, end, face, source, cells, capped, sources, variants, creative, anchorState, states, Map.of());
     }
 
     static final int UNLIMITED = Integer.MAX_VALUE;
@@ -80,12 +88,45 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
 
     public boolean stillEligible(Level level, BlockPos pos) {
         Block original = original(pos);
-        return exposedMaterial(level, pos, face, creative) == original
+        return exposedMaterial(level, pos, faceAt(pos), creative) == original
                 && level.getBlockState(pos) == states.getOrDefault(pos, original.defaultBlockState());
     }
 
     public Block original(BlockPos pos) {
         return variants.getOrDefault(pos, source);
+    }
+
+    public Direction faceAt(BlockPos pos) {
+        return faces.getOrDefault(pos, face);
+    }
+
+    /** A shared edge belongs to its first selection. Never recapture an existing cell after a world edit. */
+    PaintSelection append(PaintSelection extra, int limit) {
+        if (extra == null || extra.creative != creative || limit <= 0) return this;
+        Set<BlockPos> seen = new HashSet<>(cells);
+        List<BlockPos> combined = new ArrayList<>(cells);
+        Map<BlockPos, Block> materials = new HashMap<>(variants);
+        Map<BlockPos, BlockState> captured = new HashMap<>(states);
+        Map<BlockPos, Direction> normals = new HashMap<>(faces);
+        Set<Block> palette = new HashSet<>(sources);
+        boolean truncated = capped || extra.capped;
+        for (BlockPos pos : extra.cells) {
+            if (!seen.add(pos)) continue;
+            if (combined.size() >= limit) {
+                truncated = true;
+                break;
+            }
+            combined.add(pos);
+            Block block = extra.original(pos);
+            palette.add(block);
+            if (block != source) materials.put(pos, block);
+            if (extra.states.containsKey(pos)) captured.put(pos, extra.states.get(pos));
+            Direction normal = extra.faceAt(pos);
+            if (normal != face) normals.put(pos, normal);
+        }
+        if (combined.size() == cells.size() && truncated == capped) return this;
+        return new PaintSelection(anchor, end, face, source, combined, truncated, palette, materials,
+                creative, anchorState, captured, normals);
     }
 
     public static PaintSelection surface(Level level, PaintSelection start, int limit) {
@@ -229,11 +270,13 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
         List<BlockPos> positions = cells.subList(from, to);
         Map<BlockPos, Block> materials = new HashMap<>();
         Map<BlockPos, BlockState> explicitStates = new HashMap<>();
+        Map<BlockPos, Direction> normals = new HashMap<>();
         for (BlockPos position : positions) {
             if (variants.containsKey(position)) materials.put(position, variants.get(position));
             if (states.containsKey(position)) explicitStates.put(position, states.get(position));
+            if (faces.containsKey(position)) normals.put(position, faces.get(position));
         }
-        return withCells(positions, materials, explicitStates);
+        return withCells(positions, materials, explicitStates, normals);
     }
 
     PaintSelection afterPaint(Map<BlockPos, BlockState> applied) {
@@ -250,18 +293,18 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
         Set<Block> materials = new HashSet<>(updatedVariants.values());
         materials.add(source);
         return new PaintSelection(anchor, end, face, source, cells, capped, materials, updatedVariants,
-                creative, anchorState, updatedStates);
+                creative, anchorState, updatedStates, faces);
     }
 
     PaintSelection footprint() {
         return new PaintSelection(anchor, end, face, source, cells, capped, Set.of(source), Map.of(),
-                creative, anchorState, Map.of());
+                creative, anchorState, Map.of(), faces);
     }
 
     PaintSelection withCells(List<BlockPos> positions, Map<BlockPos, Block> materials,
-                             Map<BlockPos, BlockState> explicitStates) {
+                             Map<BlockPos, BlockState> explicitStates, Map<BlockPos, Direction> normals) {
         return new PaintSelection(anchor, end, face, source, positions, capped, sources, materials,
-                creative, anchorState, explicitStates);
+                creative, anchorState, explicitStates, normals);
     }
 
     public CompoundTag encode() {
@@ -287,8 +330,10 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
         CompoundTag statePalette = new CompoundTag();
         int[] capturedStates = new int[cells.size()];
         int[] coords = new int[cells.size() * 3];
+        int[] normals = faces.isEmpty() ? null : new int[cells.size()];
         for (int i = 0; i < cells.size(); i++) {
             BlockPos p = cells.get(i);
+            if (normals != null) normals[i] = faceAt(p).ordinal();
             coords[i * 3] = p.getX();
             coords[i * 3 + 1] = p.getY();
             coords[i * 3 + 2] = p.getZ();
@@ -306,6 +351,7 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
             tag.putIntArray("StateIndices", capturedStates);
         }
         tag.putIntArray("Cells", coords);
+        if (normals != null) tag.putIntArray("Faces", normals);
         return tag;
     }
 
@@ -329,6 +375,10 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
         if (palette.isEmpty()) palette.add(source);
         int[] originals = Compat.getIntArray(tag, "Originals").orElse(null);
         if (originals != null && originals.length != coords.length / 3) return null;
+        int[] normals = Compat.getIntArray(tag, "Faces").orElse(null);
+        if (normals != null && normals.length != coords.length / 3) return null;
+        Map<BlockPos, Direction> faces = new HashMap<>();
+        Direction[] directions = Direction.values();
         Map<BlockPos, Block> variants = new HashMap<>();
         var stateIndices = Compat.getIntArray(tag, "StateIndices").orElse(null);
         if (stateIndices != null && stateIndices.length != coords.length / 3) return null;
@@ -343,6 +393,11 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
         for (int i = 0; i < coords.length; i += 3) {
             BlockPos cell = new BlockPos(coords[i], coords[i + 1], coords[i + 2]);
             cells.add(cell);
+            if (normals != null && normals[i / 3] != face) {
+                int index = normals[i / 3];
+                if (index < 0 || index >= directions.length) return null;
+                faces.put(cell, directions[index]);
+            }
             if (stateIndices != null && stateIndices[i / 3] != 0) {
                 BlockState state = statePalette.get(stateIndices[i / 3]);
                 if (state == null) return null;
@@ -357,6 +412,6 @@ public record PaintSelection(BlockPos anchor, BlockPos end, Direction face, Bloc
         return new PaintSelection(new BlockPos(anchor[0], anchor[1], anchor[2]), new BlockPos(end[0], end[1], end[2]), Direction.values()[face],
                 source, cells, Compat.getBoolean(tag, "Capped").orElse(false), Set.copyOf(palette), variants,
                 Compat.getBoolean(tag, "Creative").orElse(false),
-                Compat.getCompound(tag, "AnchorState").map(Compat::readBlockState).orElse(source.defaultBlockState()), states);
+                Compat.getCompound(tag, "AnchorState").map(Compat::readBlockState).orElse(source.defaultBlockState()), states, faces);
     }
 }
