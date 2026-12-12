@@ -6,11 +6,11 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.paint.BrushMix;
 import net.nicguzzo.wands.paint.PaintSelection;
+import net.nicguzzo.wands.paint.PaintStyle;
 import net.nicguzzo.wands.paint.Pigments;
 import net.nicguzzo.wands.paint.Pigments.Face;
 
@@ -74,53 +74,48 @@ public final class BrushSuggestions {
 
     public BrushMix look(int look, int detail, int seed, boolean inventoryOnly) {
         Face reference = Pigments.appearance(sample, normal);
-        Block variation;
-        Block accent;
-        if (reference == null) {
-            // For an unmeasured surface, keep the wall intact until a block is chosen by name.
-            variation = main;
-            accent = main;
-        } else {
-            List<Block> candidates = ranked(reference).stream()
-                    .filter(block -> block != main && (!inventoryOnly || count(block) > 0)).toList();
-            double variationTone = switch (look) {
-                case 1 -> -.055;
-                case 2 -> -.027;
-                default -> .023;
-            };
-            double accentTone = switch (look) {
-                case 1 -> -.100;
-                case 2 -> -.070;
-                default -> -.018;
-            };
-            variation = nearestTone(candidates, main, reference, variationTone);
-            Block moss = look == 2 ? mossAccent(candidates, variation) : null;
-            accent = moss == null ? nearestTone(candidates, variation, reference, accentTone) : moss;
+        if (reference == null) return new BrushMix(main, main, main, look, detail, seed);
+
+        // Prefer the brush's automatic ramp. Fill sparse ramps with close family matches.
+        var candidates = new LinkedHashSet<Block>();
+        for (Face tone : Pigments.ramp(sample, normal, PaintStyle.TEXTURE)) {
+            Face oriented = Pigments.orient(tone, normal);
+            if (oriented != null) candidates.add(Pigments.state(oriented).getBlock());
+        }
+        var tones = new ArrayList<Block>();
+        var textures = new HashSet<String>();
+        textures.add(reference.texture());
+        addTones(tones, textures, candidates, reference, inventoryOnly);
+        if (tones.size() < 4) addTones(tones, textures, ranked(reference), reference, inventoryOnly);
+        if (tones.isEmpty()) return new BrushMix(main, main, main, look, detail, seed);
+        Block variation = tones.get(0);
+        // Keep the closest match and widen the tonal span for the other looks.
+        Block accent = tones.get(Math.min(1, tones.size() - 1));
+        if (look > 0 && tones.size() > 2) {
+            double lightness = faces.get(variation).l();
+            double cleanSpan = Math.abs(faces.get(accent).l() - lightness);
+            var wider = tones.stream().skip(2)
+                    .filter(block -> Math.abs(faces.get(block).l() - lightness) > cleanSpan)
+                    .sorted(Comparator.comparingDouble(block -> Math.abs(faces.get(block).l() - lightness)))
+                    .toList();
+            if (!wider.isEmpty()) accent = wider.get(look == 1 ? (wider.size() - 1) / 2 : wider.size() - 1);
         }
         return new BrushMix(main, variation, accent, look, detail, seed);
     }
 
+    private void addTones(List<Block> tones, Set<String> textures, java.util.Collection<Block> candidates,
+                          Face reference, boolean inventoryOnly) {
+        candidates.stream()
+                .filter(block -> block != main && faces.containsKey(block) && (!inventoryOnly || count(block) > 0))
+                .filter(block -> faces.get(block).closeTextureTone(reference))
+                .sorted(Comparator.comparingDouble(block -> faces.get(block).distanceTo(reference)))
+                .forEachOrdered(block -> {
+                    if (textures.add(faces.get(block).texture())) tones.add(block);
+                });
+    }
+
     private int count(Block block) {
         return stock.getOrDefault(block.asItem(), 0);
-    }
-
-    private Block nearestTone(List<Block> candidates, Block excluded, Face reference, double lightnessOffset) {
-        return candidates.stream().filter(block -> block != excluded)
-                .min(Comparator.comparingDouble(block -> {
-                    Face face = faces.get(block);
-                    double lightness = face.l() - reference.l() - lightnessOffset;
-                    double greenRed = face.a() - reference.a();
-                    double blueYellow = face.b() - reference.b();
-                    return lightness * lightness + greenRed * greenRed + blueYellow * blueYellow;
-                })).orElse(main);
-    }
-
-    private Block mossAccent(List<Block> candidates, Block variation) {
-        for (Block candidate : candidates) {
-            if (candidate != variation
-                    && (candidate == Blocks.MOSSY_COBBLESTONE || candidate == Blocks.MOSSY_STONE_BRICKS)) return candidate;
-        }
-        return null;
     }
 
     /** Keep the color matcher's ranking, including eligible inventory variants of the same texture. */

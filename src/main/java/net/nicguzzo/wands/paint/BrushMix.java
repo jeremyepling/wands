@@ -105,19 +105,34 @@ public record BrushMix(Block main, Block variation, Block accent, int look, int 
         }
     }
 
+    private void patches(PaintSelection selection, int intensity, BiConsumer<BlockPos, Block> place) {
+        // The existing surface supplies the base color outside the coverage mask.
+        var tones = blocks().stream().distinct()
+                .filter(block -> block != selection.anchorState().getBlock() || block != main)
+                .sorted(Comparator.comparingDouble(block -> {
+                    var face = Pigments.appearance(block.withPropertiesOf(selection.anchorState()), selection.face());
+                    return face == null ? .5 : face.l();
+                })).toList();
+        if (tones.isEmpty()) return;
+        for (BlockPos pos : selection.cells()) {
+            BlockPos sample = sample(pos);
+            if (!OrganicBlend.covers(sample, intensity)) continue;
+            int tone = OrganicBlend.tone(sample.offset(113, -31, 67), tones.size(), 6, 35);
+            place.accept(pos, tones.get(tone));
+        }
+    }
+
     void distribute(PaintSelection selection, int intensity, ArchitecturalEffects.Analysis ground, BiConsumer<BlockPos, Block> place) {
         if (intensity <= 0) return;
+        if (pattern == Pattern.PATCHES) {
+            patches(selection, intensity, place);
+            return;
+        }
         if (pattern == Pattern.VERTICAL || pattern == Pattern.HORIZONTAL) {
             gradient(selection, intensity, place);
             return;
         }
-        // Ranking the field gives tiny walls proportional coverage and full walls coherent patches.
         List<Cell> cells = new ArrayList<>(selection.cells().size());
-        int bottom = Integer.MAX_VALUE, top = Integer.MIN_VALUE;
-        for (BlockPos pos : selection.cells()) {
-            bottom = Math.min(bottom, pos.getY());
-            top = Math.max(top, pos.getY());
-        }
         for (BlockPos pos : selection.cells()) {
             BlockPos sample = sample(pos);
             if (pattern == Pattern.RANDOM) {
@@ -125,19 +140,8 @@ public record BrushMix(Block main, Block variation, Block accent, int look, int 
                     cells.add(new Cell(pos, PaintMaterials.materialValue(PaintMaterials.Distribution.RANDOM, 1_000_000, sample)));
                 continue;
             }
-            if (pattern == Pattern.GROUND) {
-                double influence = ground.influence(pos);
-                if (influence > 0) cells.add(new Cell(pos, .60 * influence + .40 * OrganicBlend.field(sample, 5)));
-                continue;
-            }
-            if (!OrganicBlend.covers(sample, intensity)) continue;
-            BlockPos swatch = sample.offset(113, -31, 67);
-            double score = switch (look) {
-                case 1 -> OrganicBlend.field(swatch, 4);
-                case 2 -> OrganicBlend.field(swatch, 5) + .55 * (top - pos.getY()) / Math.max(1, top - bottom);
-                default -> OrganicBlend.field(swatch, 6);
-            };
-            cells.add(new Cell(pos, score));
+            double influence = ground.influence(pos);
+            if (influence > 0) cells.add(new Cell(pos, .60 * influence + .40 * OrganicBlend.field(sample, 5)));
         }
         cells.sort(Comparator.comparingDouble(Cell::score).reversed().thenComparingLong(cell -> cell.pos.asLong()));
         if (pattern == Pattern.GROUND) {
