@@ -56,9 +56,8 @@ final class PaintRamp {
     static List<Pigments.Face> textureSwatches(List<Pigments.Face> faces, Pigments.Face base, int window) {
         if (base == null) return List.of();
         return faces.stream()
-                .filter(face -> !face.id().equals(base.id()) && (window > 3 || Math.abs(face.l() - base.l()) <= .05
-                        && face.distance(base.l(), base.a(), base.b()) <= .055 * .055))
-                .sorted(Comparator.comparingDouble(face -> face.distance(base.l(), base.a(), base.b())))
+                .filter(face -> !face.id().equals(base.id()) && (window > 3 || face.closeTextureTone(base)))
+                .sorted(Comparator.comparingDouble(face -> face.distanceTo(base)))
                 .limit(Math.max(1, window))
                 .sorted(Comparator.comparingDouble(Pigments.Face::l))
                 .toList();

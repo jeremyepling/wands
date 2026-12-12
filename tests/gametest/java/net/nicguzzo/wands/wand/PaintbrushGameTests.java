@@ -204,7 +204,8 @@ public class PaintbrushGameTests implements FabricGameTest {
         var inventory = player.getInventory();
         var brush = player.getMainHandItem();
         var axe = inventory.getItem(3);
-        var mix = new BrushMix(Blocks.SPRUCE_PLANKS, Blocks.BIRCH_PLANKS, Blocks.JUNGLE_PLANKS, 1, 2, 431);
+        var mix = new BrushMix(Blocks.SPRUCE_PLANKS, Blocks.BIRCH_PLANKS, Blocks.JUNGLE_PLANKS, 1, 2, 431,
+                BrushMix.Pattern.RANDOM);
         var dropArea = new AABB(base).inflate(8);
         boolean previousDrops = WandsMod.config.destroy_in_survival_drop;
         try {
@@ -341,6 +342,37 @@ public class PaintbrushGameTests implements FabricGameTest {
             var selection = PaintSelection.surface(level, PaintSelection.corner(level, base, face), wall.size());
             test.assertTrue(selection != null && selection.cells().size() == wall.size(),
                     "The fixture should expose the entire north-facing wall");
+            var patches = new BrushMix(source.getBlock(), mix.variation(), mix.accent(), mix.look(), mix.detail(), mix.seed());
+            var fullPatches = PaintService.planMix(player, selection, patches, 100);
+            test.assertTrue(fullPatches.keySet().equals(wall.keySet()) && fullPatches.values().stream()
+                            .allMatch(state -> state.is(patches.variation()) || state.is(patches.accent())),
+                    "Full-intensity Patches should replace every cell with a different swatch when main matches the wall");
+            var reversed = new BrushMix(patches.main(), patches.accent(), patches.variation(), patches.look(), patches.detail(), patches.seed());
+            test.assertTrue(PaintService.planMix(player, selection, reversed, 100).equals(fullPatches),
+                    "Patches should assign tones by lightness so exchanging variation and accent keeps the layout");
+
+            var previousPatches = PaintService.planMix(player, selection, patches, 0);
+            test.assertTrue(previousPatches.isEmpty(), "Zero intensity should leave the wall alone");
+            boolean sawPartialCoverage = false;
+            for (int amount = 5; amount <= 100; amount += 5) {
+                var currentPatches = PaintService.planMix(player, selection, patches, amount);
+                test.assertTrue(currentPatches.entrySet().containsAll(previousPatches.entrySet()),
+                        "Increasing Patches intensity should preserve each previously chosen position and swatch");
+                sawPartialCoverage |= !currentPatches.isEmpty() && currentPatches.size() < wall.size();
+                previousPatches = currentPatches;
+            }
+            test.assertTrue(sawPartialCoverage, "Lower Patches intensity should change only part of the wall");
+
+            boolean shuffledLayout = false;
+            for (int seed : new int[]{0x12345678, 0x29AB5678, 0x53168712}) {
+                var shuffled = new BrushMix(patches.main(), patches.variation(), patches.accent(), patches.look(), patches.detail(), seed);
+                var shuffledPatches = PaintService.planMix(player, selection, shuffled, 100);
+                test.assertTrue(shuffledPatches.keySet().equals(fullPatches.keySet()),
+                        "Shuffling Patches should preserve full-intensity coverage");
+                shuffledLayout |= !shuffledPatches.equals(fullPatches);
+            }
+            test.assertTrue(shuffledLayout, "Shuffling Patches should change the spatial swatch arrangement");
+
             var vertical = PaintService.planMix(player, selection, mix.withPattern(BrushMix.Pattern.VERTICAL), 100);
             var horizontal = PaintService.planMix(player, selection, mix.withPattern(BrushMix.Pattern.HORIZONTAL), 100);
             test.assertTrue(vertical.keySet().equals(wall.keySet()) && horizontal.keySet().equals(wall.keySet())

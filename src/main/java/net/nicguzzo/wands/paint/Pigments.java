@@ -41,6 +41,14 @@ public final class Pigments {
             double dl = l - light, da = a - greenRed, db = b - blueYellow;
             return dl * dl + da * da + db * db;
         }
+
+        public double distanceTo(Face other) {
+            return distance(other.l, other.a, other.b);
+        }
+
+        public boolean closeTextureTone(Face base) {
+            return Math.abs(l - base.l) <= .05 && distanceTo(base) <= .055 * .055;
+        }
     }
 
     private record Ramp(String name, List<Face> entries) {}
