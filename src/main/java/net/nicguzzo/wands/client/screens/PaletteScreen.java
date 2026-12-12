@@ -42,7 +42,7 @@ public class PaletteScreen extends AbstractContainerScreen<PaletteMenu> {
     public void init(){
         super.init();
         inventoryLabelY = titleLabelY = -999;
-        physical = new PhysicalPalettePanel(menu, font, leftPos, topPos, this::sendSettings, this::focusCatalogSearch);
+        physical = new PhysicalPalettePanel(menu, font, leftPos, topPos, this::sendSettings, this::focusCatalogSearch, () -> catalogSearch.setValue(""));
         var hint = Compat.translatable("palette.wands.search_blocks");
         int textPadding = 4;
         catalogSearch = new EditBox(font, leftPos + PhysicalPalettePanel.SEARCH_LEFT + textPadding,

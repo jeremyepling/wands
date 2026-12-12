@@ -45,7 +45,9 @@ subtitle: Sample and save block combinations for building or painting.
 
 Hold a {item:wands:palette} in your main hand and right-click a block face to sample its color and generate swatches. Press {key:palette_menu} or right-click the air to open the current Palette.
 
-On an Automatic Palette, **Inventory** draws suggestions from usable blocks in your inventory, carried containers, and reachable networks linked to carried wands. **All Blocks** draws from the full block catalog and marks missing materials. **Similar** shows the automatic colors for the selected swatch first, then blocks closest to any of those tones. Select another swatch to change the color family. Use the search beside the tabs to filter the active tab. Click a block in any tab or drag it onto the outline at the end of the swatch row. Hover over a swatch to see its available count.
+A blank Palette shows all blocks. Pick your first swatch to see similar blocks, or select a different swatch to change the color family. Close matches from the automatic swatches appear first. Use the arrows to browse the remaining matches or search by block name. Click a block or drag it onto the outline at the end of the swatch row.
+
+Check **Inventory** to limit matches to usable blocks in your inventory, carried containers, and reachable storage networks linked to carried wands. On an Automatic Palette this also updates unedited suggestions for the sampled surface.
 
 The sparkle identifies an **Automatic** Palette. It keeps the last sample you chose, and its history lets you return to a recent sample. **Save as New Palette** creates a separate item with the chosen swatches and placement settings. Saved items show their swatch colors in the hotbar. Hover over a Palette in your inventory to see its blocks. Edit a saved Palette and choose **Save** to update it, or save a separate copy. Swatches are material choices. The wand still draws blocks from your supplies when building.
 

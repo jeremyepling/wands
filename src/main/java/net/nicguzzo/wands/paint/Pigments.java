@@ -46,6 +46,7 @@ public final class Pigments {
     private record Ramp(String name, List<Face> entries) {}
     private record Accent(PaintStyle style, Face reference, Ramp ramp) {}
     private static final double MAX_AUTOMATIC_TONE_SPAN = .20;
+    private static final double MAX_COLOR_DISTANCE_SQUARED = .08 * .08;
     private static final double GENERATED_TONE_STEP = .026;
     private static final Comparator<Face> TONES = Comparator.comparingDouble(Face::l).thenComparing(Face::id)
             .thenComparing(Face::texture);
@@ -175,31 +176,48 @@ public final class Pigments {
     /** The offered swatch for this measured face, including faces from existing personal palettes. */
     public static Face pickerFace(Face face) { return Holder.CATALOG.representatives.get(face); }
 
-    /** Start with the automatic swatches, then match additional textures to their closest tone. */
+    /** Start with the automatic swatches, then match textures across the selected tonal range. */
+    public static List<Face> similar(Face selected, Direction normal) {
+        return ranked(selected, normal, MAX_COLOR_DISTANCE_SQUARED);
+    }
+
     public static List<Face> nearest(Face selected, Direction normal, int count) {
-        if (selected == null || normal == null || count <= 0) return List.of();
+        if (count <= 0) return List.of();
+        return ranked(selected, normal, Double.POSITIVE_INFINITY).stream().limit(count).toList();
+    }
+
+    private static List<Face> ranked(Face selected, Direction normal, double maxDistance) {
+        if (selected == null || normal == null) return List.of();
         Face oriented = orient(selected, normal);
         Face current = pickerFace(oriented);
-        var family = colorFamily(oriented == null ? selected : oriented);
+        Face anchor = oriented == null ? selected : oriented;
+        var family = colorFamily(anchor);
         var swatches = new LinkedHashSet<Face>();
         for (Face tone : family) {
             Face representative = pickerFace(orient(tone, normal));
-            if (representative != null && !representative.equals(current)) swatches.add(representative);
+            if (representative != null && !representative.equals(current)
+                    && distanceToFamily(representative, anchor, family) <= maxDistance) swatches.add(representative);
         }
-        if (swatches.size() >= count) return swatches.stream().limit(count).toList();
 
         record Match(Face face, double distance) {}
         var alternatives = pickerFaces(normal).stream()
                 .filter(f -> !f.equals(current) && !swatches.contains(f))
-                .map(f -> new Match(f, distanceToFamily(f, family)))
+                .map(f -> new Match(f, distanceToFamily(f, anchor, family)))
+                .filter(match -> match.distance() <= maxDistance)
                 .sorted(Comparator.comparingDouble(Match::distance))
                 .map(Match::face);
-        return java.util.stream.Stream.concat(swatches.stream(), alternatives).limit(count).toList();
+        return java.util.stream.Stream.concat(swatches.stream(), alternatives).toList();
     }
 
-    private static double distanceToFamily(Face face, List<Face> family) {
+    private static double toneDistance(Face candidate, Face anchor, double lightness) {
+        return candidate.distance(lightness, anchor.a, anchor.b);
+    }
+
+    private static double distanceToFamily(Face face, Face anchor, List<Face> family) {
+        // Use the ramp's lightness levels, keeping the selected color just as in automatic generation.
+        // Otherwise a near match (e.g. a yellowish green for emerald) can pull in unrelated colors.
         double best = Double.POSITIVE_INFINITY;
-        for (Face tone : family) best = Math.min(best, face.distance(tone.l, tone.a, tone.b));
+        for (Face tone : family) best = Math.min(best, toneDistance(face, anchor, tone.l));
         return best;
     }
 
@@ -359,7 +377,7 @@ public final class Pigments {
                 double darkest = entries.get(0).l;
                 double lightest = entries.get(entries.size() - 1).l;
                 double span = Math.max(lightest, anchor.l) - Math.min(darkest, anchor.l);
-                if (nearest > .0064 || span > MAX_AUTOMATIC_TONE_SPAN
+                if (nearest > MAX_COLOR_DISTANCE_SQUARED || span > MAX_AUTOMATIC_TONE_SPAN
                         || anchor.l < darkest - .025 || anchor.l > lightest + .025) continue;
                 score = 2 * nearest + score / entries.size();
                 if (score < bestScore) { bestScore = score; best = candidate; }
@@ -380,7 +398,7 @@ public final class Pigments {
                         if ((f.l - anchor.l) * step <= 0 || Math.abs(f.l - anchor.l) > 4 * GENERATED_TONE_STEP
                                 || used.contains(f)
                                 || f.id.equals(anchor.id) && f.texture.equals(anchor.texture)) continue;
-                        double distance = f.distance(target, anchor.a, anchor.b);
+                        double distance = toneDistance(f, anchor, target);
                         if (distance < error) { error = distance; closest = f; }
                     }
                     if (closest != null) { result.add(closest); used.add(closest); }

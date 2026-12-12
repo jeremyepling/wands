@@ -31,12 +31,12 @@ final class PhysicalPalettePanel {
     private static final int OPTION_HEIGHT = 20;
     private static final int PATTERN_LEFT = 55, PATTERN_TOP = 7, PATTERN_WIDTH = 110;
     private static final int OPTIONS_TOP = PATTERN_TOP + BUTTON_HEIGHT + 1;
-    static final int SEARCH_LEFT = LEFT_EDGE, SEARCH_TOP = 62, SEARCH_WIDTH = 81;
+    static final int SEARCH_LEFT = LEFT_EDGE, SEARCH_TOP = 62, SEARCH_WIDTH = 180;
     static final int SEARCH_HEIGHT = 16;
-    private static final int TAB_TOP = 61, CATALOG_LEFT = 20, CATALOG_TOP = 85, PAGER_LEFT = 249;
+    private static final int INVENTORY_LEFT = 200, CATALOG_LEFT = 20, CATALOG_TOP = 85, PAGER_LEFT = 249;
     private static final int CATALOG_FRAME_TOP = 79, CATALOG_FRAME_BOTTOM = 163;
     private static final int CATALOG_COLUMNS = 12, PAGE_SIZE = CATALOG_COLUMNS * 4;
-    private static final int FOCUS_SEARCH = 199, TAB_ACTION = 200, CATALOG_PREV = 203, CATALOG_NEXT = 204, CATALOG_RESULT = 210;
+    private static final int FOCUS_SEARCH = 199, CATALOG_PREV = 203, CATALOG_NEXT = 204, CATALOG_RESULT = 210;
     private static final int INK = 0xff404040, WHITE = 0xffffffff, MISSING = 0xffa2413e;
     private static final RcId CHEST = RcId.withDefaultNamespace("textures/gui/container/generic_54.png");
     private static final RcId SEARCH = RcId.withDefaultNamespace("textures/gui/container/creative_inventory/tab_item_search.png");
@@ -44,28 +44,19 @@ final class PhysicalPalettePanel {
     private static final RcId BUTTON = RcId.withDefaultNamespace("widget/button");
     private static final RcId BUTTON_HOVERED = RcId.withDefaultNamespace("widget/button_highlighted");
     private static final RcId BUTTON_DISABLED = RcId.withDefaultNamespace("widget/button_disabled");
-    private static final RcId TAB_SELECTED = RcId.withDefaultNamespace("textures/gui/sprites/container/creative_inventory/tab_top_selected_2.png");
-    private static final RcId TAB_IDLE = RcId.withDefaultNamespace("textures/gui/sprites/container/creative_inventory/tab_top_unselected_2.png");
+    private static final RcId CHECKBOX = RcId.withDefaultNamespace("textures/gui/sprites/widget/checkbox.png");
+    private static final RcId CHECKBOX_HOVER = RcId.withDefaultNamespace("textures/gui/sprites/widget/checkbox_highlighted.png");
+    private static final RcId CHECKED = RcId.withDefaultNamespace("textures/gui/sprites/widget/checkbox_selected.png");
+    private static final RcId CHECKED_HOVER = RcId.withDefaultNamespace("textures/gui/sprites/widget/checkbox_selected_highlighted.png");
     //? } else {
     /*private static final RcId WIDGETS = RcId.withDefaultNamespace("textures/gui/widgets.png");
-    private static final RcId TABS = RcId.withDefaultNamespace("textures/gui/container/creative_inventory/tabs.png");
+    private static final RcId CHECKBOX = RcId.withDefaultNamespace("textures/gui/checkbox.png");
     *///? }
 
     private record Hit(int x, int y, int w, int h, int action, boolean swatch) {}
     private record Option(Component label, int action, boolean selected, Component help) {}
 
-    private enum SourceTab {
-        INVENTORY(97, 59, "inventory_tab"), ALL_BLOCKS(159, 59, "all_blocks"), SIMILAR(221, 51, "similar");
-
-        private final int left, width;
-        private final String label;
-
-        SourceTab(int left, int width, String label) {
-            this.left = left;
-            this.width = width;
-            this.label = label;
-        }
-    }
+    private record Choice(Item item, Pigments.Face face, int rank) {}
 
     private final List<Hit> hits = new ArrayList<>();
     private final PaletteMenu menu;
@@ -73,21 +64,19 @@ final class PhysicalPalettePanel {
     private final Font font;
     private final int x, y;
     private final IntConsumer send;
-    private final Runnable focusSearch;
+    private final Runnable focusSearch, clearSearch;
     private int mx, my;
     private List<Component> tooltip = List.of();
     private int dragFrom = -1;
     private Hit catalogPress;
     private boolean controlPressed;
     private boolean patternOpen;
-    private SourceTab tab = SourceTab.INVENTORY;
     private String query = "";
-    private List<Item> catalogResults = List.of();
-    private List<Pigments.Face> similarFaces = List.of();
-    private List<Integer> similarMatches = List.of();
+    private List<Choice> results = List.of();
+    private List<Pigments.Face> similarFaces;
     private int catalogPage;
 
-    PhysicalPalettePanel(PaletteMenu menu, Font font, int x, int y, IntConsumer send, Runnable focusSearch) {
+    PhysicalPalettePanel(PaletteMenu menu, Font font, int x, int y, IntConsumer send, Runnable focusSearch, Runnable clearSearch) {
         this.menu = menu;
         this.editor = menu.physical;
         this.font = font;
@@ -95,7 +84,7 @@ final class PhysicalPalettePanel {
         this.y = y;
         this.send = send;
         this.focusSearch = focusSearch;
-        tab = editor.inventorySource() ? SourceTab.INVENTORY : SourceTab.ALL_BLOCKS;
+        this.clearSearch = clearSearch;
         setQuery("");
     }
 
@@ -143,7 +132,7 @@ final class PhysicalPalettePanel {
         }
         if (catalogPress != null && !inside(catalogPress.x, catalogPress.y, catalogPress.w, catalogPress.h)) {
             int index = catalogPress.action - CATALOG_RESULT;
-            gui.item(catalogItem(index).getDefaultInstance(), mouseX - 8, mouseY - 8);
+            gui.item(results.get(index).item.getDefaultInstance(), mouseX - 8, mouseY - 8);
         } else if (!tooltip.isEmpty()) Compat.renderComponentTooltip(gui, font, tooltip, mouseX, mouseY);
     }
 
@@ -159,7 +148,7 @@ final class PhysicalPalettePanel {
 
         int missing = swatches(gui, entries);
         if (!entries.isEmpty()) swatchControls(gui, entries, mode);
-        sourceTabs(gui);
+        inventoryFilter(gui);
         catalog(gui);
 
         boolean canSaveOriginal = !editor.automatic || editor.source == null;
@@ -268,63 +257,49 @@ final class PhysicalPalettePanel {
                 : mode == PaletteMode.ORGANIC_PATCHES ? "weight_patches_help" : "weight_random_help");
     }
 
-    private void sourceTabs(GuiGraphicsExtractor gui) {
+    private void inventoryFilter(GuiGraphicsExtractor gui) {
         container(gui, LEFT_EDGE - 3, CATALOG_FRAME_TOP, RIGHT_EDGE - LEFT_EDGE + 6, CATALOG_FRAME_BOTTOM - CATALOG_FRAME_TOP);
-        for (SourceTab candidate : SourceTab.values()) {
-            var title = label(candidate.label);
-            boolean selected = candidate == tab;
-            int top = selected ? TAB_TOP : TAB_TOP + 2;
-            int height = CATALOG_FRAME_TOP - top + (selected ? 4 : 0);
-            boolean hovered = inside(candidate.left, top, candidate.width, height);
-            // Keep the Creative tab's caps intact as its center widens to fit a label.
-            //? if >= 1.21 {
-            var texture = selected ? TAB_SELECTED : TAB_IDLE;
-            int u = 0, v = 0, textureWidth = 26, textureHeight = 32;
-            //? } else {
-            /*var texture = TABS;
-            int u = 26, v = selected ? 32 : 0, textureWidth = 256, textureHeight = 256;
-            *///? }
-            tabStrip(gui, candidate, top, CATALOG_FRAME_TOP - top, texture, u, v, textureWidth, textureHeight);
-            if (selected) tabStrip(gui, candidate, CATALOG_FRAME_TOP, 4, texture, u, v + 28, textureWidth, textureHeight);
-            centeredText(gui, shorten(title, candidate.width - 8), candidate.left, top + 6, candidate.width, INK);
-            if (hovered) tooltip = List.of(title, label(candidate.label + "_help"));
-            hits.add(new Hit(candidate.left, top, candidate.width, height, TAB_ACTION + candidate.ordinal(), false));
-        }
-    }
-
-    private void tabStrip(GuiGraphicsExtractor gui, SourceTab tab, int top, int height,
-            RcId texture, int u, int v, int textureWidth, int textureHeight) {
-        int left = x + tab.left;
-        Compat.blitRegion(gui, texture, left, y + top, 4, height, u, v, 4, height, textureWidth, textureHeight);
-        Compat.blitRegion(gui, texture, left + 4, y + top, tab.width - 8, height,
-                u + 4, v, 18, height, textureWidth, textureHeight);
-        Compat.blitRegion(gui, texture, left + tab.width - 4, y + top, 4, height,
-                u + 22, v, 4, height, textureWidth, textureHeight);
+        boolean checked = editor.inventorySource();
+        boolean hovered = inside(INVENTORY_LEFT, SEARCH_TOP, RIGHT_EDGE - INVENTORY_LEFT, SEARCH_HEIGHT);
+        //? if >= 1.21 {
+        RcId texture = checked ? (hovered ? CHECKED_HOVER : CHECKED) : (hovered ? CHECKBOX_HOVER : CHECKBOX);
+        Compat.blitRegion(gui, texture, x + INVENTORY_LEFT, y + SEARCH_TOP, 16, 16, 0, 0, 20, 20, 20, 20);
+        //? } else {
+        /*Compat.blitRegion(gui, CHECKBOX, x + INVENTORY_LEFT, y + SEARCH_TOP, 16, 16,
+                hovered ? 20 : 0, checked ? 20 : 0, 20, 20, 64, 64);
+        *///? }
+        caption(gui, label("inventory"), INVENTORY_LEFT + 20, SEARCH_TOP + 4, RIGHT_EDGE - INVENTORY_LEFT - 20);
+        if (hovered) tooltip = List.of(label("inventory_help"));
+        hits.add(new Hit(INVENTORY_LEFT, SEARCH_TOP, RIGHT_EDGE - INVENTORY_LEFT, SEARCH_HEIGHT,
+                checked ? SOURCE_ALL_BLOCKS : SOURCE_INVENTORY, false));
     }
 
     void setQuery(String query) {
         this.query = query.strip().toLowerCase(Locale.ROOT).replace('_', ' ');
+        refreshCatalog();
+    }
+
+    private void refreshCatalog() {
         catalogPage = 0;
         catalogPress = null;
         hits.removeIf(hit -> hit.action >= CATALOG_PREV);
-        if (tab == SourceTab.SIMILAR) {
-            filterSimilar(editor.similar());
-            return;
+        var matches = new ArrayList<Choice>();
+        similarFaces = editor.swatches().isEmpty() ? null : editor.similar();
+        if (similarFaces == null) {
+            boolean stocked = editor.inventorySource();
+            for (Item item : PhysicalPaletteEditor.catalog()) {
+                if ((!stocked || editor.catalogCount(item) > 0) && matchesQuery(item))
+                    matches.add(new Choice(item, null, -1));
+            }
+        } else {
+            // Search and paging must preserve the server's unfiltered rank, including directional faces.
+            for (int rank = 0; rank < similarFaces.size(); rank++) {
+                var face = similarFaces.get(rank);
+                var item = Pigments.state(face).getBlock().asItem();
+                if (matchesQuery(item)) matches.add(new Choice(item, face, rank));
+            }
         }
-        catalogResults = PhysicalPaletteEditor.catalog().stream()
-                .filter(item -> tab == SourceTab.ALL_BLOCKS || editor.catalogCount(item) > 0)
-                .filter(this::matchesQuery).toList();
-    }
-
-    private void filterSimilar(List<Pigments.Face> faces) {
-        similarFaces = faces;
-        // Keep the ranked index used by the server, including when multiple faces share a block.
-        var matches = new ArrayList<Integer>();
-        for (int rank = 0; rank < faces.size(); rank++) {
-            if (matchesQuery(Pigments.state(faces.get(rank)).getBlock().asItem())) matches.add(rank);
-        }
-        similarMatches = matches;
-        catalogPage = 0;
+        results = matches;
     }
 
     private boolean matchesQuery(Item item) {
@@ -335,21 +310,15 @@ final class PhysicalPalettePanel {
     }
 
     private void catalog(GuiGraphicsExtractor gui) {
-        boolean similar = tab == SourceTab.SIMILAR;
-        if (similar) {
-            var choices = editor.similar();
-            if (similarFaces != choices) {
-                filterSimilar(choices);
-            }
-        }
-        int size = similar ? similarMatches.size() : catalogResults.size();
+        if (similarFaces != (editor.swatches().isEmpty() ? null : editor.similar())) refreshCatalog();
+        int size = results.size();
         int pages = Math.max(1, (size + PAGE_SIZE - 1) / PAGE_SIZE);
         button(gui, PAGER_LEFT, 100, 20, Compat.literal("↑"), CATALOG_PREV,
                 catalogPage > 0, label("previous_page"));
         button(gui, PAGER_LEFT, 122, 20, Compat.literal("↓"), CATALOG_NEXT,
                 catalogPage + 1 < pages, label("next_page"));
         if (size == 0) {
-            caption(gui, label(!query.isEmpty() ? "no_results" : similar ? "no_similar" : "no_stock"), CATALOG_LEFT,
+            caption(gui, label(!query.isEmpty() ? "no_results" : similarFaces != null ? "no_similar" : "no_stock"), CATALOG_LEFT,
                     CATALOG_TOP + 6, PAGER_LEFT - LEFT_EDGE - 4);
             return;
         }
@@ -358,9 +327,9 @@ final class PhysicalPalettePanel {
             int local = index - first;
             int px = CATALOG_LEFT + local % CATALOG_COLUMNS * 18;
             int py = CATALOG_TOP + local / CATALOG_COLUMNS * 18;
-            int result = similar ? similarMatches.get(index) : index;
-            var face = similar ? similarFaces.get(result) : null;
-            var item = catalogItem(result);
+            var result = results.get(index);
+            var face = result.face;
+            var item = result.item;
             var stack = item.getDefaultInstance();
             int count = editor.catalogCount(item);
             boolean hovered = inside(px, py, 18, 18);
@@ -369,12 +338,8 @@ final class PhysicalPalettePanel {
             if (hovered) fill(gui, px + 1, py + 1, px + 17, py + 17, 0x80ffffff);
             if (hovered) tooltip = List.of(stack.getHoverName(), label(count == 0 ? "missing" : "available", count)
                     .copy().withStyle(count == 0 ? ChatFormatting.RED : ChatFormatting.GREEN), label("add_choice"));
-            hits.add(new Hit(px, py, 18, 18, CATALOG_RESULT + result, false));
+            hits.add(new Hit(px, py, 18, 18, CATALOG_RESULT + index, false));
         }
-    }
-
-    private Item catalogItem(int index) {
-        return tab == SourceTab.SIMILAR ? Pigments.state(similarFaces.get(index)).getBlock().asItem() : catalogResults.get(index);
     }
 
     private Component patternLabel(PaletteMode mode) {
@@ -593,32 +558,32 @@ final class PhysicalPalettePanel {
             focusSearch.run();
             return;
         }
-        if (id >= TAB_ACTION && id < CATALOG_PREV) {
-            tab = SourceTab.values()[id - TAB_ACTION];
-            if (tab != SourceTab.SIMILAR) action(tab == SourceTab.INVENTORY ? SOURCE_INVENTORY : SOURCE_ALL_BLOCKS);
-            setQuery(query);
-            return;
-        }
         if (id == CATALOG_PREV || id == CATALOG_NEXT) {
             catalogPage += id == CATALOG_PREV ? -1 : 1;
             return;
         }
         if (id >= CATALOG_RESULT) {
             int index = id - CATALOG_RESULT;
-            if (tab == SourceTab.SIMILAR) {
-                if (index < similarFaces.size()) action(SIMILAR_RESULT + index);
-            } else if (index < catalogResults.size()) {
-                pickCatalogItem(catalogResults.get(index));
-            }
+            if (index >= results.size()) return;
+            var choice = results.get(index);
+            if (choice.face != null) pickCatalogItem(PaletteMenu.similarPick(choice.rank));
+            else pickCatalogItem(choice.item);
             return;
         }
-        if (editor.action(menu, menu.playerInventory.player, id)) send.accept(id);
+        if (editor.action(menu, menu.playerInventory.player, id)) {
+            send.accept(id);
+            if (id == SOURCE_INVENTORY || id == SOURCE_ALL_BLOCKS) refreshCatalog();
+        }
     }
 
     void pickCatalogItem(Item item) {
-        String itemId = BuiltInRegistries.ITEM.getKey(item).toString();
+        pickCatalogItem(BuiltInRegistries.ITEM.getKey(item).toString());
+    }
+
+    private void pickCatalogItem(String itemId) {
         if (menu.pickCatalogItem(menu.playerInventory.player, itemId)) {
             ClientNetworking.SendPaletteCatalogPick(menu.containerId, itemId);
+            clearSearch.run();
         }
     }
 }

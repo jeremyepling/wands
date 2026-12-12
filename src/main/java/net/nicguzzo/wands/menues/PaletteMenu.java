@@ -131,8 +131,22 @@ public class PaletteMenu extends AbstractContainerMenu {
         return changed;
     }
 
+    // Use the catalog packet for every page. Menu button IDs are also used by editor controls.
+    private static final String SIMILAR_PREFIX = "#similar:";
+
+    public static String similarPick(int index) { return SIMILAR_PREFIX + index; }
+
     public boolean pickCatalogItem(Player player, String itemId) {
-        if (player.containerMenu != this || !physical.pickCatalogItem(player, Compat.getItemById(itemId))) return false;
+        if (player.containerMenu != this || itemId == null) return false;
+        if (itemId.startsWith(SIMILAR_PREFIX)) {
+            int index;
+            try {
+                index = Integer.parseInt(itemId.substring(SIMILAR_PREFIX.length()));
+            } catch (NumberFormatException malformed) {
+                return false;
+            }
+            if (!physical.pickSimilar(player, index)) return false;
+        } else if (!physical.pickCatalogItem(player, Compat.getItemById(itemId))) return false;
         nextStockCheck = 0;
         return true;
     }
