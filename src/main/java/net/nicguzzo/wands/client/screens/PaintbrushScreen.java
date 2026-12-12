@@ -19,6 +19,7 @@ import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.networking.ClientNetworking;
 import net.nicguzzo.wands.paint.BrushMix;
 import net.nicguzzo.wands.paint.BrushMix.Pattern;
+import net.nicguzzo.wands.paint.BrushSuggestions;
 import net.nicguzzo.wands.paint.PaintSelection;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.PaintStyle;
@@ -93,7 +94,7 @@ public final class PaintbrushScreen extends Screen {
     private void rebuild(Map<Item, Integer> counts) {
         suggestions = new BrushSuggestions(minecraft.level, selection, sample, counts);
         suggest();
-        if (mix == null) mix = looks[1];
+        if (mix == null) mix = looks[0];
         if (editing >= 0) refreshChoices();
         preview(mix);
     }

@@ -209,6 +209,9 @@ public class WandsConfig {
     // Maximum server-authoritative Chalk and Paintbrush targeting distance in blocks (1–128).
     public int chalk_reach = 40;
 
+    // Maximum connected surface size, including surfaces added with middle-click.
+    public int paintbrush_surface_limit = 1000;
+
     //Client options
     public float wand_mode_display_x_pos = 100.0f;
     public float wand_mode_display_y_pos = 100.0f;

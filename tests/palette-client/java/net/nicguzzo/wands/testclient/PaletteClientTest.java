@@ -387,12 +387,22 @@ public final class PaletteClientTest implements ClientModInitializer {
         });
         step("right press on the stone bricks to lock the surface", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
         step("release use", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
-        waitFor("the server-confirmed stone brick lock", client -> PaintClient.locked() && PaintClient.selection().anchor().equals(sample));
-        step("record the frozen stone brick selection", client -> lockedCells = List.copyOf(PaintClient.selection().cells()));
+        waitFor("the server-confirmed stone brick lock and preview", client -> PaintClient.locked()
+                && PaintClient.selection().anchor().equals(sample) && !PaintClient.changes().isEmpty());
+        step("record the frozen stone brick selection and preview", client -> {
+            lockedCells = List.copyOf(PaintClient.selection().cells());
+            expectedPlan = Map.copyOf(PaintClient.changes());
+        });
         openBrushSidebar();
         waitFor("Patches to be the default brush pattern", client ->
                 ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.mix() != null
                         && screen.mix().pattern() == BrushMix.Pattern.PATCHES);
+        step("verify the fresh sidebar opens on Clean and preserves the preview", client -> {
+            var screen = (PaintbrushScreen) ClientInput.screen(client);
+            require(screen.mix().look() == 0, "The fresh sidebar must open with Clean selected");
+            require(!expectedPlan.isEmpty() && PaintClient.changes().equals(expectedPlan),
+                    "Opening the sidebar must preserve the nonempty stone brick preview");
+        });
         server("verify J opened no inventory menu and used no Palette", player ->
                 require(player.containerMenu == player.inventoryMenu
                                 && player.getInventory().countItem(Compat.getItemById("wands:palette")) == 0

@@ -120,6 +120,10 @@ public final class PaintMaterials {
 
     private PaintMaterials() {}
 
+    static boolean hasTextureWindow(ItemStack brush) {
+        return Compat.getTags(brush).contains(TEXTURE_WINDOW);
+    }
+
     public static int textureWindow(ItemStack brush) {
         return Math.max(1, Math.min(PigmentPalette.MAX_TONES, Compat.getInt(Compat.getTags(brush), TEXTURE_WINDOW).orElse(3)));
     }

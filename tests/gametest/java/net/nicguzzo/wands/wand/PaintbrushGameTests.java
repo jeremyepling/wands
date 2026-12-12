@@ -23,6 +23,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
+import net.nicguzzo.wands.chalk.ChalkService;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.config.WandsConfig;
 import net.nicguzzo.wands.items.PaintbrushItem;
@@ -43,7 +44,10 @@ public class PaintbrushGameTests implements FabricGameTest {
         int width = 12;
         int height = 24;
         int cap = 16;
+        int creativeSurfaceCap = 8;
+        int defaultSurfaceLimit = new WandsConfig().paintbrush_surface_limit;
         int originalLimit = WandsConfig.max_limit;
+        int originalSurfaceLimit = WandsMod.config.paintbrush_surface_limit;
         var doorway = base.east(5);
         var window = base.east(8).above(8);
         var source = Blocks.OAK_PLANKS.defaultBlockState();
@@ -58,8 +62,10 @@ public class PaintbrushGameTests implements FabricGameTest {
             }
         }
         WandsConfig.max_limit = cap;
+        WandsMod.config.paintbrush_surface_limit = defaultSurfaceLimit;
         ServerPlayer player = null;
         try {
+            test.assertTrue(defaultSurfaceLimit == 1000, "Creative Surface must default to a 1000-block limit");
             player = painter(test, 64);
             original.forEach(level::setBlockAndUpdate);
             var brush = player.getMainHandItem();
@@ -77,8 +83,27 @@ public class PaintbrushGameTests implements FabricGameTest {
             press(player, WandsMod.WandKeys.PAINT_CANCEL);
 
             player.setGameMode(GameType.CREATIVE);
+            WandsMod.config.paintbrush_surface_limit = creativeSurfaceCap;
+            var hit = PaintService.targetHit(player, ChalkService.range());
+            var cappedHover = PaintService.target(player, null, hit);
+            test.assertTrue(cappedHover != null && cappedHover.capped() && cappedHover.cells().size() == creativeSurfaceCap,
+                    "Creative Surface hover must stop at the configured surface limit and flag truncation");
+            press(player, WandsMod.WandKeys.PAINT_SELECT);
+            var cappedLock = wand.paintLock;
+            test.assertTrue(cappedLock != null && cappedLock.capped() && cappedLock.cells().equals(cappedHover.cells()),
+                    "Creative Surface selection must lock the same capped cells shown by hover");
+            press(player, WandsMod.WandKeys.PAINT_CANCEL);
+
+            WandsMod.config.paintbrush_surface_limit = defaultSurfaceLimit;
+            var fullHover = PaintService.target(player, null, hit);
+            test.assertTrue(fullHover != null && !fullHover.capped() && fullHover.cells().size() == wallBlocks,
+                    "Raising the Creative Surface limit must restore the full hover selection");
+
             for (boolean rectangle : new boolean[]{false, true}) {
-                if (rectangle) press(player, WandsMod.WandKeys.PAINT_MODE);
+                if (rectangle) {
+                    WandsMod.config.paintbrush_surface_limit = creativeSurfaceCap;
+                    press(player, WandsMod.WandKeys.PAINT_MODE);
+                }
                 aim(player, base);
                 press(player, WandsMod.WandKeys.PAINT_SELECT);
                 if (rectangle) {
@@ -109,6 +134,7 @@ public class PaintbrushGameTests implements FabricGameTest {
             test.succeed();
         } finally {
             WandsConfig.max_limit = originalLimit;
+            WandsMod.config.paintbrush_surface_limit = originalSurfaceLimit;
             original.keySet().forEach(pos -> level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState()));
             if (player != null) PlayerWand.remove_player(player);
         }
