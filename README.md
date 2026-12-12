@@ -107,15 +107,15 @@ Each mode supports 4 actions. Cycle with **H**:
 
 ### Paintbrush
 
-With the Paintbrush in your main hand, middle-click a block to sample it and open the brush sidebar. You can also right-click to select a surface first. While a selection is locked, middle-click adds another surface to it. Press **J** to see the combined selection with Clean, Worn or Rustic materials.
+With the Paintbrush in your main hand, middle-click a block to sample it and open the brush sidebar. You can also right-click to select a surface first. While a selection is locked, middle-click adds another surface to it. Press **J** to open the sidebar on your current preview.
 
-Opening **J** keeps the current world preview. When painting with an offhand material, a physical Palette or older brush settings, **Keep settings** saves scroll adjustments while retaining that source. Choose a look to switch to an editable brush mix. **Clean** uses the automatic matches. **Worn** and **Rustic** widen the contrast of the accent when close alternatives are available.
+**Original** follows right-click and scroll. **Darker** brings in the darker swatches sooner on the same patch shapes. The Paintbrush chooses colors from the surface or its saved mix. In Survival, blocks in your offhand can supply a stroke without choosing its colors.
 
 Click a material to preview replacements. Open **Patches** to choose Random, Vertical Gradient, Horizontal Gradient or Ground Weathering. Ground Weathering concentrates the variation and accent near outdoor terrain. **Shuffle** rearranges the current pattern while keeping your materials and intensity.
 
 Scroll over the build to adjust intensity, hold **Space** to compare the original, or drag outside the sidebar to look around. **Inventory** filters suggestions to available blocks and starts enabled in Survival.
 
-**Use mix** saves the settings on the brush. Right-click to paint the selection. **Reset** clears a saved mix. The physical Palette is optional and its editor remains available with **Shift+J**.
+**Use mix** saves the settings on the brush. Right-click to paint the selection. **Reset** clears a saved mix. Hold the Palette itself to open its separate editor.
 
 ### Palette
 

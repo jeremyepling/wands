@@ -8,7 +8,6 @@ import net.minecraft.world.item.Item;
 import net.nicguzzo.wands.compat.RcId;
 import net.nicguzzo.wands.chalk.ChalkService;
 import net.nicguzzo.wands.extrude.ExtrudeService;
-import net.nicguzzo.wands.paint.PaintMaterials;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.items.ChalkItem;
 import org.apache.logging.log4j.LogManager;
@@ -172,6 +171,7 @@ public class WandsMod {
     public static void process_palette(Player player, boolean mode, boolean rotate,int grad_h) {
 
         ItemStack item_stack = player.getMainHandItem();
+        if (PaintService.isBrush(item_stack)) return;
         ItemStack palette = null;
         if (player.containerMenu instanceof net.nicguzzo.wands.menues.PaletteMenu) return;
         if (!item_stack.isEmpty() && item_stack.getItem() instanceof PaletteItem) {
@@ -193,7 +193,6 @@ public class WandsMod {
                 PaletteItem.setGradientHeight(palette,grad_h);
             }
             if (player instanceof ServerPlayer serverPlayer) {
-                net.nicguzzo.wands.paint.PaintMaterials.savePaletteEdits(player, palette);
                 serverPlayer.inventoryMenu.broadcastChanges();
             }
         }
@@ -211,25 +210,7 @@ public class WandsMod {
             ItemStack brush = player.getMainHandItem();
             if (PaintService.isBrush(brush)) {
                 if (player.isSpectator() || !player.isAlive()) return;
-                switch (action) {
-                    case MENU, PALETTE_MENU -> net.nicguzzo.wands.menues.PaletteMenu.openForBrush(serverPlayer);
-                    case CLEAR -> PaintService.handle(serverPlayer, WandKeys.PAINT_CANCEL);
-                    case CYCLE_PALETTE -> PaintMaterials.cyclePalette(serverPlayer, brush);
-                    case PALETTE_MODE -> {
-                        ItemStack palette = PaintMaterials.palette(player, brush);
-                        if (!palette.isEmpty()) {
-                            PaletteItem.nextMode(palette);
-                            PaintMaterials.savePaletteEdits(player, palette);
-                            player.inventoryMenu.broadcastChanges();
-                        }
-                    }
-                    case UNDO -> { /* Uses the normal Creative undo history below. */ }
-                    default -> { return; }
-                }
-                if (action == WandKeys.CYCLE_PALETTE || action == WandKeys.PALETTE_MODE) {
-                    Wand wand = PlayerWand.get(player);
-                    if (wand != null) PaintService.rememberPreview(serverPlayer, wand);
-                }
+                if (action == WandKeys.CLEAR) PaintService.handle(serverPlayer, WandKeys.PAINT_CANCEL);
                 if (action != WandKeys.UNDO) return;
             }
             if (action == WandKeys.CHALK_CLOSE_TOGETHER || action == WandKeys.CHALK_CLOSE_SEPARATE) {

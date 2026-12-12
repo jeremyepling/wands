@@ -28,7 +28,9 @@ import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.WandsMod.WandKeys;
+import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.PaletteItem;
+import net.nicguzzo.wands.paint.BrushMix;
 import net.nicguzzo.wands.paint.ArchitecturalEffects;
 import net.nicguzzo.wands.paint.PaintMaterials;
 import net.nicguzzo.wands.paint.PaintSelection;
@@ -244,14 +246,47 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
             PaletteItem.setInventory(palette, chosen, level);
             PaletteItem.setMode(palette, PaletteItem.PaletteMode.VERTICAL_GRADIENT);
             player.setItemInHand(InteractionHand.OFF_HAND, palette);
-            var manual = PaintService.plan(player, lock);
+            var manual = new java.util.HashMap<BlockPos, BlockState>();
+            int[] weights = {chosen.getItem(0).getCount(), chosen.getItem(0).getCount() + 1};
+            for (var cell : lock.cells()) {
+                int index = PaintMaterials.gradientIndex(weights, cell, Direction.UP, first.getY(), first.getY() + height - 1, false);
+                manual.put(cell, Block.byItem(chosen.getItem(index).getItem()).defaultBlockState());
+            }
             var manualBands = gradientBands(manual, first, width, height, bricks);
             long dark = manual.values().stream().filter(state -> state.is(Blocks.POLISHED_DEEPSLATE)).count();
-            long light = manual.values().stream().filter(state -> state.is(Blocks.QUARTZ_BLOCK)).count();
-            test.assertTrue(manual.size() == width * height && dark + light == manual.size() && dark > 0 && light > 0
-                            && manualBands.meanSpan() > 0
-                            && (height == 3 ? manualBands.meanSpan() > bands.meanSpan() : dark > light && manualBands.interlockedRows() > 0),
-                    "Explicit gradients should preserve high-contrast small palettes and weighted, overlapping large transitions: " + manualBands);
+            test.assertTrue(manual.size() == width * height && dark > 0 && dark < manual.size()
+                            && (height == 3 ? manualBands.meanSpan() > bands.meanSpan()
+                                    : dark > manual.size() / 2 && manualBands.interlockedRows() > 0),
+                    "Independent Palette gradients should retain endpoint contrast and weighted transitions: " + manualBands);
+            test.assertTrue(gradient.equals(PaintService.plan(player, lock)),
+                    "An offhand Palette must not replace the automatic gradient");
+            var tags = Compat.getTags(brush);
+            String id = PaletteItem.getOrCreateId(palette);
+            tags.putString("PaintPalette", id);
+            tags.putString("PaintOffhandPalette", id);
+            tags.putBoolean("PaintExplicitPalette", true);
+            tags.putString("PaintSourceChoice", "palette");
+            var surfaces = new net.minecraft.nbt.CompoundTag();
+            surfaces.putString(Compat.getBlockId(bricks.getBlock()), id);
+            tags.put("PaintSurfacePalettes", surfaces);
+            var sample = new ItemStack(Items.QUARTZ_BLOCK);
+            tags.put("PaintMaterial", Compat.ItemStack_save(sample, level));
+            Compat.saveCustomData(brush, tags);
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            player.getInventory().setItem(12, palette);
+            test.assertTrue(gradient.equals(PaintService.plan(player, lock)),
+                    "Old material and Palette tags must not reactivate inventory Palettes or saved samples");
+            var shulker = new ItemStack(Items.SHULKER_BOX);
+            var slots = Compat.get_shulker_contents(shulker);
+            slots.set(4, palette);
+            Compat.set_shulker_contents(shulker, slots);
+            player.getInventory().setItem(12, shulker);
+            test.assertTrue(gradient.equals(PaintService.plan(player, lock)),
+                    "A legacy Palette reference must stay inactive inside a shulker");
+            player.setItemInHand(InteractionHand.OFF_HAND, sample);
+            test.assertTrue(gradient.equals(PaintService.plan(player, lock)),
+                    "Offhand blocks must supply stock without selecting a brush color");
+            player.getInventory().setItem(12, ItemStack.EMPTY);
             return new TonalSpans(simpleDrop, advancedDrop, bands.meanSpan());
         } finally {
             press(player, WandKeys.PAINT_CANCEL);
@@ -456,7 +491,7 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
         player.setGameMode(GameType.SURVIVAL);
         var brush = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "paintbrush"));
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(brush));
-        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.POLISHED_DEEPSLATE, 64));
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.SPRUCE_PLANKS, 64));
         player.getInventory().setItem(3, new ItemStack(Items.IRON_PICKAXE));
         player.giveExperiencePoints(100);
         try {
@@ -479,15 +514,23 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
             for (int x = 0; x < 12; x++) set(level, first.offset(x, 5, -1), Blocks.SPRUCE_PLANKS);
             var changed = PaintService.plan(player, wand.paintLock);
             test.assertFalse(changed.isEmpty(), "Adding an eave should make a nonempty refreshed Shadow");
+            var stock = changed.values().stream().collect(java.util.stream.Collectors.groupingBy(
+                    state -> state.getBlock().asItem(), java.util.stream.Collectors.counting()));
+            int slot = 9;
+            for (var entry : stock.entrySet()) {
+                player.getInventory().setItem(slot++, new ItemStack(entry.getKey(), entry.getValue().intValue()));
+            }
             WandsMod.process_keys(player, WandsMod.WandKeys.PAINT_CONFIRM.ordinal(), false, false);
             test.assertTrue(wand.paintLock != null && wand.paintExpected.equals(changed)
                             && player.getOffhandItem().getCount() == 64
+                            && stock.entrySet().stream().allMatch(e -> player.getInventory().countItem(e.getKey()) == e.getValue())
                             && player.getInventory().getItem(3).getDamageValue() == 0,
                     "An environmental edit must refresh and keep the lock without spending material or tool durability");
             test.assertTrue(changed.keySet().stream().allMatch(p -> level.getBlockState(p).is(Blocks.STONE_BRICKS)),
                     "The first confirmation after the edit must leave every changed cell untouched");
             WandsMod.process_keys(player, WandsMod.WandKeys.PAINT_CONFIRM.ordinal(), false, false);
-            test.assertTrue(wand.paintLock == null && player.getOffhandItem().getCount() == 64 - changed.size()
+            test.assertTrue(wand.paintLock == null && player.getOffhandItem().getCount() == 64
+                            && stock.keySet().stream().allMatch(item -> player.getInventory().countItem(item) == 0)
                             && changed.entrySet().stream().allMatch(e -> level.getBlockState(e.getKey()) == e.getValue()),
                     "A second confirmation must apply and debit exactly the re-previewed Shadow");
             test.succeed();
@@ -506,14 +549,11 @@ public class PaintbrushArchitectureGameTests implements FabricGameTest {
         PlayerWand.add_player(player);
         player.setGameMode(GameType.CREATIVE);
         var brush = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "paintbrush"));
-        var paletteItem = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", "palette"));
-        ItemStack palette = new ItemStack(paletteItem);
-        var tones = java.util.List.of(Blocks.POLISHED_DEEPSLATE, Blocks.STONE_BRICKS, Blocks.SMOOTH_STONE);
-        var slots = new SimpleContainer(tones.size());
-        for (int i = 0; i < tones.size(); i++) slots.setItem(i, new ItemStack(tones.get(i).asItem()));
-        PaletteItem.setInventory(palette, slots, level);
+        var mix = new BrushMix(Blocks.POLISHED_DEEPSLATE, Blocks.STONE_BRICKS, Blocks.SMOOTH_STONE,
+                1, 1, 431, BrushMix.Pattern.RANDOM);
+        var tones = mix.blocks();
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(brush));
-        player.setItemInHand(InteractionHand.OFF_HAND, palette);
+        PaintService.saveMix(player, mix, 100);
         try {
             wall(level, first, 6, 4);
             for (int x = 3; x < 6; x++) {

@@ -1,6 +1,7 @@
 package net.nicguzzo.wands.items;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -287,6 +288,15 @@ public class PaletteItem extends Item {
     }
 
     /** Open the palette menu for the player, checking mainhand then offhand. Returns true if a palette was found. */
+    public static Component gradientCaption(ItemStack palette, List<ItemStack> entries, Direction face) {
+        if (entries.isEmpty()) return Compat.literal("");
+        boolean reverse = PaletteItem.reversed(palette);
+        var axis = net.nicguzzo.wands.paint.PaintMaterials.gradientAxis(face, PaletteItem.horizontal(palette));
+        return Compat.translatable("palette.wands.direction." + axis.getSerializedName()).append(" · ")
+                .append(entries.get(reverse ? entries.size()-1 : 0).getHoverName()).append(" → ")
+                .append(entries.get(reverse ? 0 : entries.size()-1).getHoverName());
+    }
+
     public static boolean openPaletteMenu(Player player) {
         ItemStack main = player.getMainHandItem();
         ItemStack off = player.getOffhandItem();

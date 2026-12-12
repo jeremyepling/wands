@@ -7,12 +7,11 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.nicguzzo.wands.paint.BlockCatalog;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerPlayer;
-import net.nicguzzo.wands.paint.PaintMaterials.PaletteLocation;
-import net.nicguzzo.wands.paint.PaintService;
-import net.nicguzzo.wands.wand.PlayerWand;
+import net.nicguzzo.wands.utils.WandUtils;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
@@ -58,10 +57,31 @@ public final class PhysicalPaletteEditor {
     private List<Face> suggestions = List.of();
     private final Map<Item, Integer> catalogStock;
 
-    private static class BlockCatalog {
-        private static final List<Item> ITEMS = java.util.stream.StreamSupport.stream(BuiltInRegistries.ITEM.spliterator(), false)
-                .filter(BlockItem.class::isInstance)
-                .sorted(java.util.Comparator.comparing(item -> BuiltInRegistries.ITEM.getKey(item).toString())).toList();
+    private record PaletteLocation(int slot, int nestedSlot, ItemStack stack) {
+        public ItemStack holder(Player player) {
+            return slot < 0 ? player.getOffhandItem() : player.getInventory().getItem(slot);
+        }
+
+        public static PaletteLocation at(Player player, int slot, int nestedSlot) {
+            if (slot < -1 || slot >= 36 || nestedSlot < -1) return null;
+            ItemStack parent = slot < 0 ? player.getOffhandItem() : player.getInventory().getItem(slot);
+            ItemStack stack = parent;
+            if (nestedSlot >= 0) {
+                if (!WandUtils.is_shulker(parent)) return null;
+                var contents = Compat.get_shulker_contents(parent);
+                if (nestedSlot >= contents.size()) return null;
+                stack = contents.get(nestedSlot);
+            }
+            return stack.getItem() instanceof PaletteItem ? new PaletteLocation(slot, nestedSlot, stack) : null;
+        }
+
+        public void save(Player player) {
+            if (nestedSlot < 0) return;
+            ItemStack shulker = holder(player);
+            var contents = Compat.get_shulker_contents(shulker);
+            contents.set(nestedSlot, stack);
+            Compat.set_shulker_contents(shulker, contents);
+        }
     }
 
     public static List<Item> catalog() { return BlockCatalog.ITEMS; }
@@ -207,8 +227,6 @@ public final class PhysicalPaletteEditor {
         if (location.nestedSlot() >= 0) expectedNested = held.copy();
         player.getInventory().setChanged();
         player.inventoryMenu.broadcastChanges();
-        var wand = PlayerWand.get(player);
-        if (wand != null && wand.paintLock != null) PaintService.rememberPreview(player, wand);
     }
     public int catalogCount(Item item) { return catalogStock.getOrDefault(item, 0); }
     public List<ItemStack> swatches() { return Collections.unmodifiableList(entries); }

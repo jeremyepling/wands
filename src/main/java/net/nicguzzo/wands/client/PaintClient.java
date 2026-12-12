@@ -49,13 +49,10 @@ public final class PaintClient {
     private static BlockPos pendingQueryPos, queriedMissPos;
     private static Direction pendingQueryFace, queriedMissFace;
     private static boolean onRemembered, usingRemembered;
-    private static ItemStack previewBrush = ItemStack.EMPTY, previewOffhand = ItemStack.EMPTY, previewPalette = ItemStack.EMPTY;
-    private static ItemStack lastDraft = ItemStack.EMPTY, wallDraft = ItemStack.EMPTY;
     private static Map<BlockPos, BlockState> changes = Map.of();
     private static Component shortage;
-    private static PaintMaterials.Selection material;
+    private static ItemStack previewBrush = ItemStack.EMPTY;
     private static ArchitecturalEffects.Analysis geometry;
-    private static boolean palette, automatic;
     private static String automaticName = "";
     private static PaintStyle style = PaintStyle.TEXTURE;
     private static Object level;
@@ -106,10 +103,6 @@ public final class PaintClient {
             openAfterSelection = pending = true;
             WandKeys select = sample != null ? WandKeys.PAINT_SAMPLE : corner == null ? WandKeys.PAINT_RECALL : WandKeys.PAINT_SELECT;
             ChalkClient.sendAim(mc.player, select, false, false);
-            return;
-        }
-        if (!wallDraft.isEmpty()) {
-            Compat.displayClientMessage(mc.player, Compat.translatable("brush.wands.draft"), true);
             return;
         }
         sidebar = new PaintbrushScreen(lock, slot, mc.player, sample, previewMix, changes);
@@ -203,9 +196,10 @@ public final class PaintClient {
         memoryQueryTimeout = 0;
         pendingQueryPos = queriedMissPos = null;
         pendingQueryFace = queriedMissFace = null;
-        previewBrush = previewOffhand = previewPalette = lastDraft = wallDraft = ItemStack.EMPTY;
+        previewBrush = ItemStack.EMPTY;
         level = null;
-        material = null;
+        automaticName = "";
+        style = PaintStyle.TEXTURE;
         geometry = null;
         slot = -1;
         lastHit = null;
@@ -265,7 +259,6 @@ public final class PaintClient {
     private static void update(Minecraft mc, boolean force) {
         ItemStack brush = mc.player.getMainHandItem();
         if (pending) return;
-        ItemStack draft = wallDraft;
         if (lock == null) {
             BlockHitResult hit = PaintService.targetHit(mc.player, ChalkClient.targetingRange());
             BlockPos point = hit == null ? null : hit.getBlockPos();
@@ -292,46 +285,32 @@ public final class PaintClient {
             usingRemembered = reuse;
             lastHit = point;
             lastFace = face;
-        } else if (!force && draft == lastDraft && mc.level.getGameTime() < refresh
-                && Compat.is_same_with_components(previewBrush, brush)
-                && Compat.is_same_with_components(previewOffhand, mc.player.getOffhandItem())) {
+        } else if (!force && mc.level.getGameTime() < refresh
+                && Compat.is_same_with_components(previewBrush, brush)) {
             return;
         }
-        lastDraft = draft;
         refresh = mc.level.getGameTime() + 4;
-        ItemStack offhand = mc.player.getOffhandItem();
         PaintSelection selected = selection();
-        var surface = selected == null ? null : selected.anchorState();
-        ItemStack currentPalette = draft.isEmpty() ? PaintMaterials.palette(mc.player, brush, surface) : draft;
-        BrushMix mix = draft.isEmpty() ? BrushMix.read(brush) : null;
+        BrushMix mix = BrushMix.read(brush);
         boolean groundMix = mix != null && mix.pattern() == BrushMix.Pattern.GROUND;
-        PaintStyle nextStyle = mix == null ? PaintStyle.current(brush, currentPalette) : groundMix ? PaintStyle.GROUND : PaintStyle.TEXTURE;
+        PaintStyle nextStyle = mix == null ? PaintStyle.current(brush) : groundMix ? PaintStyle.GROUND : PaintStyle.TEXTURE;
         boolean observesGeometry = locked() && (groundMix || nextStyle.usesGeometry(lock.face()));
         boolean geometryCurrent = !observesGeometry
                 || geometry != null && geometry.matches(mc.level, lock, nextStyle, nextStyle.reach(brush));
         if (locked() && !force && Compat.is_same_with_components(previewBrush, brush)
-                && Compat.is_same_with_components(previewOffhand, offhand)
-                && Compat.is_same_with_components(previewPalette, currentPalette) && geometryCurrent) {
+                && geometryCurrent) {
             shortage = changes.isEmpty() ? null : PaintService.shortage(mc.player, changes);
             return;
         }
-        if (locked()) {
-            previewBrush = brush.copy();
-            previewOffhand = offhand.copy();
-        }
-        previewPalette = currentPalette.copy();
+        if (locked()) previewBrush = brush.copy();
         style = nextStyle;
-        boolean simple = style.simple(brush);
-        material = PaintMaterials.resolve(mc.player, brush, surface);
-        automatic = draft.isEmpty() && PaintService.automatic(mc.player, brush, selected);
-        palette = !simple && !currentPalette.isEmpty();
-        automaticName = !simple && selected != null && automatic
+        automaticName = !style.simple(brush) && selected != null && mix == null
                 ? net.nicguzzo.wands.paint.Pigments.paletteName(selected.anchorState(), selected.face(), style) : "";
         if (!observesGeometry) geometry = null;
         else if (!geometryCurrent) {
             geometry = ArchitecturalEffects.analyze(mc.level, selected, style, style.reach(brush));
         }
-        var preview = PaintService.preview(mc.player, lock, geometry, draft, brush);
+        var preview = PaintService.preview(mc.player, lock, geometry, brush);
         previewMix = preview.mix();
         changes = preview.changes();
         PaintTerrain.update(changes, lock);
@@ -380,8 +359,6 @@ public final class PaintClient {
         if (update == null) return;
         corner = update.corner();
         lock = update.lock();
-        wallDraft = lock == null ? ItemStack.EMPTY : Compat.getCompound(data, PaintService.DRAFT_KEY)
-                .flatMap(tag -> Compat.ItemStack_read(tag, mc.level)).orElse(ItemStack.EMPTY);
         pending = false;
         update(mc, true);
         if (openAfterSelection) {
@@ -397,7 +374,7 @@ public final class PaintClient {
         if (!locked() && !onRemembered && mc.player.isShiftKeyDown() && mc.hitResult instanceof BlockHitResult hit
                 && net.nicguzzo.wands.compat.RefinedStorage.bind(new net.minecraft.world.item.context.UseOnContext(
                         mc.player, net.minecraft.world.InteractionHand.MAIN_HAND, hit))) return false;
-        if (!wallDraft.isEmpty() || pending || (used && mc.options.keyUse.isDown())) return true;
+        if (pending || (used && mc.options.keyUse.isDown())) return true;
         used = mc.options.keyUse.isDown();
         if (suppressHover) refresh = 0;
         suppressHover = false;
@@ -464,7 +441,6 @@ public final class PaintClient {
             case MODE, CLEAR -> {
                 SELECTION_SYNC.reset();
                 corner = lock = hover = null;
-                wallDraft = ItemStack.EMPTY;
                 changes = Map.of();
                 PaintTerrain.update(changes, lock);
                 shortage = null;
@@ -473,14 +449,12 @@ public final class PaintClient {
                 else send(Compat.hasShiftDown() ? WandKeys.PAINT_MATCH : WandKeys.PAINT_MODE);
             }
             case PALETTE_MENU -> {
-                if (Compat.hasShiftDown()) ChalkClient.sendAim(mc.player, key, true, false);
-                else {
+                if (!Compat.hasShiftDown()) {
                     sample = null;
                     openSidebar(mc);
                 }
             }
             case UNDO -> ClientNetworking.SendKbPacket(key.ordinal(), Compat.hasShiftDown(), Compat.hasAltDown());
-            case MENU, CYCLE_PALETTE, PALETTE_MODE -> send(key);
             default -> {}
         }
         return true;
@@ -492,19 +466,13 @@ public final class PaintClient {
         if (sidebar != null) return true;
         if (WandsMod.config.hud_mode == HudMode.OFF) return true;
         ItemStack brush = mc.player.getMainHandItem();
-        if (wallDraft.isEmpty() && BrushMix.read(brush) != null) {
+        if (BrushMix.read(brush) != null) {
             controls(gui, mc, locked() ? "apply_mix" : corner != null ? "opposite" : "select");
             if (shortage != null) draw(gui, mc, shortage, mc.getWindow().getGuiScaledHeight() - 71, WARNING);
             return true;
         }
-        if (material == null) update(mc, true);
-        if (material == null) return true;
         boolean rectangle = PaintService.rectangle(brush);
         int y = mc.getWindow().getGuiScaledHeight() - 71;
-        if (locked() && !wallDraft.isEmpty()) {
-            controls(gui, mc, lockedAction(brush));
-            return true;
-        }
         if (style.simple(brush)) {
             simpleHud(gui, mc, brush, rectangle, y);
             return true;
@@ -513,11 +481,11 @@ public final class PaintClient {
                 : onRemembered ? "reuse" : corner != null ? "opposite" : rectangle ? "corner" : "select";
         controls(gui, mc, hint);
         if (shortage != null) { y -= 11; draw(gui, mc, shortage, y, WARNING); }
-        if (material.isEmpty() && automaticName.isEmpty()) {
+        if (automaticName.isEmpty()) {
             y -= 11;
-            draw(gui, mc, Compat.translatable(automatic ? "paint.wands.pigment.aim" : "paint.wands.choose"), y, TEXT);
+            draw(gui, mc, Compat.translatable("paint.wands.pigment.aim"), y, TEXT);
         }
-        if (style == PaintStyle.ORGANIC_BLEND || !material.isEmpty() || !automaticName.isEmpty()) {
+        if (style == PaintStyle.ORGANIC_BLEND || !automaticName.isEmpty()) {
             y -= 11;
             Component settings;
             if (style == PaintStyle.ORGANIC_BLEND) {
@@ -526,10 +494,8 @@ public final class PaintClient {
                 String key = style.name().toLowerCase(Locale.ROOT);
                 settings = Compat.translatable("paint.wands." + key, style.reach(brush), style.strength(brush));
             } else if (!automaticName.isEmpty()) {
-                settings = Compat.translatable("paint.wands.material", automaticName, material.distribution().label(), PaintService.intensity(brush));
-            } else settings = palette ? Compat.translatable("paint.wands.material", material.name(),
-                    net.nicguzzo.wands.items.PaletteItem.getMode(previewPalette).label(), PaintService.intensity(brush))
-                    : Compat.translatable("paint.wands.intensity", PaintService.intensity(brush));
+                settings = Compat.translatable("paint.wands.material", automaticName, PaintMaterials.distribution(brush).label(), PaintService.intensity(brush));
+            } else settings = Compat.translatable("paint.wands.intensity", PaintService.intensity(brush));
             draw(gui, mc, settings, y, TEXT);
         }
         Component mode = Compat.translatable(rectangle ? "paint.wands.rectangle" : "paint.wands.surface");
@@ -543,14 +509,7 @@ public final class PaintClient {
                 int height = 1 + Math.abs(normal == Direction.Axis.Y ? a.getZ() - b.getZ() : a.getY() - b.getY());
                 title = Compat.translatable("paint.wands.dimensions", mode, width, height);
             }
-            ItemStack source = previewPalette;
-            boolean savedGradient = style == PaintStyle.GRADIENT && source.getItem() instanceof net.nicguzzo.wands.items.PaletteItem
-                    && !material.entries().isEmpty();
-            if (savedGradient) {
-                y -= 11;
-                draw(gui, mc, PaintMaterials.gradientCaption(source, material.entries(), selected.face()), y, TEXT);
-            }
-            if (!savedGradient && style.requiresWall() && selected.face().getAxis() == Direction.Axis.Y) {
+            if (style.requiresWall() && selected.face().getAxis() == Direction.Axis.Y) {
                 y -= 11;
                 draw(gui, mc, Compat.translatable(style.architectural() ? "paint.wands.effect_wall" : "paint.wands.gradient_wall"), y, WARNING);
             } else if (selected.capped()) {
@@ -575,11 +534,6 @@ public final class PaintClient {
     public static HudSnapshot hudSnapshot(Minecraft mc) {
         if (!equipped(mc) || WandsMod.config.hud_mode == HudMode.OFF) return new HudSnapshot(List.of(), List.of());
         ItemStack brush = mc.player.getMainHandItem();
-        if (material == null) update(mc, true);
-        if (material == null) return new HudSnapshot(List.of(), List.of());
-        if (locked() && !wallDraft.isEmpty()) {
-            return new HudSnapshot(List.of(), controlLabels(controlRows(mc, lockedAction(brush))));
-        }
         if (style.simple(brush)) {
             SimpleHudPlan plan = planSimpleHud(brush, PaintService.rectangle(brush));
             List<String> center = plan.center().stream().map(line -> line.text().getString()).toList();
@@ -618,8 +572,6 @@ public final class PaintClient {
         } else if (selected != null && style.requiresWall() && selected.face().getAxis() == Direction.Axis.Y) {
             warning = "effect_wall";
             hint = null;
-        } else if (!ground && material.isEmpty() && !automatic) {
-            hint = "choose";
         } else if (selected == null && corner == null) {
             hint = style.requiresWall() ? "effect_wall" : null;
         } else if (style.architectural() && geometry != null && !geometry.hasInfluence()) {
@@ -630,7 +582,7 @@ public final class PaintClient {
             if (locked()) hint = ground ? "apply_ground" : "apply_amount";
             else hint = corner != null ? "opposite" : rectangle ? "corner" : "select";
         }
-        boolean centeredHint = "choose".equals(hint) || "effect_wall".equals(hint);
+        boolean centeredHint = "effect_wall".equals(hint);
         if (centeredHint) {
             lines.add(new SimpleHudLine(Compat.translatable("paint.wands." + hint), 0, TEXT));
         }
@@ -671,9 +623,7 @@ public final class PaintClient {
                     }
                     rows.add(new WandsModClient.HudHint(label, scroll, null, ""));
                     if (blend || effect) rows.add(control(blend ? "blend" : "strength", "Shift+" + scroll));
-                    if (wallDraft.isEmpty()) {
-                        rows.add(mouseControl(action.equals("apply_ground") ? "weather" : "paint", mc.options.keyUse, "", ""));
-                    }
+                    rows.add(mouseControl(action.equals("apply_ground") ? "weather" : "paint", mc.options.keyUse, "", ""));
                 }
                 case "reuse" -> {
                     rows.add(mouseControl("reuse", mc.options.keyUse, "", ""));
@@ -684,7 +634,6 @@ public final class PaintClient {
         }
         rows.add(control("looks", WandsModClient.getKeyName(WandKeys.PALETTE_MENU)));
         rows.add(mouseControl(locked() ? "add_surface" : "sample", mc.options.keyPickItem, "", ""));
-        rows.add(control("palette", "Shift+" + WandsModClient.getKeyName(WandKeys.PALETTE_MENU)));
         if (locked() || corner != null) rows.add(new WandsModClient.HudHint(Compat.translatable("wands.hud.clear").getString(),
                 WandsModClient.getKeyName(WandKeys.CLEAR), null, ""));
         return rows;

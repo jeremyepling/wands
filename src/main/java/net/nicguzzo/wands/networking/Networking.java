@@ -36,7 +36,7 @@ import net.nicguzzo.wands.items.BlueprintItem;
 import net.nicguzzo.wands.items.WandItem;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.BrushMix;
-import net.nicguzzo.wands.menues.PhysicalPaletteEditor;
+import net.nicguzzo.wands.paint.BlockCatalog;
 import net.nicguzzo.wands.menues.BlueprintMenu;
 import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.utils.WandUtils;
@@ -65,6 +65,7 @@ public class Networking {
     static final int MIX_CHOICES = 9;
     // Preserve the original Patches packet values, including the unchanged-intensity sentinel.
     static final int CHOICES_PER_PATTERN = MIX_CHOICES * 102;
+    static final int CHOICES_PER_TONE = CHOICES_PER_PATTERN * BrushMix.Pattern.values().length;
     static final String BRUSH_STOCK_KEY = "BrushMaterialStock";
     static final int MAX_ITEM_ID_LENGTH = 32767;
     static public RcId WAND_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "wand_packet");
@@ -637,7 +638,7 @@ public class Networking {
         if (slot < 0 || slot >= 9 || player.getInventory().getItem(slot) != brush || !PaintService.isBrush(brush)
                 || !player.isAlive() || player.isSpectator() || player.containerMenu != player.inventoryMenu) return;
         if (choice == REQUEST_BRUSH_STOCK) {
-            var stock = InventoryManager.availableMaterials(player, brush, PhysicalPaletteEditor.catalog(), Integer.MAX_VALUE);
+            var stock = InventoryManager.availableMaterials(player, brush, BlockCatalog.ITEMS, Integer.MAX_VALUE);
             CompoundTag response = new CompoundTag();
             response.putInt("Request", seed);
             response.putIntArray(BRUSH_STOCK_KEY, stock.entrySet().stream().filter(entry -> entry.getValue() > 0)
@@ -645,16 +646,18 @@ public class Networking {
                     .toArray());
             SendPlayerData(player, response);
         } else if (choice == SAVE_BRUSH_SCROLL) {
-            PaintService.saveScroll(player, seed);
+            PaintService.saveScroll(player, seed, main == 1);
         } else if (choice == CLEAR_BRUSH_MIX) {
             PaintService.saveMix(player, null);
-        } else if (choice >= 0 && choice < CHOICES_PER_PATTERN * BrushMix.Pattern.values().length) {
+        } else if (choice >= 0 && choice < 2 * CHOICES_PER_TONE) {
+            boolean darker = choice >= CHOICES_PER_TONE;
+            choice %= CHOICES_PER_TONE;
             BrushMix.Pattern pattern = BrushMix.Pattern.values()[choice / CHOICES_PER_PATTERN];
             choice %= CHOICES_PER_PATTERN;
             int mixChoice = choice % MIX_CHOICES;
             BrushMix mix = new BrushMix(BuiltInRegistries.BLOCK.byId(main), BuiltInRegistries.BLOCK.byId(variation),
                     BuiltInRegistries.BLOCK.byId(accent), mixChoice / 3, mixChoice % 3, seed);
-            PaintService.saveMix(player, mix.withPattern(pattern), choice / MIX_CHOICES - 1);
+            PaintService.saveMix(player, mix.withPattern(pattern), choice / MIX_CHOICES - 1, darker);
         }
     }
 

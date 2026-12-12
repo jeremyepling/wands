@@ -35,6 +35,7 @@ import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.paint.ArchitecturalEffects;
+import net.nicguzzo.wands.paint.BrushMix;
 import net.nicguzzo.wands.paint.OrganicBlendGameTests;
 import net.nicguzzo.wands.paint.PaintMaterials;
 import net.nicguzzo.wands.paint.PaintMemory;
@@ -42,6 +43,7 @@ import net.nicguzzo.wands.paint.PaintSelection;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.PaintStyle;
 import net.nicguzzo.wands.paint.PigmentAtlas;
+import net.nicguzzo.wands.paint.TonalPalette;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -57,14 +59,9 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
         var level = test.getLevel();
         var first = test.absolutePos(new BlockPos(1, 173, 1));
         try {
-            var grid = new SimpleContainer(54);
-            grid.setItem(0, new ItemStack(Items.BRICKS));
-            grid.setItem(1, new ItemStack(Items.CALCITE));
-            var palette = item("palette");
-            PaletteItem.setInventory(palette, grid, level);
-            PaletteItem.setMode(palette, PaletteItem.PaletteMode.VERTICAL_GRADIENT);
-            PaletteItem.setHorizontal(palette, true);
-            player.setItemInHand(InteractionHand.OFF_HAND, palette);
+            var gradient = new BrushMix(Blocks.BRICKS, Blocks.ANDESITE, Blocks.CALCITE, 1, 1, 0, BrushMix.Pattern.HORIZONTAL);
+            var reverse = new BrushMix(Blocks.CALCITE, Blocks.ANDESITE, Blocks.BRICKS, 1, 1, 0, BrushMix.Pattern.HORIZONTAL);
+            PaintService.saveMix(player, gradient);
             var brush = player.getMainHandItem();
             for (int x = 0; x < 15; x++) for (int z = 0; z < 5; z++)
                 level.setBlockAndUpdate(first.offset(x, 0, z), Blocks.STONE.defaultBlockState());
@@ -76,21 +73,21 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             test.assertTrue(preview != null && preview.face() == Direction.UP && preview.cells().size() == 75,
                     "Expected the full exposed 15 by 5 floor with the crosshair on its center");
             var freshForward = PaintService.plan(player, preview);
-            PaletteItem.setReverse(palette, true);
+            PaintService.saveMix(player, reverse);
             var freshReverse = PaintService.plan(player, preview);
             test.assertTrue(!freshForward.isEmpty() && freshForward.keySet().equals(freshReverse.keySet())
                             && !freshForward.equals(freshReverse),
                     "A fresh brush must preview both gradient directions on the same affected cells");
-            PaletteItem.setReverse(palette, false);
+            PaintService.saveMix(player, gradient);
             // An old Paintbrush can still carry a pattern from its former editor.
             PaintMaterials.setDistribution(brush, PaintMaterials.Distribution.RANDOM);
             for (int i = 0; i < 20; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
-            test.assertTrue(PaintService.intensity(brush) == 100, "Expected full Gradient intensity");
+            test.assertTrue(PaintStyle.TEXTURE.amount(brush, preview) == 100, "Expected full Gradient intensity");
             var forward = PaintService.plan(player, preview);
-            PaletteItem.setReverse(palette, true);
+            PaintService.saveMix(player, reverse);
             var before = PaintService.plan(player, preview);
             test.assertTrue(forward.size() == 75 && before.size() == 75,
-                    "The Palette's horizontal Gradient must cover the full floor in either direction");
+                    "The brush's horizontal Gradient must cover the full floor in either direction");
             test.assertTrue(freshForward.entrySet().stream().allMatch(e -> forward.get(e.getKey()) == e.getValue())
                             && freshReverse.entrySet().stream().allMatch(e -> before.get(e.getKey()) == e.getValue()),
                     "Increasing coverage on an old brush must retain both directions from the fresh brush preview");
@@ -100,7 +97,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
                 test.assertTrue(forward.get(left) != null && forward.get(right) != null
                                 && forward.get(left) != forward.get(right)
                                 && before.get(left) == forward.get(right) && before.get(right) == forward.get(left),
-                        "Reversing the Palette should swap the two tones at the far ends of each floor row");
+                        "Reversing the brush mix should swap the two tones at the far ends of each floor row");
             }
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             var lock = PlayerWand.get(player).paintLock;
@@ -187,9 +184,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             for (int x = 0; x <= 4; x++) level.setBlockAndUpdate(first.east(x), Blocks.STONE_BRICKS.defaultBlockState());
             level.setBlockAndUpdate(middle, Blocks.COBBLESTONE.defaultBlockState());
             level.setBlockAndUpdate(beam, beamState);
-            var palette = item("palette");
-            swatch(level, palette, new ItemStack(Items.COBBLESTONE));
-            player.setItemInHand(InteractionHand.OFF_HAND, palette);
+            solidMix(player, Blocks.COBBLESTONE);
             aim(player, first);
             for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
@@ -205,17 +200,17 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
                             && !frozen.cells().contains(beam) && !frozen.cells().contains(far)
                             && frozen.original(middle) == Blocks.COBBLESTONE
                             && frozen.equals(PaintSelection.decode(frozen.encode())),
-                    "The palette swatch should connect the wall up to the beam and sync its original material");
+                    "The brush mix should connect the wall up to the beam and sync its original material");
 
             // Even another accepted material represents a subsequent edit at this exact position.
             level.setBlockAndUpdate(middle, Blocks.STONE_BRICKS.defaultBlockState());
-            swatch(level, palette, new ItemStack(Items.ANDESITE));
+            solidMix(player, Blocks.ANDESITE);
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
             test.assertTrue(level.getBlockState(first).is(Blocks.ANDESITE)
                             && level.getBlockState(first.east(2)).is(Blocks.ANDESITE)
                             && level.getBlockState(middle).is(Blocks.STONE_BRICKS)
                             && level.getBlockState(beam) == beamState && level.getBlockState(far).is(Blocks.STONE_BRICKS),
-                    "The new palette should paint the still-valid frozen cells and preserve the edit and beam");
+                    "The new mix should paint the still-valid frozen cells and preserve the edit and beam");
 
             aim(player, middle);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
@@ -225,12 +220,12 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             press(player, WandsMod.WandKeys.PAINT_MODE);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             test.assertTrue(wand.paintCorner != null, "Expected a first corner for the new rectangle");
-            swatch(level, palette, new ItemStack(Items.OAK_LOG));
+            solidMix(player, Blocks.OAK_LOG);
             aim(player, far);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             test.assertTrue(wand.paintLock.cells().size() == 3 && wand.paintLock.cells().contains(first.east(2))
                             && !wand.paintLock.cells().contains(beam),
-                    "The rectangle should keep the first corner's andesite filter even after the palette changes");
+                    "The rectangle should keep the first corner's andesite filter even after the mix changes");
             test.succeed();
         } finally {
             for (int x = 0; x <= 4; x++) level.setBlockAndUpdate(first.east(x), Blocks.AIR.defaultBlockState());
@@ -256,14 +251,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
         try {
             wall.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.STONE_BRICKS.defaultBlockState()));
             level.setBlockAndUpdate(neighbor, Blocks.OAK_LOG.defaultBlockState());
-            var palette = item("palette");
-            var swatches = new SimpleContainer(54);
-            swatches.setItem(0, new ItemStack(Items.OAK_LOG));
-            swatches.setItem(1, new ItemStack(Items.SPRUCE_LOG));
-            PaletteItem.setInventory(palette, swatches, level);
-            player.setItemInHand(InteractionHand.OFF_HAND, palette);
-            PaintMaterials.setDistribution(player.getMainHandItem(), PaintMaterials.Distribution.RANDOM);
-            for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
+            mixedBlocks(player, Blocks.OAK_LOG, Blocks.SPRUCE_LOG);
 
             aim(player, first);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
@@ -281,7 +269,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             var rotatedBefore = firstPlan.get(editedBeforeRecall).setValue(BlockStateProperties.AXIS, Direction.Axis.X);
             var rotatedAfter = firstPlan.get(editedAfterRecall).setValue(BlockStateProperties.AXIS, Direction.Axis.X);
             level.setBlockAndUpdate(editedBeforeRecall, rotatedBefore);
-            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.ANDESITE));
+            solidMix(player, Blocks.ANDESITE);
             aim(player, top.getFirst());
             press(player, WandsMod.WandKeys.PAINT_RECALL);
             var recalled = wand.paintLock;
@@ -358,7 +346,6 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
     public void manuallyChosenPolishedBasaltEndKeepsItsHorizontalAxis(GameTestHelper test) {
         var level = test.getLevel();
         var player = painter(test);
-        var brush = player.getMainHandItem();
         var cell = test.absolutePos(new BlockPos(1, 181, 4));
         var horizontal = Blocks.POLISHED_BASALT.defaultBlockState().setValue(BlockStateProperties.AXIS, Direction.Axis.Z);
         var basaltEnd = Pigments.appearance(horizontal, Direction.NORTH);
@@ -366,18 +353,19 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             test.assertTrue(basaltEnd != null && basaltEnd.texture().equals("minecraft:block/polished_basalt_top"),
                     "The manual fixture must explicitly select the visible basalt end, with horizontal axis");
             var palette = savedFacePalette(test, basaltEnd);
-            player.setItemInHand(InteractionHand.OFF_HAND, palette);
-            level.setBlockAndUpdate(cell, Blocks.STONE_BRICKS.defaultBlockState());
+            test.assertTrue(Pigments.state(PigmentPalette.tones(palette).getFirst()) == horizontal,
+                    "The saved Palette must retain the hand-picked horizontal end");
+            solidMix(player, Blocks.POLISHED_BASALT);
+            level.setBlockAndUpdate(cell, Blocks.OAK_LOG.defaultBlockState().setValue(BlockStateProperties.AXIS, Direction.Axis.Z));
             aim(player, cell);
-            for (int amount = 20; amount < 100; amount += 5) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             var selection = PlayerWand.get(player).paintLock;
             test.assertTrue(selection != null && PaintService.plan(player, selection).equals(java.util.Map.of(cell, horizontal)),
-                    "The hand-picked basalt end should keep its exact horizontal state in the preview");
+                    "A brush mix should inherit the source log's horizontal axis");
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
             test.assertTrue(level.getBlockState(cell) == horizontal
                             && PigmentPalette.tones(palette).equals(List.of(basaltEnd)),
-                    "The automatic upright rule should leave the saved orientation and exact manually placed state intact");
+                    "The brush should preserve the horizontal axis and leave the saved Palette intact");
             test.succeed();
         } finally {
             level.setBlockAndUpdate(cell, Blocks.AIR.defaultBlockState());
@@ -397,9 +385,6 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
         level.getChunkAt(first);
         level.getChunkAt(first.east(15));
         try {
-            var palette = item("palette");
-            swatch(level, palette, new ItemStack(Items.POLISHED_DEEPSLATE));
-            player.setItemInHand(InteractionHand.OFF_HAND, palette);
             for (int x = 0; x < 16; x++) {
                 var column = first.east(x);
                 for (int y = 0; y < 8; y++) level.setBlockAndUpdate(column.above(y), Blocks.STONE_BRICKS.defaultBlockState());
@@ -471,7 +456,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
     private record Family(String name, Block base, Block middle, Block dark, Item tool) {}
 
     @GameTest(template = EMPTY_STRUCTURE)
-    public void paintShadowUsesFiveManuallyOrderedSurvivalPalettes(GameTestHelper test) {
+    public void paintShadowAndVerticalMixAcrossFiveSurvivalFamilies(GameTestHelper test) {
         ServerLevel level = test.getLevel();
         var player = painter(test);
         player.setGameMode(GameType.SURVIVAL);
@@ -505,7 +490,8 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
                 inventory.setItem(5, new ItemStack(family.middle(), 4));
                 player.giveExperiencePoints(100);
                 aim(player, first.above());
-                press(player, WandsMod.WandKeys.PAINT_ADVANCED_NEXT);
+                for (int i = 0; i < PaintStyle.values().length && PaintStyle.current(player, brush) != PaintStyle.SHADOW; i++)
+                    press(player, WandsMod.WandKeys.PAINT_ADVANCED_NEXT);
                 press(player, WandsMod.WandKeys.PAINT_INTENSITY_DOWN);
                 for (int i = 0; i < 5; i++) press(player, WandsMod.WandKeys.PAINT_STRENGTH_UP);
                 test.assertTrue(PaintStyle.current(player, brush) == PaintStyle.SHADOW && PaintStyle.SHADOW.reach(brush) == 2
@@ -513,7 +499,20 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
                         family.name() + " should start with a two-block, full-strength Shadow");
                 press(player, WandsMod.WandKeys.PAINT_SELECT);
                 var lock = PlayerWand.get(player).paintLock;
-                test.assertTrue(lock != null && lock.cells().size() == 6 && PaintService.plan(player, lock).size() == 4,
+                test.assertTrue(lock != null && lock.cells().size() == 6, "Expected six cells under the slab");
+                var shadow = ArchitecturalEffects.analyze(level, lock, PaintStyle.SHADOW, 2);
+                var tones = new TonalPalette(List.of(colors.getItem(1), colors.getItem(6),
+                        colors.getItem(10)), 2, ItemStack.EMPTY);
+                for (int x = 0; x < 2; x++) {
+                    var column = first.east(x);
+                    test.assertTrue(shadow.influence(column) == 0
+                                    && tones.sample(column.above(), PaintStyle.SHADOW, shadow.influence(column.above()), 1).is(family.middle().asItem())
+                                    && tones.sample(column.above(2), PaintStyle.SHADOW, shadow.influence(column.above(2)), 1).is(family.dark().asItem()),
+                            family.name() + " should shade the two rows nearest the slab in tonal order");
+                }
+                PaintService.saveMix(player, new BrushMix(family.base(), family.middle(), family.dark(), 1, 1, 0,
+                        BrushMix.Pattern.VERTICAL), 100);
+                test.assertTrue(PaintService.plan(player, lock).size() == 4,
                         family.name() + " should preview four changes on the six-block face");
                 press(player, WandsMod.WandKeys.PAINT_CONFIRM);
                 for (int x = 0; x < 2; x++) {
@@ -569,8 +568,8 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             test.assertTrue(selection.cells().stream().allMatch(cell -> level.getBlockState(cell) == wall),
                     "Creative undo should restore the original 48-block facade");
             player.setItemInHand(InteractionHand.OFF_HAND, item("palette"));
-            test.assertTrue(!PaintService.automatic(player, brush) && PaintService.plan(player, selection).isEmpty(),
-                    "Selecting an empty physical palette explicitly must suppress automatic fallback");
+            test.assertTrue(PaintService.automatic(player, brush, selection) && PaintService.plan(player, selection).equals(changes),
+                    "An empty physical Palette must leave the automatic preview unchanged");
             player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
             player.setGameMode(GameType.SURVIVAL);
             var survivalSelection = PaintService.target(player, null);
@@ -590,23 +589,20 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             PigmentPalette.open(generated).store(generated, level);
             PaletteItem.setMode(generated, PaletteItem.PaletteMode.RANDOM);
             player.setItemInHand(InteractionHand.OFF_HAND, generated);
-            var savedTones = PigmentPalette.tones(generated).stream().map(Pigments::state).toList();
-            var physical = PaintService.plan(player, selection);
-            test.assertTrue(!physical.isEmpty() && physical.equals(PaintService.plan(player, selection))
-                            && savedTones.containsAll(physical.values()),
-                    "The physical Random Palette must make a repeatable plan from its saved face states");
+            test.assertTrue(!random.isEmpty() && random.equals(PaintService.plan(player, selection)),
+                    "A physical Random Palette must leave the automatic Random preview unchanged");
             var before = Compat.ItemStack_save(generated, level);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
-            test.assertTrue(selection.cells().stream().allMatch(cell -> level.getBlockState(cell) == physical.getOrDefault(cell, wall))
+            test.assertTrue(selection.cells().stream().allMatch(cell -> level.getBlockState(cell) == random.getOrDefault(cell, wall))
                             && player.getOffhandItem() == generated && before.equals(Compat.ItemStack_save(generated, level)),
-                    "Painting must match the physical Random preview and preserve its Palette");
+                    "Painting must match the automatic preview and preserve the held Palette");
             press(player, WandsMod.WandKeys.UNDO);
             player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
-            test.assertTrue(random.equals(PaintService.plan(player, selection)), "Removing the Palette must restore built-in Random");
+            test.assertTrue(random.equals(PaintService.plan(player, selection)), "Removing the Palette must leave Random unchanged");
             PaintStyle.cycle(player, brush, -1, true);
             test.assertTrue(blended.equals(PaintService.plan(player, selection)),
-                    "Removing the Palette and selecting Organic Blend should restore its original preview");
+                    "Returning to Organic Blend should restore its original preview");
             test.succeed();
         } finally {
             for (int x = 0; x < 8; x++) for (int y = 0; y < 6; y++)
@@ -679,11 +675,10 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             }
             var bottom = Pigments.appearance(table, Direction.DOWN);
             var palette = savedFacePalette(test, bottom);
-            player.setItemInHand(InteractionHand.OFF_HAND, palette);
+            solidMix(player, Blocks.SMITHING_TABLE);
             level.setBlockAndUpdate(cell, stone);
             player.setPos(cell.getX() + .5, cell.getY() - 4, cell.getZ() + .5);
             player.setXRot(-90);
-            for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             var selection = PlayerWand.get(player).paintLock;
             test.assertTrue(selection != null && selection.face() == Direction.DOWN
@@ -694,15 +689,10 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
                             && Pigments.appearance(level.getBlockState(cell), Direction.DOWN).texture().equals(bottom.texture()),
                     "Commit should place a smithing table exposing its bottom texture");
 
-            level.setBlockAndUpdate(cell, stone);
-            aim(player, cell);
-            press(player, WandsMod.WandKeys.PAINT_SELECT);
-            selection = PlayerWand.get(player).paintLock;
-            test.assertTrue(selection != null && selection.face() == Direction.NORTH
-                            && PaintService.plan(player, selection).isEmpty(),
-                    "The same bottom swatch should produce no preview on the wall");
-            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
-            test.assertTrue(level.getBlockState(cell) == stone, "Confirm should leave the wall alone");
+            var savedBottom = PigmentPalette.tones(palette).getFirst();
+            test.assertTrue(Pigments.orient(savedBottom, Direction.DOWN).equals(bottom)
+                            && Pigments.orient(savedBottom, Direction.NORTH) == null,
+                    "The saved bottom texture should only be available from below");
             test.succeed();
         } finally {
             level.setBlockAndUpdate(cell, Blocks.AIR.defaultBlockState());
@@ -726,78 +716,70 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
         return palette;
     }
 
+    private enum LegacySource { SCOPED, LEGACY_UUID, EXPLICIT_UUID, OFFHAND_PALETTE, OFFHAND_BLOCK, SAVED_BLOCK }
+
     @GameTest(template = EMPTY_STRUCTURE)
-    public void savedTextureFollowsTheSourceMaterialAcrossBuildings(GameTestHelper test) {
+    public void legacyPaletteLinksAndOffhandItemsCannotOverrideAutomaticPaint(GameTestHelper test) {
         var player = painter(test);
         var level = test.getLevel();
         var first = test.absolutePos(new BlockPos(1, 136, 4));
-        var otherStone = first.east(3);
-        var oakWall = first.east(6);
         var stone = Blocks.STONE.defaultBlockState();
-        var oak = Blocks.OAK_PLANKS.defaultBlockState();
-        var bricks = Blocks.BRICKS.defaultBlockState();
-        var gold = Blocks.GOLD_BLOCK.defaultBlockState();
+        var brush = player.getMainHandItem();
         try {
-            level.setBlockAndUpdate(first, stone);
-            level.setBlockAndUpdate(otherStone, stone);
-            level.setBlockAndUpdate(oakWall, oak);
-            aim(player, oakWall);
-            // Choose the Texture effect explicitly so it stays active when the brush acquires a physical Palette.
-            press(player, WandsMod.WandKeys.PAINT_DISTRIBUTION_PREVIOUS);
-            press(player, WandsMod.WandKeys.PAINT_DISTRIBUTION);
-            for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
-            var automaticOak = PaintService.plan(player, PaintService.target(player, null));
-
+            for (int x = 0; x < 5; x++) level.setBlockAndUpdate(first.east(x), stone);
             aim(player, first);
-            press(player, WandsMod.WandKeys.PAINT_SELECT);
-            var savedStone = savedFacePalette(test, stone, Pigments.appearance(bricks, Direction.NORTH));
-            player.getInventory().setItem(1, savedStone);
-            var brush = player.getMainHandItem();
-            test.assertTrue(PaintMaterials.palette(player, brush, stone) == savedStone,
-                    "The brush should use the saved stone Palette for this wall");
-            var lock = PlayerWand.get(player).paintLock;
-            test.assertTrue(PaintMaterials.selectPalette(player, brush, "")
-                            && PaintService.automatic(player, brush, lock) && PaintMaterials.palette(player, brush, stone).isEmpty(),
-                    "Explicit Automatic must choose built-in tones even when the inventory holds a matching personal palette");
-            test.assertTrue(PaintMaterials.selectPalette(player, brush, PaletteItem.getId(savedStone)),
-                    "The brush must be able to select the saved stone Palette by its stable ID");
-            test.assertTrue(PaintService.plan(player, lock).equals(java.util.Map.of(first, bricks)),
-                    "Selecting the saved Palette should update the preview on the locked stone wall");
-            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
-            test.assertTrue(level.getBlockState(first) == bricks, "The original stone wall should match the edited preview");
-
-            // Recreate an existing brush whose personal save used the old global palette field.
-            var legacy = Compat.getTags(brush);
-            legacy.remove("PaintExplicitPalette");
-            legacy.remove("PaintSourceChoice");
-            legacy.putString("PaintPalette", PaletteItem.getId(savedStone));
-            Compat.saveCustomData(brush, legacy);
-            aim(player, oakWall);
-            press(player, WandsMod.WandKeys.PAINT_SELECT);
-            var oakSelection = PlayerWand.get(player).paintLock;
-            test.assertTrue(PaintService.plan(player, oakSelection).equals(automaticOak),
-                    "A different building material should preview its own original automatic colors");
-            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
-            test.assertTrue(level.getBlockState(oakWall) == automaticOak.getOrDefault(oakWall, oak),
-                    "Confirm should apply the oak preview exactly");
-            level.setBlockAndUpdate(oakWall, oak);
-            var oakEdit = savedFacePalette(test, oak, Pigments.appearance(gold, Direction.NORTH));
-            player.getInventory().setItem(2, oakEdit);
-            test.assertTrue(PaintService.plan(player, PaintService.target(player, null)).equals(java.util.Map.of(oakWall, gold)),
-                    "The oak edit should apply to oak");
-
-            aim(player, otherStone);
-            press(player, WandsMod.WandKeys.PAINT_SELECT);
-            test.assertTrue(PaintService.plan(player, PlayerWand.get(player).paintLock).equals(java.util.Map.of(otherStone, bricks)),
-                    "A second stone building should remember the stone edit after saving the oak palette");
-            press(player, WandsMod.WandKeys.PAINT_CONFIRM);
-            test.assertTrue(level.getBlockState(otherStone) == bricks, "The second stone wall should use the stone edit");
-            player.setItemInHand(InteractionHand.OFF_HAND, savedStone.copy());
-            test.assertTrue(PaintMaterials.palette(player, brush, oak) == player.getOffhandItem(),
-                    "Explicitly holding the stone palette should override the oak association");
+            PaintStyle.TEXTURE.setAmount(brush, 100);
+            var expected = PaintService.plan(player, PaintService.target(player, null));
+            test.assertTrue(!expected.isEmpty() && expected.values().stream().noneMatch(state -> state.is(Blocks.GOLD_BLOCK)),
+                    "The automatic stone preview must differ from the saved gold swatch");
+            var saved = savedFacePalette(test, stone, Pigments.appearance(Blocks.GOLD_BLOCK.defaultBlockState(), Direction.NORTH));
+            var id = PaletteItem.getId(saved);
+            var original = Compat.ItemStack_save(saved, level);
+            for (var scenario : LegacySource.values()) {
+                var data = Compat.getTags(brush);
+                data.remove("PaintMaterial");
+                data.remove("PaintSurfacePalettes");
+                data.remove("PaintPalette");
+                data.remove("PaintExplicitPalette");
+                data.remove("PaintSourceChoice");
+                player.getInventory().setItem(1, ItemStack.EMPTY);
+                player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+                switch (scenario) {
+                    case SCOPED -> {
+                        var scoped = new CompoundTag();
+                        scoped.putString(Compat.getBlockId(Blocks.STONE), id);
+                        data.put("PaintSurfacePalettes", scoped);
+                        player.getInventory().setItem(1, saved);
+                    }
+                    case LEGACY_UUID, EXPLICIT_UUID -> {
+                        data.putString("PaintPalette", id);
+                        if (scenario == LegacySource.EXPLICIT_UUID) {
+                            data.putBoolean("PaintExplicitPalette", true);
+                            data.putString("PaintSourceChoice", "palette");
+                        }
+                        player.getInventory().setItem(1, saved);
+                    }
+                    case OFFHAND_PALETTE -> player.setItemInHand(InteractionHand.OFF_HAND, saved);
+                    case OFFHAND_BLOCK -> player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.GOLD_BLOCK));
+                    case SAVED_BLOCK -> data.put("PaintMaterial", Compat.ItemStack_save(new ItemStack(Items.GOLD_BLOCK), level));
+                }
+                Compat.saveCustomData(brush, data);
+                press(player, WandsMod.WandKeys.PAINT_SELECT);
+                var lock = PlayerWand.get(player).paintLock;
+                test.assertTrue(lock != null && PaintService.automatic(player, brush, lock)
+                                && PaintService.plan(player, lock).equals(expected),
+                        scenario + " changed the automatic preview");
+                press(player, WandsMod.WandKeys.PAINT_CONFIRM);
+                test.assertTrue(lock.cells().stream().allMatch(pos -> level.getBlockState(pos) == expected.getOrDefault(pos, stone))
+                                && original.equals(Compat.ItemStack_save(saved, level)),
+                        scenario + " changed the confirmed stroke or modified the Palette");
+                press(player, WandsMod.WandKeys.UNDO);
+                test.assertTrue(lock.cells().stream().allMatch(pos -> level.getBlockState(pos) == stone),
+                        scenario + " failed to restore the test wall");
+            }
             test.succeed();
         } finally {
-            for (BlockPos cell : List.of(first, otherStone, oakWall)) level.setBlockAndUpdate(cell, Blocks.AIR.defaultBlockState());
+            for (int x = 0; x < 5; x++) level.setBlockAndUpdate(first.east(x), Blocks.AIR.defaultBlockState());
             PlayerWand.remove_player(player);
         }
     }
@@ -817,14 +799,15 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
         try {
             level.setBlockAndUpdate(first, Blocks.LOOM.defaultBlockState());
             level.setBlockAndUpdate(other, Blocks.LOOM.defaultBlockState());
-            player.setItemInHand(InteractionHand.OFF_HAND, palette);
+            test.assertTrue(Pigments.state(Pigments.orient(PigmentPalette.tones(palette).getFirst(), Direction.NORTH)) == desired,
+                    "The saved barrel top must orient toward the wall face");
+            solidMix(player, Blocks.BARREL);
             aim(player, first);
-            for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             var selection = PlayerWand.get(player).paintLock;
             test.assertTrue(selection != null && PaintService.plan(player, selection).equals(java.util.Map.of(first, desired, other, desired))
                             && desired.getValue(BarrelBlock.FACING) == Direction.NORTH,
-                    "A saved barrel top should preview its exact outward-facing state on both loom faces");
+                    "A barrel mix should inherit the north-facing loom orientation");
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
             test.assertTrue(level.getBlockState(first) == desired && level.getBlockState(other) == desired
                             && Pigments.appearance(level.getBlockState(first), Direction.NORTH).texture().equals(top.texture()),
@@ -832,7 +815,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             var furnaceState = Blocks.FURNACE.defaultBlockState().setValue(FurnaceBlock.FACING, Direction.EAST);
             level.setBlockAndUpdate(first, furnaceState);
             level.setBlockAndUpdate(other, furnaceState);
-            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.CYAN_WOOL));
+            solidMix(player, Blocks.CYAN_WOOL);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             var locked = PlayerWand.get(player).paintLock;
             test.assertTrue(locked != null && PaintService.plan(player, locked).size() == 2,
@@ -870,7 +853,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
             for (Block block : restored) {
                 level.setBlockAndUpdate(wall, source);
-                player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(block.asItem()));
+                solidMix(player, block);
                 press(player, WandsMod.WandKeys.PAINT_SELECT);
                 var lock = PlayerWand.get(player).paintLock;
                 var preview = PaintService.plan(player, lock).get(wall);
@@ -904,18 +887,17 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             data = Compat.getTags(legacy);
             data.put("PigmentTones", onlyTorch);
             Compat.saveCustomData(legacy, data);
-            player.setItemInHand(InteractionHand.OFF_HAND, legacy);
-            for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
-            test.assertTrue(PaintService.intensity(player.getMainHandItem()) == 100,
-                    "Use full pattern intensity so the single torch cell is always covered");
+            test.assertTrue(PigmentPalette.tones(legacy).equals(List.of(Pigments.appearance(torch, Direction.NORTH))),
+                    "The saved Palette must retain a lone torch");
+            solidMix(player, Blocks.TORCH);
             level.setBlockAndUpdate(wall.below(), Blocks.IRON_BLOCK.defaultBlockState());
             level.setBlockAndUpdate(wall, source);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             var lock = PlayerWand.get(player).paintLock;
             test.assertTrue(lock != null && PaintService.plan(player, lock).equals(java.util.Map.of(wall, torch)),
-                    "The saved torch swatch should preview on a supported cell");
+                    "The torch mix should preview on a supported cell");
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
-            test.assertTrue(level.getBlockState(wall) == torch, "The saved torch swatch should commit");
+            test.assertTrue(level.getBlockState(wall) == torch, "The torch mix should commit");
             test.succeed();
         } finally {
             level.setBlockAndUpdate(wall, Blocks.AIR.defaultBlockState());
@@ -941,7 +923,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             level.setBlockAndUpdate(first.below(), Blocks.IRON_BLOCK.defaultBlockState());
             level.setBlockAndUpdate(first, Blocks.STONE_BRICKS.defaultBlockState());
             level.setBlockAndUpdate(other, Blocks.STONE_BRICKS.defaultBlockState());
-            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.TORCH));
+            solidMix(player, Blocks.TORCH);
             aim(player, first);
             for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
@@ -952,7 +934,10 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
             test.assertTrue(level.getBlockState(first).is(Blocks.TORCH) && level.getBlockState(other).is(Blocks.STONE_BRICKS),
                     "A supported torch should be placed and the unsupported cell should retain its brick");
-            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_DOOR));
+            var invalid = new BrushMix(Blocks.OAK_DOOR, Blocks.OAK_DOOR, Blocks.OAK_DOOR, 1, 1, 0);
+            PaintService.saveMix(player, invalid, 100);
+            test.assertTrue(!invalid.valid() && BrushMix.read(player.getMainHandItem()).main() == Blocks.TORCH,
+                    "A multipart replacement must be rejected without changing the active mix");
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             lock = PlayerWand.get(player).paintLock;
             test.assertTrue(lock != null && lock.anchor().equals(first) && lock.source() == Blocks.TORCH
@@ -1103,16 +1088,8 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             wallB.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.COBBLESTONE.defaultBlockState()));
             floorC.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.OAK_PLANKS.defaultBlockState()));
 
-            var paletteA = item("palette");
-            var swatchesA = new SimpleContainer(54);
-            swatchesA.setItem(0, new ItemStack(Items.OAK_LOG));
-            swatchesA.setItem(1, new ItemStack(Items.SPRUCE_LOG));
-            PaletteItem.setInventory(paletteA, swatchesA, level);
-            PaintMaterials.setDistribution(player.getMainHandItem(), PaintMaterials.Distribution.RANDOM);
-            for (int i = 0; i < 16; i++) press(player, WandsMod.WandKeys.PAINT_INTENSITY_UP);
-
             // Paint Wall A into mixed oak and spruce logs.
-            player.setItemInHand(InteractionHand.OFF_HAND, paletteA);
+            mixedBlocks(player, Blocks.OAK_LOG, Blocks.SPRUCE_LOG);
             aim(player, wallABase);
             press(player, WandsMod.WandKeys.PAINT_RECALL);
             test.assertTrue(wand.paintLock != null && Set.copyOf(wand.paintLock.cells()).equals(Set.copyOf(wallA)),
@@ -1126,12 +1103,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             test.assertTrue(PaintService.memory(wand).size() == 1, "Wall A should occupy one history slot");
 
             // Paint Wall B into mixed andesite and diorite.
-            var paletteB = item("palette");
-            var swatchesB = new SimpleContainer(54);
-            swatchesB.setItem(0, new ItemStack(Items.ANDESITE));
-            swatchesB.setItem(1, new ItemStack(Items.DIORITE));
-            PaletteItem.setInventory(paletteB, swatchesB, level);
-            player.setItemInHand(InteractionHand.OFF_HAND, paletteB);
+            mixedBlocks(player, Blocks.ANDESITE, Blocks.DIORITE);
             aim(player, wallBBase);
             press(player, WandsMod.WandKeys.PAINT_RECALL);
             test.assertTrue(wand.paintLock != null && Set.copyOf(wand.paintLock.cells()).equals(Set.copyOf(wallB)),
@@ -1140,7 +1112,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             test.assertTrue(PaintService.memory(wand).size() == 2, "Wall B should add a second history slot");
 
             // Paint Floor C (UP face) to cover other supported planes.
-            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.BIRCH_PLANKS));
+            solidMix(player, Blocks.BIRCH_PLANKS);
             player.setPos(floorCBase.getX() + 0.5, floorCBase.getY() + 3.0, floorCBase.getZ() + 0.5);
             player.setXRot(90);
             player.setYRot(0);
@@ -1152,7 +1124,7 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
             test.assertTrue(PaintService.memory(wand).size() == 3, "Floor C should add a third history slot");
 
             // Return to Wall A (mixed blocks) and plain right-click: must recall all 8 cells and promote Wall A to index 0.
-            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.DEEPSLATE_BRICKS));
+            solidMix(player, Blocks.DEEPSLATE_BRICKS);
             aim(player, wallA.get(wallA.size() - 1));
             press(player, WandsMod.WandKeys.PAINT_RECALL);
             test.assertTrue(wand.paintLock != null && Set.copyOf(wand.paintLock.cells()).equals(Set.copyOf(wallA)),
@@ -1351,10 +1323,12 @@ public class PaintbrushSelectionGameTests implements FabricGameTest {
         return new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("wands", id)));
     }
 
-    private static void swatch(ServerLevel level, ItemStack palette, ItemStack swatch) {
-        var container = new SimpleContainer(54);
-        container.setItem(0, swatch);
-        PaletteItem.setInventory(palette, container, level);
+    private static void solidMix(ServerPlayer player, Block block) {
+        mixedBlocks(player, block, block);
+    }
+
+    private static void mixedBlocks(ServerPlayer player, Block main, Block variation) {
+        PaintService.saveMix(player, new BrushMix(main, variation, variation, 1, 2, 0, BrushMix.Pattern.RANDOM), 100);
     }
 
     private static void aim(ServerPlayer player, BlockPos cell) {
