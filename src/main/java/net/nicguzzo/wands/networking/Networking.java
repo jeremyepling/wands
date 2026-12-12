@@ -60,7 +60,7 @@ public class Networking {
     static public RcId PALETTE_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "palette_packet");
     static final RcId PALETTE_CATALOG_PICK_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "palette_catalog_pick");
     static final RcId BRUSH_SETTINGS_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "brush_settings");
-    static final int REQUEST_BRUSH_STOCK = -2, CLEAR_BRUSH_MIX = -1;
+    static final int SAVE_BRUSH_SCROLL = -3, REQUEST_BRUSH_STOCK = -2, CLEAR_BRUSH_MIX = -1;
     // Nine look/detail combinations per intensity. The first nine retain the brush's current intensity.
     static final int MIX_CHOICES = 9;
     // Preserve the original Patches packet values, including the unchanged-intensity sentinel.
@@ -644,6 +644,8 @@ public class Networking {
                     .flatMapToInt(entry -> java.util.stream.IntStream.of(BuiltInRegistries.ITEM.getId(entry.getKey()), entry.getValue()))
                     .toArray());
             SendPlayerData(player, response);
+        } else if (choice == SAVE_BRUSH_SCROLL) {
+            PaintService.saveScroll(player, seed);
         } else if (choice == CLEAR_BRUSH_MIX) {
             PaintService.saveMix(player, null);
         } else if (choice >= 0 && choice < CHOICES_PER_PATTERN * BrushMix.Pattern.values().length) {

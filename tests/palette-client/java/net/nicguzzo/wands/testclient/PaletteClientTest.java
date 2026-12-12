@@ -95,6 +95,7 @@ public final class PaletteClientTest implements ClientModInitializer {
     private float savedPitch;
     private List<BlockPos> lockedCells;
     private Map<BlockPos, BlockState> expectedPlan, oakPlan;
+    private Map<BlockPos, BlockState> sidebarStartPlan, sidebarScrolledPlan;
     private BrushMix mixBeforeShuffle, acceptedMix;
     private Pigments.Face secondPageSimilarFace, filteredSimilarFace;
     private Item stockedTone, appendedTone;
@@ -393,6 +394,54 @@ public final class PaletteClientTest implements ClientModInitializer {
             lockedCells = List.copyOf(PaintClient.selection().cells());
             expectedPlan = Map.copyOf(PaintClient.changes());
         });
+        server("hold yellow concrete in the offhand as a temporary paint source", player -> {
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.YELLOW_CONCRETE));
+            player.inventoryMenu.broadcastChanges();
+        });
+        waitFor("the offhand material to replace the automatic preview", client ->
+                sameLock() && client.player.getOffhandItem().is(Items.YELLOW_CONCRETE)
+                        && !PaintClient.changes().equals(expectedPlan) && !PaintClient.changes().isEmpty()
+                        && PaintClient.changes().values().stream().allMatch(state -> state.is(Blocks.YELLOW_CONCRETE)));
+        step("record the offhand preview before opening the sidebar", client ->
+                sidebarStartPlan = Map.copyOf(PaintClient.changes()));
+        openBrushSidebar();
+        step("verify the sidebar preserves the offhand preview", client ->
+                require(PaintClient.changes().equals(sidebarStartPlan), "Opening the sidebar changed the offhand preview"));
+        verifySidebarScrollMatchesWorld("offhand paint");
+        openBrushSidebar();
+        step("scroll down over the world before keeping the offhand settings", client -> {
+            pointAtBrushGui(client, client.getWindow().getGuiScaledWidth() / 2, client.getWindow().getGuiScaledHeight() / 2);
+            ClientInput.scroll(client, -1);
+        });
+        waitFor("the offhand sidebar to reproduce the 95% preview", client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.mix() == null
+                        && screen.intensity() == 95 && sameLock() && PaintClient.changes().equals(sidebarScrolledPlan));
+        clickBrushSidebar("Keep settings", 75, -16);
+        waitFor("Keep settings to close the sidebar and retain the 95% offhand preview", client ->
+                ClientInput.screen(client) == null && sameLock() && client.player.getOffhandItem().is(Items.YELLOW_CONCRETE)
+                        && BrushMix.read(client.player.getMainHandItem()) == null
+                        && PaintStyle.TEXTURE.amount(client.player.getMainHandItem(), PaintClient.selection()) == 95
+                        && PaintClient.changes().equals(sidebarScrolledPlan));
+        server("verify Keep settings saved the offhand intensity and preserved the preview", player -> {
+            var wand = PlayerWand.get(player);
+            var brush = player.getMainHandItem();
+            require(wand.paintLock != null && wand.paintLock.cells().equals(lockedCells)
+                            && player.getOffhandItem().is(Items.YELLOW_CONCRETE) && BrushMix.read(brush) == null
+                            && PaintStyle.TEXTURE.amount(brush, wand.paintLock) == 95
+                            && PaintService.plan(player, wand.paintLock).equals(sidebarScrolledPlan),
+                    "Keep settings must save the offhand intensity and preserve the locked preview");
+        });
+        step("scroll up in the world to restore the offhand intensity", client -> ClientInput.scroll(client, 1));
+        waitFor("the offhand intensity and preview to return to 100%", client ->
+                sameLock() && PaintStyle.TEXTURE.amount(client.player.getMainHandItem(), PaintClient.selection()) == 100
+                        && PaintClient.changes().equals(sidebarStartPlan));
+        server("remove the temporary offhand material", player -> {
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            player.inventoryMenu.broadcastChanges();
+        });
+        waitFor("the original automatic preview to return", client -> sameLock() && client.player.getOffhandItem().isEmpty()
+                && PaintClient.changes().equals(expectedPlan));
+
         openBrushSidebar();
         waitFor("Patches to be the default brush pattern", client ->
                 ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.mix() != null
@@ -402,7 +451,10 @@ public final class PaletteClientTest implements ClientModInitializer {
             require(screen.mix().look() == 0, "The fresh sidebar must open with Clean selected");
             require(!expectedPlan.isEmpty() && PaintClient.changes().equals(expectedPlan),
                     "Opening the sidebar must preserve the nonempty stone brick preview");
+            sidebarStartPlan = expectedPlan;
         });
+        verifySidebarScrollMatchesWorld("the default Clean look");
+        openBrushSidebar();
         server("verify J opened no inventory menu and used no Palette", player ->
                 require(player.containerMenu == player.inventoryMenu
                                 && player.getInventory().countItem(Compat.getItemById("wands:palette")) == 0
@@ -567,6 +619,32 @@ public final class PaletteClientTest implements ClientModInitializer {
                 ClientInput.screen(client) instanceof PaletteScreen && menu(client).physical != null
                         && menu(client).physical.swatches().isEmpty());
         closePhysicalEditor();
+    }
+
+    private void verifySidebarScrollMatchesWorld(String source) {
+        step("scroll down over the world in the sidebar for " + source, client -> {
+            pointAtBrushGui(client, client.getWindow().getGuiScaledWidth() / 2, client.getWindow().getGuiScaledHeight() / 2);
+            ClientInput.scroll(client, -1);
+        });
+        waitFor("the sidebar preview at 95% for " + source, client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.intensity() == 95
+                        && sameLock() && !PaintClient.changes().isEmpty());
+        step("record the 95% sidebar preview for " + source, client ->
+                sidebarScrolledPlan = Map.copyOf(PaintClient.changes()));
+        step("press Escape to discard the intensity adjustment for " + source, client ->
+                ClientInput.key(client, InputConstants.KEY_ESCAPE, '\0', InputConstants.PRESS, 0));
+        step("release Escape", client -> ClientInput.key(client, InputConstants.KEY_ESCAPE, '\0', InputConstants.RELEASE, 0));
+        waitFor("Escape to restore the original preview for " + source, client ->
+                ClientInput.screen(client) == null && sameLock() && PaintClient.changes().equals(sidebarStartPlan)
+                        && PaintStyle.TEXTURE.amount(client.player.getMainHandItem(), PaintClient.selection()) == 100);
+        step("scroll down in the locked world for " + source, client -> ClientInput.scroll(client, -1));
+        waitFor("the in-world 95% preview to match the sidebar for " + source, client ->
+                sameLock() && PaintStyle.TEXTURE.amount(client.player.getMainHandItem(), PaintClient.selection()) == 95
+                        && PaintClient.changes().equals(sidebarScrolledPlan));
+        step("scroll back to 100% for " + source, client -> ClientInput.scroll(client, 1));
+        waitFor("the in-world 100% preview to be restored for " + source, client ->
+                sameLock() && PaintStyle.TEXTURE.amount(client.player.getMainHandItem(), PaintClient.selection()) == 100
+                        && PaintClient.changes().equals(sidebarStartPlan));
     }
 
     private void openBrushSidebar() {

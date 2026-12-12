@@ -78,9 +78,9 @@ public final class BrushSuggestions {
     static BrushMix clean(Level level, PaintSelection selection) {
         BlockState sample = selection.anchorState();
         var suggestions = new BrushSuggestions(level, selection, sample, Map.of(), rampBlocks(sample, selection.face()));
-        var clean = suggestions.look(0, 0, 0, false);
+        var clean = suggestions.clean(false);
         if (clean.variation() != clean.main()) return clean;
-        return new BrushSuggestions(level, selection, sample, Map.of()).look(0, 0, 0, false);
+        return new BrushSuggestions(level, selection, sample, Map.of()).clean(false);
     }
 
     private static Set<Block> rampBlocks(BlockState sample, Direction normal) {
@@ -92,31 +92,46 @@ public final class BrushSuggestions {
         return candidates;
     }
 
-    public BrushMix look(int look, int detail, int seed, boolean inventoryOnly) {
+    public BrushMix clean(boolean inventoryOnly) {
         Face reference = Pigments.appearance(sample, normal);
-        if (reference == null) return new BrushMix(main, main, main, look, detail, seed);
-
-        // Prefer the brush's automatic ramp. Fill sparse ramps with close family matches.
         var tones = new ArrayList<Block>();
-        var textures = new HashSet<String>();
-        textures.add(reference.texture());
-        addTones(tones, textures, rampBlocks(sample, normal), reference, inventoryOnly);
-        if (tones.isEmpty() || look > 0 && tones.size() < 4)
-            addTones(tones, textures, ranked(reference), reference, inventoryOnly);
-        if (tones.isEmpty()) return new BrushMix(main, main, main, look, detail, seed);
-        Block variation = tones.get(0);
-        // Keep the closest match and widen the tonal span for the other looks.
-        Block accent = tones.get(Math.min(1, tones.size() - 1));
-        if (look > 0 && tones.size() > 2) {
-            double lightness = faces.get(variation).l();
-            double cleanSpan = Math.abs(faces.get(accent).l() - lightness);
-            var wider = tones.stream().skip(2)
-                    .filter(block -> Math.abs(faces.get(block).l() - lightness) > cleanSpan)
-                    .sorted(Comparator.comparingDouble(block -> Math.abs(faces.get(block).l() - lightness)))
-                    .toList();
-            if (!wider.isEmpty()) accent = wider.get(look == 1 ? (wider.size() - 1) / 2 : wider.size() - 1);
+        if (reference != null) {
+            var textures = new HashSet<String>();
+            textures.add(reference.texture());
+            addTones(tones, textures, rampBlocks(sample, normal), reference, inventoryOnly);
+            if (tones.isEmpty()) addTones(tones, textures, ranked(reference), reference, inventoryOnly);
         }
-        return new BrushMix(main, variation, accent, look, detail, seed);
+        Block variation = tones.isEmpty() ? main : tones.get(0);
+        Block accent = tones.size() < 2 ? variation : tones.get(1);
+        return new BrushMix(main, variation, accent, 0, 0, 0);
+    }
+
+    /** Both variations keep Clean's base and first match, widening only the accent. */
+    public BrushMix[] looks(BrushMix clean, boolean inventoryOnly) {
+        Block worn = clean.accent(), rustic = clean.accent();
+        Face reference = Pigments.appearance(sample, normal);
+        Face variation = faces.get(clean.variation()), accent = faces.get(clean.accent());
+        if (reference != null && variation != null && accent != null) {
+            var tones = new ArrayList<Block>();
+            var textures = new HashSet<String>();
+            textures.add(reference.texture());
+            textures.add(variation.texture());
+            textures.add(accent.texture());
+            addTones(tones, textures, rampBlocks(sample, normal), reference, inventoryOnly);
+            if (tones.size() < 2) addTones(tones, textures, ranked(reference), reference, inventoryOnly);
+            double span = Math.abs(accent.l() - variation.l());
+            var wider = tones.stream()
+                    .filter(block -> Math.abs(faces.get(block).l() - variation.l()) > span)
+                    .sorted(Comparator.comparingDouble(block -> Math.abs(faces.get(block).l() - variation.l())))
+                    .toList();
+            if (!wider.isEmpty()) {
+                worn = wider.get((wider.size() - 1) / 2);
+                rustic = wider.get(wider.size() - 1);
+            }
+        }
+        return new BrushMix[]{clean,
+                new BrushMix(clean.main(), clean.variation(), worn, 1, 1, clean.seed(), clean.pattern()),
+                new BrushMix(clean.main(), clean.variation(), rustic, 2, 2, clean.seed(), clean.pattern())};
     }
 
     private void addTones(List<Block> tones, Set<String> textures, Collection<Block> candidates,

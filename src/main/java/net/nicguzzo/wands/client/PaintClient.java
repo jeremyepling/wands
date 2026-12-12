@@ -67,6 +67,7 @@ public final class PaintClient {
     private static BlockState sample;
     private static int stockRequest;
     private static PaintbrushScreen sidebar;
+    private static BrushMix previewMix;
     private static long refresh;
     private static final int TEXT = 0xFFF5E7CA;
     private static final int WARNING = 0xFFFFB597;
@@ -111,7 +112,7 @@ public final class PaintClient {
             Compat.displayClientMessage(mc.player, Compat.translatable("brush.wands.draft"), true);
             return;
         }
-        sidebar = new PaintbrushScreen(lock, slot, mc.player.getMainHandItem(), sample);
+        sidebar = new PaintbrushScreen(lock, slot, mc.player, sample, previewMix, changes);
         sample = null;
         //?if >=26.2 {
         /*mc.gui.setScreen(sidebar);
@@ -190,6 +191,7 @@ public final class PaintClient {
 
     private static void reset() {
         sidebar = null;
+        previewMix = null;
         openAfterSelection = false;
         sample = null;
         SELECTION_SYNC.reset();
@@ -329,7 +331,9 @@ public final class PaintClient {
         else if (!geometryCurrent) {
             geometry = ArchitecturalEffects.analyze(mc.level, selected, style, style.reach(brush));
         }
-        changes = locked() ? PaintService.plan(mc.player, lock, geometry, draft) : Map.of();
+        var preview = PaintService.preview(mc.player, lock, geometry, draft, brush);
+        previewMix = preview.mix();
+        changes = preview.changes();
         PaintTerrain.update(changes, lock);
         shortage = changes.isEmpty() ? null : PaintService.shortage(mc.player, changes);
     }

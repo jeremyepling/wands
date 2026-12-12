@@ -239,18 +239,31 @@ public final class PaintService {
     /** A physical Palette editor may temporarily preview its own draft. */
     public static Map<BlockPos, BlockState> plan(Player player, PaintSelection selection, ArchitecturalEffects.Analysis analysis,
                                                   ItemStack draft) {
-        ItemStack brush = player.getMainHandItem();
+        return preview(player, selection, analysis, draft, player.getMainHandItem()).changes();
+    }
+
+    public record Preview(BrushMix mix, Map<BlockPos, BlockState> changes) {}
+
+    public static Preview preview(Player player, PaintSelection selection, ArchitecturalEffects.Analysis analysis,
+                                  ItemStack draft, ItemStack brush) {
         if (selection == null || !isBrush(brush) || WandsMod.config.disable_destroy_replace
-                || selection.creative() && !Compat.is_creative(player)) return Map.of();
+                || selection.creative() && !Compat.is_creative(player)) return new Preview(null, Map.of());
         Level level = Compat.player_level(player);
         BrushMix mix = draft.isEmpty() ? BrushMix.read(brush) : null;
-        if (mix != null) return planMix(player, selection, mix, PaintStyle.TEXTURE.amount(brush, selection), analysis);
-        ItemStack source = draft.isEmpty() ? PaintMaterials.chosenSource(player, brush, selection.anchorState()) : draft;
-        PaintStyle style = PaintStyle.current(brush, source);
-        boolean automatic = source.isEmpty();
-        if (automatic && style == PaintStyle.TEXTURE && !PaintMaterials.hasTextureWindow(brush)) {
-            return planMix(player, selection, BrushSuggestions.clean(level, selection), style.amount(brush, selection));
+        if (mix == null) {
+            ItemStack source = draft.isEmpty() ? PaintMaterials.chosenSource(player, brush, selection.anchorState()) : draft;
+            PaintStyle style = PaintStyle.current(brush, source);
+            if (!source.isEmpty() || style != PaintStyle.TEXTURE || PaintMaterials.hasTextureWindow(brush))
+                return new Preview(null, planSource(player, selection, analysis, brush, source, style));
+            mix = BrushSuggestions.clean(level, selection);
         }
+        return new Preview(mix, planMix(player, selection, mix, PaintStyle.TEXTURE.amount(brush, selection), analysis));
+    }
+
+    private static Map<BlockPos, BlockState> planSource(Player player, PaintSelection selection,
+            ArchitecturalEffects.Analysis analysis, ItemStack brush, ItemStack source, PaintStyle style) {
+        Level level = Compat.player_level(player);
+        boolean automatic = source.isEmpty();
         PaintRamp ramp = ramp(selection.anchorState(), selection.face(), style, source, automatic);
         if ((style == PaintStyle.SHADOW || style == PaintStyle.GRADIENT) && automatic) {
             ramp = ramp.forSurface(Pigments.appearance(selection.anchorState(), selection.face()), selection.cells().size());
@@ -606,10 +619,24 @@ public final class PaintService {
     }
 
     public static void adjust(Player player, ItemStack brush, WandKeys key, PaintSelection selection) {
-        PaintStyle style = BrushMix.read(brush) != null ? PaintStyle.TEXTURE :
-                PaintStyle.current(brush, PaintMaterials.palette(player, brush, selection == null ? null : selection.anchorState()));
         int step = key == WandKeys.PAINT_INTENSITY_UP || key == WandKeys.PAINT_STRENGTH_UP ? 1 : -1;
         boolean strength = key == WandKeys.PAINT_STRENGTH_UP || key == WandKeys.PAINT_STRENGTH_DOWN;
+        adjust(brush, selection, scrollStyle(player, brush, selection), step, strength);
+    }
+
+    public static PaintStyle scrollStyle(Player player, ItemStack brush, PaintSelection selection) {
+        return BrushMix.read(brush) != null ? PaintStyle.TEXTURE :
+                PaintStyle.current(brush, PaintMaterials.palette(player, brush, selection == null ? null : selection.anchorState()));
+    }
+
+    public static int scrollValue(ItemStack brush, PaintSelection selection, PaintStyle style) {
+        if (style.simple(brush)) return style.amount(brush, selection);
+        if (style == PaintStyle.ORGANIC_BLEND) return style.patchSize(brush);
+        if (style.architectural()) return style.reach(brush);
+        return intensity(brush);
+    }
+
+    public static void adjust(ItemStack brush, PaintSelection selection, PaintStyle style, int step, boolean strength) {
         if (style.simple(brush)) {
             if (!strength) style.adjustAmount(brush, step, selection);
         } else if (style.hasStrength()) style.adjust(brush, step, strength);
@@ -618,6 +645,17 @@ public final class PaintService {
             tag.putInt(INTENSITY, Math.max(0, Math.min(100, intensity(brush) + 5 * step)));
             Compat.saveCustomData(brush, tag);
         }
+    }
+
+    public static void saveScroll(ServerPlayer player, int steps) {
+        if (steps == 0 || steps < -20 || steps > 20) return;
+        cancelIfChanged(player);
+        Wand wand = PlayerWand.get(player);
+        ItemStack brush = player.getMainHandItem();
+        if (wand == null || wand.paintLock == null || wand.paintDraft != null || BrushMix.read(brush) != null) return;
+        adjust(brush, wand.paintLock, scrollStyle(player, brush, wand.paintLock), steps, false);
+        rememberPreview(player, wand);
+        player.inventoryMenu.broadcastChanges();
     }
 
     public record WallDraft(ItemStack palette, ItemStack source) {}
