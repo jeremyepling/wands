@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.client.PaintClient;
+import net.nicguzzo.wands.client.PaintTerrain;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.paint.PaintSelection;
 import net.nicguzzo.wands.paint.PaintService;
@@ -60,30 +61,40 @@ final class PaintRender {
         var face = selection.face();
         var eye = Compat.getCameraPosition(camera);
         pose.pushPose();
-        pose.translate(origin.getX() - eye.x + face.getStepX() * .008,
-                origin.getY() - eye.y + face.getStepY() * .008,
-                origin.getZ() - eye.z + face.getStepZ() * .008);
-        var changes = PaintClient.changes();
-        float shade = switch (face) {
-            case UP -> 1.0f;
-            case DOWN -> 0.5f;
-            case NORTH, SOUTH -> 0.8f;
-            case EAST, WEST -> 0.6f;
-        };
+        pose.translate(origin.getX() - eye.x, origin.getY() - eye.y, origin.getZ() - eye.z);
+        var changes = PaintTerrain.overlay(PaintClient.changes());
         if (!changes.isEmpty()) ClientRender.submitGeometry(pose, 1, (matrices, vertices) -> {
             for (var entry : changes.entrySet()) {
                 BlockPos cell = entry.getKey();
-                RenderUtils.random.setSeed(cell.asLong());
                 boolean attachment = cell.get(face.getAxis()) != origin.get(face.getAxis());
-                BlockPos exterior = attachment ? cell : cell.relative(face);
-                int sky = client.level.getBrightness(net.minecraft.world.level.LightLayer.SKY, exterior);
-                int block = client.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, exterior);
-                if (attachment) block = Math.max(block, entry.getValue().getLightEmission());
-                int light = sky << 20 | block << 4;
-                RenderUtils.renderFace(matrices, vertices, entry.getValue(), cell.getX() - origin.getX(),
-                        cell.getY() - origin.getY(), cell.getZ() - origin.getZ(), face, light, shade, cell);
+                for (Direction side : Direction.values()) {
+                    if (attachment && side != face) continue;
+                    BlockPos exterior = attachment ? cell : cell.relative(side);
+                    if (side != face) {
+                        if ((eye.get(side.getAxis()) - cell.get(side.getAxis()) - .5) * side.getAxisDirection().getStep() <= .5) continue;
+                        var neighbor = client.level.getBlockState(exterior);
+                        if (neighbor.canOcclude() && neighbor.isCollisionShapeFullBlock(client.level, exterior)) continue;
+                    }
+                    int sky = client.level.getBrightness(net.minecraft.world.level.LightLayer.SKY, exterior);
+                    int block = Math.max(entry.getValue().getLightEmission(),
+                            client.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, exterior));
+                    float shade = switch (side) {
+                        case UP -> 1.0f;
+                        case DOWN -> 0.5f;
+                        case NORTH, SOUTH -> 0.8f;
+                        case EAST, WEST -> 0.6f;
+                    };
+                    // Choose the same model variant on every face. Emit unculled quads only once.
+                    RenderUtils.random.setSeed(cell.asLong());
+                    RenderUtils.renderFace(matrices, vertices, entry.getValue(),
+                            cell.getX() - origin.getX() + side.getStepX() * .008,
+                            cell.getY() - origin.getY() + side.getStepY() * .008,
+                            cell.getZ() - origin.getZ() + side.getStepZ() * .008,
+                            side, sky << 20 | block << 4, shade, cell, side == face);
+                }
             }
         });
+        pose.translate(face.getStepX() * .008, face.getStepY() * .008, face.getStepZ() * .008);
         Colorf color = PaintClient.locked() || PaintClient.showingRemembered() ? LOCKED : TARGET;
         boolean rectangle = !PaintClient.showingRemembered() && PaintService.rectangle(client.player.getMainHandItem());
         List<Edge> boundary = edges;

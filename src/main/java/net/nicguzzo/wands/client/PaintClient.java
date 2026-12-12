@@ -153,6 +153,7 @@ public final class PaintClient {
         lastFace = null;
         hover = corner = lock = null;
         changes = Map.of();
+        PaintTerrain.update(changes, lock);
         shortage = null;
         refresh = 0;
         pending = suppressHover = used = false;
@@ -269,6 +270,7 @@ public final class PaintClient {
             geometry = ArchitecturalEffects.analyze(mc.level, selected, style, style.reach(brush));
         }
         changes = locked() ? PaintService.plan(mc.player, lock, geometry, draft) : Map.of();
+        PaintTerrain.update(changes, lock);
         shortage = changes.isEmpty() ? null : PaintService.shortage(mc.player, changes);
     }
 
@@ -385,6 +387,7 @@ public final class PaintClient {
                 corner = lock = hover = null;
                 wallDraft = ItemStack.EMPTY;
                 changes = Map.of();
+                PaintTerrain.update(changes, lock);
                 shortage = null;
                 suppressHover = key == WandKeys.CLEAR;
                 if (key == WandKeys.CLEAR) send(WandKeys.PAINT_CANCEL);

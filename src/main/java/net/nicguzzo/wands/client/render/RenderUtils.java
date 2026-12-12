@@ -186,16 +186,16 @@ public class RenderUtils {
 
     }
     static void render_shape(PoseStack pose, VertexConsumer vertices, BlockState state, double x, double y, double z) {
-        renderModel(pose, vertices, state, x, y, z, null, 15728880, 1.0f, null);
+        renderModel(pose, vertices, state, x, y, z, null, 15728880, 1.0f, null, true);
     }
-    static void renderFace(PoseStack pose, VertexConsumer vertices, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position) {
+    static void renderFace(PoseStack pose, VertexConsumer vertices, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position, boolean includeUnculled) {
         pose.pushPose();
         pose.translate(x, y, z);
-        renderModel(pose, vertices, state, 0, 0, 0, face, faceLight, shade, position);
+        renderModel(pose, vertices, state, 0, 0, 0, face, faceLight, shade, position, includeUnculled);
         pose.popPose();
     }
     //? if>=26.1 {
-    static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position) {
+    static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position, boolean includeUnculled) {
         net.minecraft.client.renderer.block.dispatch.BlockStateModel bakedModel;
         try {
             Minecraft client=Minecraft.getInstance();
@@ -223,7 +223,7 @@ public class RenderUtils {
                 }
                 for (net.minecraft.client.renderer.block.dispatch.BlockStateModelPart part: parts_list) {
                     for(Direction dir: dirs) {
-                        if (face != null && dir != face && dir != null) continue;
+                        if (face != null && dir != face && (dir != null || !includeUnculled)) continue;
                         List<BakedQuad> bake_list = part.getQuads(dir);
                         for (net.minecraft.client.resources.model.geometry.BakedQuad quad : bake_list) {
                             int kk = -1;
@@ -267,7 +267,7 @@ public class RenderUtils {
 //?}
 
 //? if>=1.21.11 <26.1{
-    /*static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position){
+    /*static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position, boolean includeUnculled){
         net.minecraft.client.renderer.block.model.BlockStateModel bakedModel;
         BlockRenderDispatcher blockRenderer = Minecraft.getInstance().getBlockRenderer();
         Minecraft client = Minecraft.getInstance();
@@ -296,7 +296,7 @@ public class RenderUtils {
                 }
                 for (net.minecraft.client.renderer.block.model.BlockModelPart part: parts_list) {
                     for(Direction dir: dirs) {
-                        if (face != null && dir != face && dir != null) continue;
+                        if (face != null && dir != face && (dir != null || !includeUnculled)) continue;
                         List<BakedQuad> bake_list = part.getQuads(dir);
                         for (BakedQuad quad : bake_list) {
                             //if(wand.replace ||
@@ -337,7 +337,7 @@ public class RenderUtils {
     }
 *///?}
 //?if >=1.21.1 <1.21.11{
-    /*static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position){
+    /*static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position, boolean includeUnculled){
             BakedModel bakedModel;
             BlockRenderDispatcher blockRenderer = Minecraft.getInstance().getBlockRenderer();
             Minecraft client = Minecraft.getInstance();
@@ -362,7 +362,7 @@ public class RenderUtils {
                     }
                 }
                 for (Direction dir : dirs) {
-                    if (face != null && dir != face && dir != null) continue;
+                    if (face != null && dir != face && (dir != null || !includeUnculled)) continue;
                     List<BakedQuad> bake_list = bakedModel.getQuads(state, dir, random);
                     if (!bake_list.isEmpty()) {
                         for (BakedQuad quad : bake_list) {
@@ -397,7 +397,7 @@ public class RenderUtils {
 
 *///?}
 //?if <1.21.1{
-    /*static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position){
+    /*static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position, boolean includeUnculled){
         BakedModel bakedModel;
         BlockRenderDispatcher blockRenderer = Minecraft.getInstance().getBlockRenderer();
         //RenderSystem.setShaderColor(1.0f,1.0f,1.0f,1.0f);
@@ -422,7 +422,7 @@ public class RenderUtils {
             }
             Minecraft client=Minecraft.getInstance();
             for (Direction dir : dirs) {
-                if (face != null && dir != face && dir != null) continue;
+                if (face != null && dir != face && (dir != null || !includeUnculled)) continue;
                 List<BakedQuad> bake_list = bakedModel.getQuads(state, dir, random);
                 if (!bake_list.isEmpty()) {
                     for (BakedQuad quad : bake_list) {

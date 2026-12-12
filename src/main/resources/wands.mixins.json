@@ -20,6 +20,7 @@
     "KeyMappingAccessor",
     "ItemRendererMixin",
     "PaletteIconMixin",
+    "PaintLevelSliceMixin",
     "LevelRendererMixin"
   ]
 }
