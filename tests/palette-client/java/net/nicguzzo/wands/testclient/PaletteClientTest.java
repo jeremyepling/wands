@@ -95,7 +95,9 @@ public final class PaletteClientTest implements ClientModInitializer {
     private List<BlockPos> lockedCells;
     private Map<BlockPos, BlockState> expectedPlan, oakPlan;
     private Map<BlockPos, BlockState> sidebarStartPlan, sidebarScrolledPlan;
+    private Map<BlockPos, BlockState> rememberedSidebarPlan, freshSidebarPlan;
     private BrushMix mixBeforeShuffle, acceptedMix;
+    private BrushMix freshSidebarMix;
     private List<Block> sidebarBlocks;
     private Pigments.Face secondPageSimilarFace, filteredSimilarFace;
     private Item stockedTone, appendedTone;
@@ -138,10 +140,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         exerciseScale(3);
         exerciseHudAndUndo();
         exerciseWallHistory();
-        step("close and save the disposable world", client -> client.disconnectWithSavingScreen());
-        waitFor("the world to close", client -> client.player == null && client.getSingleplayerServer() == null);
-        step("reopen the saved world", client -> client.createWorldOpenFlows().openWorld(world, () -> ClientInput.setScreen(client, new TitleScreen())));
-        waitFor("the saved player to return", client -> client.player != null && client.getSingleplayerServer() != null && ClientInput.screen(client) == null);
+        saveAndRejoinWorld();
         server("verify both edited palettes in the reloaded player inventory", player -> {
             for (SavedPalette palette : saved) {
                 boolean found = false;
@@ -361,7 +360,6 @@ public final class PaletteClientTest implements ClientModInitializer {
             player.getInventory().clearContent();
             player.getInventory().setSelectedSlot(0);
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Compat.getItemById("wands:paintbrush")));
-            for (int i = 0; i < 20; i++) PaintService.adjust(player, player.getMainHandItem(), WandKeys.PAINT_INTENSITY_UP);
             player.connection.send(new ClientboundSetHeldSlotPacket(0));
             player.level().setBlockAndUpdate(BlockPos.containing(camera.add(0, -1, 0)), Blocks.SMOOTH_STONE.defaultBlockState());
             for (int x = -12; x < 20; x++) for (int y = -1; y < 11; y++) {
@@ -383,8 +381,9 @@ public final class PaletteClientTest implements ClientModInitializer {
         });
         step("right press on the stone bricks to lock the surface", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
         step("release use", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
-        waitFor("the server-confirmed stone brick lock and preview", client -> PaintClient.locked()
-                && PaintClient.selection().anchor().equals(sample) && !PaintClient.changes().isEmpty());
+        waitFor("the server-confirmed stone brick lock", client -> PaintClient.locked()
+                && PaintClient.selection().anchor().equals(sample));
+        raiseLockedPaintAmount(100);
         step("record the frozen stone brick selection and preview", client -> {
             lockedCells = List.copyOf(PaintClient.selection().cells());
             require(lockedCells.size() >= 144 && lockedCells.size() <= 384 && lockedCells.contains(sample)
@@ -600,6 +599,9 @@ public final class PaletteClientTest implements ClientModInitializer {
         waitFor("locked-world scrolling to preview the saved mix at 95% intensity", client ->
                 sameLock() && PaintStyle.TEXTURE.amount(client.player.getMainHandItem(), PaintClient.selection()) == 95
                         && !PaintClient.changes().equals(expectedPlan));
+        step("record the 95% Darker preview for this combined selection", client ->
+                rememberedSidebarPlan = Map.copyOf(PaintClient.changes()));
+        exerciseSidebarSurfaceHistory(offset);
         step("scroll up to restore the confirmed mix's intensity", client -> ClientInput.scroll(client, 1));
         waitFor("100% intensity to restore the exact accepted preview", client ->
                 sameLock() && PaintStyle.TEXTURE.amount(client.player.getMainHandItem(), PaintClient.selection()) == 100
@@ -612,25 +614,37 @@ public final class PaletteClientTest implements ClientModInitializer {
                                 player.level().getBlockState(cell) == expectedPlan.getOrDefault(cell, original)),
                         "The right-click confirmation applied a different mix from the sidebar preview"));
 
-        server("place a fresh Andesite sample after confirming the combined selection", player ->
-                player.level().setBlockAndUpdate(picked, Blocks.ANDESITE.defaultBlockState()));
-        aimAtWall("the fresh Andesite sample", picked);
+        var freshSample = sample.offset(2, 2, -2);
+        server("place a fresh Andesite sample outside the confirmed combined selection", player ->
+                player.level().setBlockAndUpdate(freshSample, Blocks.ANDESITE.defaultBlockState()));
+        aimAtWall("the fresh Andesite sample", freshSample);
         waitFor("the Andesite under the crosshair with no lock", client -> !PaintClient.locked()
-                && client.level.getBlockState(picked).is(Blocks.ANDESITE)
-                && client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit && hit.getBlockPos().equals(picked));
+                && client.level.getBlockState(freshSample).is(Blocks.ANDESITE)
+                && client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit && hit.getBlockPos().equals(freshSample));
         step("middle press to sample Andesite without a lock", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_MIDDLE, InputConstants.PRESS));
         step("release the sample gesture", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_MIDDLE, InputConstants.RELEASE));
         waitFor("the sampled Andesite to become the main block of a new Original preview", client ->
                 ClientInput.screen(client) instanceof PaintbrushScreen screen && screen.mix() != null
-                        && !screen.darker() && screen.mix().main() == Blocks.ANDESITE);
-        step("close the new sample without replacing the saved mix", client ->
+                        && !screen.darker() && screen.mix().main() == Blocks.ANDESITE && screen.intensity() == 20
+                        && screen.mix().pattern() == BrushMix.Pattern.PATCHES
+                        && BrushMix.read(client.player.getMainHandItem()) == null);
+        step("close the new sample's automatic sidebar", client ->
                 ClientInput.key(client, InputConstants.KEY_ESCAPE, '\0', InputConstants.PRESS, 0));
         step("release Escape", client -> ClientInput.key(client, InputConstants.KEY_ESCAPE, '\0', InputConstants.RELEASE, 0));
         waitFor("the sampled sidebar to close", client -> ClientInput.screen(client) == null);
-        server("verify the prior saved brush mix and fresh sample still exist", player ->
-                require(acceptedMix.equals(BrushMix.read(player.getMainHandItem()))
-                                && player.level().getBlockState(picked).is(Blocks.ANDESITE),
-                        "Sampling without Use mix changed the saved brush mix or painted the new sample"));
+        server("verify the new sample reset the held brush without painting", player ->
+                require(BrushMix.read(player.getMainHandItem()) == null && !PaintService.darker(player.getMainHandItem())
+                                && player.level().getBlockState(freshSample).is(Blocks.ANDESITE),
+                        "Sampling a fresh surface should clear the held mix and tone and leave the sample unchanged"));
+        clearPaintLock("the fresh sample");
+        aimAtWall("the painted wall's saved mix", sample);
+        waitFor("the painted wall to be available in history", client -> PaintClient.showingRemembered()
+                && PaintClient.selection() != null && PaintClient.selection().cells().equals(lockedCells));
+        rightClick("restore the prior surface after sampling Andesite");
+        waitFor("the previous surface to restore its saved Darker settings", client ->
+                sameLock() && acceptedMix.equals(BrushMix.read(client.player.getMainHandItem()))
+                        && PaintService.darker(client.player.getMainHandItem())
+                        && PaintStyle.TEXTURE.amount(client.player.getMainHandItem(), PaintClient.selection()) == 100);
 
         server("switch from the Paintbrush to a blank physical Palette", player -> {
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Compat.getItemById("wands:palette")));
@@ -642,6 +656,120 @@ public final class PaletteClientTest implements ClientModInitializer {
                 ClientInput.screen(client) instanceof PaletteScreen && menu(client).physical != null
                         && menu(client).physical.swatches().isEmpty());
         closePhysicalEditor();
+    }
+
+    private void exerciseSidebarSurfaceHistory(int savedOffset) {
+        int freshOffset = savedOffset + 40;
+        var freshWall = SAMPLE.east(freshOffset);
+        var freshCamera = CAMERA.add(freshOffset, 0, 0);
+        clearPaintLock("the combined saved surface");
+        server("stage a new wall while the held brush still has the saved Darker mix", player -> {
+            var brush = player.getMainHandItem();
+            require(acceptedMix.equals(BrushMix.read(brush)) && PaintService.darker(brush)
+                            && PaintStyle.TEXTURE.amount(brush) == 95,
+                    "The new-surface check must start with the previous surface's settings still on the held brush");
+            player.level().setBlockAndUpdate(BlockPos.containing(freshCamera.add(0, -1, 0)), Blocks.SMOOTH_STONE.defaultBlockState());
+            for (int x = -3; x <= 4; x++) for (int y = -1; y <= 6; y++) {
+                player.level().setBlockAndUpdate(freshWall.offset(x, y, 0), Blocks.BRICKS.defaultBlockState());
+            }
+        });
+        moveToWall("the new brick wall", freshOffset);
+        waitFor("the new wall to be targetable without a remembered match", client ->
+                PaintClient.selection() != null && PaintClient.selection().anchor().equals(freshWall)
+                        && !PaintClient.showingRemembered());
+        rightClick("lock the new wall with the same brush");
+        waitFor("the new wall to use its own automatic settings", client -> hasDefaultSidebarSurface(client, freshWall));
+        step("record the new wall's first automatic preview", client -> freshSidebarPlan = Map.copyOf(PaintClient.changes()));
+        pressPaletteKey();
+        waitFor("the new wall to open on Original and Patches at the area default", client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && !screen.darker() && screen.intensity() == 20
+                        && screen.mix() != null && screen.mix().pattern() == BrushMix.Pattern.PATCHES
+                        && PaintClient.changes().equals(freshSidebarPlan));
+        step("record the new wall's automatic mix", client ->
+                freshSidebarMix = ((PaintbrushScreen) ClientInput.screen(client)).mix());
+        step("press Escape to leave the automatic mix unchanged", client ->
+                ClientInput.key(client, InputConstants.KEY_ESCAPE, '\0', InputConstants.PRESS, 0));
+        step("release Escape", client -> ClientInput.key(client, InputConstants.KEY_ESCAPE, '\0', InputConstants.RELEASE, 0));
+        waitFor("Escape to restore the world view of the new wall", client ->
+                ClientInput.screen(client) == null && hasDefaultSidebarSurface(client, freshWall));
+        clearPaintLock("the new wall");
+        recallSavedSidebarSurface(savedOffset);
+
+        saveAndRejoinWorld();
+        waitFor("the same Paintbrush to be ready without a lock after rejoining", client ->
+                PaintClient.equipped(client) && !PaintClient.locked());
+        moveToWall("the new brick wall after rejoining", freshOffset);
+        waitFor("the brick wall to be available in the saved history", client ->
+                PaintClient.showingRemembered() && PaintClient.selection() != null && PaintClient.selection().anchor().equals(freshWall));
+        rightClick("recall the automatic brick surface after rejoining");
+        waitFor("the rejoined automatic preview to match the first preview", client ->
+                hasDefaultSidebarSurface(client, freshWall) && PaintClient.changes().equals(freshSidebarPlan));
+        pressPaletteKey();
+        waitFor("the rejoined sidebar to show the same automatic Original mix", client ->
+                ClientInput.screen(client) instanceof PaintbrushScreen screen && !screen.darker() && screen.intensity() == 20
+                        && freshSidebarMix.equals(screen.mix()) && PaintClient.changes().equals(freshSidebarPlan));
+        step("press Escape to leave the recalled automatic mix unchanged", client ->
+                ClientInput.key(client, InputConstants.KEY_ESCAPE, '\0', InputConstants.PRESS, 0));
+        step("release Escape", client -> ClientInput.key(client, InputConstants.KEY_ESCAPE, '\0', InputConstants.RELEASE, 0));
+        waitFor("the recalled sidebar to close", client -> ClientInput.screen(client) == null);
+        clearPaintLock("the automatic wall after rejoining");
+        recallSavedSidebarSurface(savedOffset);
+    }
+
+    private boolean hasDefaultSidebarSurface(Minecraft client, BlockPos anchor) {
+        return PaintClient.locked() && PaintClient.selection().anchor().equals(anchor)
+                && PaintClient.selection().cells().size() == 64
+                && BrushMix.read(client.player.getMainHandItem()) == null && !PaintService.darker(client.player.getMainHandItem())
+                && PaintStyle.TEXTURE.amount(client.player.getMainHandItem(), PaintClient.selection()) == 20;
+    }
+
+    private void recallSavedSidebarSurface(int offset) {
+        var anchor = SAMPLE.east(offset);
+        moveToWall("the saved combined surface", offset);
+        waitFor("the combined selection to be available in history", client ->
+                PaintClient.showingRemembered() && PaintClient.selection() != null && PaintClient.selection().anchor().equals(anchor)
+                        && PaintClient.selection().cells().equals(lockedCells));
+        rightClick("recall the combined surface with its saved settings");
+        waitFor("the saved mix, Darker tone and 95% preview to return", client ->
+                sameLock() && acceptedMix.equals(BrushMix.read(client.player.getMainHandItem()))
+                        && PaintService.darker(client.player.getMainHandItem())
+                        && PaintStyle.TEXTURE.amount(client.player.getMainHandItem(), PaintClient.selection()) == 95
+                        && PaintClient.changes().equals(rememberedSidebarPlan));
+        server("verify the recalled server brush and preview match the saved surface", player -> {
+            var lock = PlayerWand.get(player).paintLock;
+            var brush = player.getMainHandItem();
+            require(lock != null && lock.cells().equals(lockedCells) && acceptedMix.equals(BrushMix.read(brush))
+                            && PaintService.darker(brush) && PaintStyle.TEXTURE.amount(brush, lock) == 95
+                            && PaintService.plan(player, lock).equals(rememberedSidebarPlan),
+                    "Recalling the saved surface must restore its exact mix, tone, amount and preview");
+        });
+    }
+
+    private void clearPaintLock(String surface) {
+        step("press Clear on " + surface, client -> ClientInput.key(client, InputConstants.KEY_C, 'c', InputConstants.PRESS, 0));
+        step("release Clear", client -> ClientInput.key(client, InputConstants.KEY_C, 'c', InputConstants.RELEASE, 0));
+        waitFor("the lock to clear on " + surface, client -> !PaintClient.locked());
+    }
+
+    private void saveAndRejoinWorld() {
+        step("close and save the disposable world", client -> client.disconnectWithSavingScreen());
+        waitFor("the world to close", client -> client.player == null && client.getSingleplayerServer() == null);
+        step("reopen the saved world", client -> client.createWorldOpenFlows().openWorld(world, () -> ClientInput.setScreen(client, new TitleScreen())));
+        waitFor("the saved player to return", client ->
+                client.player != null && client.getSingleplayerServer() != null && ClientInput.screen(client) == null);
+    }
+
+    private void raiseLockedPaintAmount(int amount) {
+        server("raise locked paint intensity to " + amount + "%", player -> {
+            var lock = PlayerWand.get(player).paintLock;
+            require(lock != null, "Expected a server lock before raising paint intensity");
+            for (int current = PaintStyle.TEXTURE.amount(player.getMainHandItem(), lock); current < amount; current += 5) {
+                PaintService.handle(player, WandKeys.PAINT_INTENSITY_UP);
+            }
+        });
+        waitFor("the client preview to reflect " + amount + "% intensity", client -> PaintClient.locked()
+                && PaintStyle.TEXTURE.amount(client.player.getMainHandItem(), PaintClient.selection()) == amount
+                && !PaintClient.changes().isEmpty());
     }
 
     private void verifySidebarScrollMatchesWorld(String source) {
@@ -709,6 +837,7 @@ public final class PaletteClientTest implements ClientModInitializer {
         step("record the five blocks before swapping", client ->
                 sidebarBlocks = List.copyOf(((PaintbrushScreen) ClientInput.screen(client)).mix().blocks()));
         clickBrushSidebar("swap the second block", 45, 89 + 20);
+        frame("paintbrush-sidebar-swap", image -> {});
         clickBrushSidebar("the first block offered for the swap", 20, 100);
         waitFor("swapping only the second block and preserving the five-block preview", client -> {
             if (!(ClientInput.screen(client) instanceof PaintbrushScreen screen) || !hasFiveDistinctBlocks(screen.mix())) return false;
@@ -850,11 +979,11 @@ public final class PaletteClientTest implements ClientModInitializer {
             saved.add(new SavedPalette(id, tones));
             player.getInventory().setItem(paletteSlot, palette);
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Compat.getItemById("wands:paintbrush")));
-            // Partial coverage leaves original and replacement blocks for the fresh-scan history check.
-            for (int i = 0; i < 6; i++) PaintService.adjust(player, player.getMainHandItem(), WandKeys.PAINT_INTENSITY_UP);
             player.inventoryMenu.broadcastChanges();
         });
         lockWall(sampleSource);
+        // Partial coverage leaves original and replacement blocks for the fresh-scan history check.
+        raiseLockedPaintAmount(50);
         server("check that the automatic brush plan paints part of the wall", player -> {
             var plan = PaintService.plan(player, PlayerWand.get(player).paintLock);
             require(!plan.isEmpty() && plan.size() < lockedCells.size(),
@@ -878,7 +1007,7 @@ public final class PaletteClientTest implements ClientModInitializer {
                 && PaintClient.selection().anchorState().is(source) && PaintClient.selection().cells().size() == 384);
         step("right press to lock the wall", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
         step("release use", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
-        waitFor("the server-confirmed lock", client -> PaintClient.locked() && !PaintClient.changes().isEmpty());
+        waitFor("the server-confirmed lock", client -> PaintClient.locked());
         step("record the frozen selection and preview", client -> {
             lockedCells = List.copyOf(PaintClient.selection().cells());
         });
@@ -1086,7 +1215,6 @@ public final class PaletteClientTest implements ClientModInitializer {
             player.getInventory().setItem(2, pick);
             PlayerWand.get(player).player_data.putIntArray("Tools", new int[]{2});
             player.giveExperiencePoints(300);
-            for (int i = 0; i < 20; i++) PaintService.adjust(player, player.getMainHandItem(), WandKeys.PAINT_INTENSITY_UP);
             player.level().setBlockAndUpdate(BlockPos.containing(CAMERA.add(offset, -1, 0)), Blocks.SMOOTH_STONE.defaultBlockState());
             for (int x = -12; x < 20; x++) for (int y = -1; y < 11; y++)
                 player.level().setBlockAndUpdate(sample.offset(x, y, 0), wall);
@@ -1098,7 +1226,8 @@ public final class PaletteClientTest implements ClientModInitializer {
                 && PaintClient.selection().anchor().equals(sample) && PaintClient.selection().face() == Direction.NORTH);
         step("lock the Survival preview", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS));
         step("release the lock gesture", client -> mouseButton(client, InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE));
-        waitFor("the server-confirmed Survival lock", client -> PaintClient.locked() && !PaintClient.changes().isEmpty());
+        waitFor("the server-confirmed Survival lock", client -> PaintClient.locked());
+        raiseLockedPaintAmount(100);
         step("verify locked Texture HUD shows live amount percentage only in the bottom-right HUD", client -> {
             var hud = PaintClient.hudSnapshot(client);
             require(hud.center().stream().noneMatch(line -> line.contains("Amount") || line.equals("Aim at a surface")),

@@ -18,6 +18,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -28,10 +29,12 @@ import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.config.WandsConfig;
 import net.nicguzzo.wands.items.PaintbrushItem;
 import net.nicguzzo.wands.paint.BrushMix;
+import net.nicguzzo.wands.paint.BrushSuggestions;
 import net.nicguzzo.wands.paint.PaintMaterials;
 import net.nicguzzo.wands.paint.PaintSelection;
 import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.paint.PaintStyle;
+import net.nicguzzo.wands.paint.Pigments;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -73,7 +76,6 @@ public class PaintbrushGameTests implements FabricGameTest {
             int wallBlocks = width * height - 3;
             test.assertTrue(wallBlocks > ((PaintbrushItem) brush.getItem()).limit,
                     "Fixture must exceed the brush tier limit as well as the configured limit");
-            fullIntensity(test, player);
 
             aim(player, base);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
@@ -116,6 +118,7 @@ public class PaintbrushGameTests implements FabricGameTest {
                 var lock = wand.paintLock;
                 test.assertTrue(lock != null && !lock.capped() && lock.cells().size() == wallBlocks,
                         "Creative " + (rectangle ? "Rectangle" : "Surface") + " must select all 285 exposed planks");
+                selectSpruce(player);
                 test.assertTrue(PaintService.plan(player, lock).size() == wallBlocks,
                         "The brush must preview a replacement for every selected plank");
                 press(player, WandsMod.WandKeys.PAINT_CONFIRM);
@@ -153,11 +156,11 @@ public class PaintbrushGameTests implements FabricGameTest {
             panels(level, base);
             level.setBlockAndUpdate(back, Blocks.OAK_PLANKS.defaultBlockState());
             aim(player, base.east().above());
-            fullIntensity(test, player);
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             var lock = PlayerWand.get(player).paintLock;
             test.assertTrue(lock != null && lock.cells().size() == 9 && !lock.cells().contains(back),
                     "Surface should select the connected front panel and leave behind-hole depth alone");
+            selectSpruce(player);
             test.assertTrue(countPainted(level, base) == 0 && player.getOffhandItem().getCount() == 10
                             && player.getInventory().getItem(3).getDamageValue() == 0,
                     "Locking the preview should spend no planks or tool durability");
@@ -186,7 +189,6 @@ public class PaintbrushGameTests implements FabricGameTest {
         BlockPos base = test.absolutePos(new BlockPos(1, 34, 4));
         try {
             panels(level, base);
-            fullIntensity(test, player);
             press(player, WandsMod.WandKeys.PAINT_MODE);
             test.assertTrue(PaintService.rectangle(player.getMainHandItem()), "Mode key should select Rectangle");
             aim(player, base);
@@ -198,6 +200,7 @@ public class PaintbrushGameTests implements FabricGameTest {
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             test.assertTrue(wand.paintLock != null && wand.paintLock.cells().size() == 18,
                     "Rectangle should lock both disconnected source panels and exclude empty or unlike cells");
+            selectSpruce(player);
             press(player, WandsMod.WandKeys.PAINT_CANCEL);
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
             test.assertTrue(countPainted(level, base) == 0 && player.getOffhandItem().getCount() == 5
@@ -209,6 +212,10 @@ public class PaintbrushGameTests implements FabricGameTest {
             aim(player, base.east(6).above(2));
             press(player, WandsMod.WandKeys.PAINT_SELECT);
             var rectangle = wand.paintLock;
+            selectSpruce(player);
+            var preview = PaintService.plan(player, rectangle);
+            test.assertTrue(preview.size() == 18 && preview.values().stream().allMatch(state -> state.is(Blocks.SPRUCE_PLANKS)),
+                    "The rectangle should require eighteen spruce planks before checking stock");
             int xpBefore = player.totalExperience;
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
             test.assertTrue(rectangle != null && rectangle.cells().size() == 18
@@ -221,11 +228,10 @@ public class PaintbrushGameTests implements FabricGameTest {
             player.getOffhandItem().grow(15);
             if (wand.paintLock == null) {
                 aim(player, base);
-                press(player, WandsMod.WandKeys.PAINT_SELECT);
-                aim(player, base.east(6).above(2));
-                press(player, WandsMod.WandKeys.PAINT_SELECT);
+                press(player, WandsMod.WandKeys.PAINT_RECALL);
             }
-            test.assertTrue(wand.paintLock != null && wand.paintLock.cells().equals(rectangle.cells()),
+            test.assertTrue(wand.paintLock != null && wand.paintLock.cells().equals(rectangle.cells())
+                            && PaintService.plan(player, wand.paintLock).equals(preview),
                     "Restocking should allow the same two-panel rectangle to be painted");
             press(player, WandsMod.WandKeys.PAINT_CONFIRM);
             test.assertTrue(countPainted(level, base) == 18 && player.getOffhandItem().is(Items.SPRUCE_PLANKS)
@@ -321,9 +327,7 @@ public class PaintbrushGameTests implements FabricGameTest {
             inventory.setItem(6, new ItemStack(Items.JUNGLE_PLANKS, needed.get(Items.JUNGLE_PLANKS) + 2));
             if (wand.paintLock == null) {
                 aim(player, base.east().above());
-                press(player, WandsMod.WandKeys.PAINT_SELECT);
-                aimFromWest(player, base.south().above());
-                press(player, WandsMod.WandKeys.PAINT_ADD);
+                press(player, WandsMod.WandKeys.PAINT_RECALL);
             }
             test.assertTrue(wand.paintLock != null && PaintService.plan(player, wand.paintLock).equals(preview),
                     "Adding the missing stock should preserve the exact proposed layout");
@@ -355,6 +359,69 @@ public class PaintbrushGameTests implements FabricGameTest {
             clear(level, base);
             PlayerWand.remove_player(player);
         }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void brushSwapPickerGroupsMeasuredTonesWithoutUnrequestedFallback(GameTestHelper test) {
+        var level = test.getLevel();
+        var base = test.absolutePos(new BlockPos(1, 34, 4));
+        var stone = Blocks.STONE_BRICKS.defaultBlockState();
+        try {
+            level.setBlockAndUpdate(base, stone);
+            var selection = PaintSelection.corner(level, base, Direction.NORTH);
+            var mix = new BrushMix(List.of(Blocks.STONE_BRICKS, Blocks.BIRCH_PLANKS), 0, 0, 431, BrushMix.Pattern.PATCHES);
+            var suggestions = new BrushSuggestions(level, selection, stone, Map.of());
+            var swaps = suggestions.swaps(mix, 0, false, "");
+            test.assertTrue(!swaps.lighter().isEmpty() && !swaps.darker().isEmpty() && !swaps.other().isEmpty(),
+                    "Stone bricks should offer lighter and darker related blocks and a separate Other group");
+            test.assertTrue(swaps.other().stream().noneMatch(block ->
+                            swaps.lighter().contains(block) || swaps.same().contains(block) || swaps.darker().contains(block)),
+                    "Other candidates must be distinct from the primary tone groups");
+            test.assertTrue(List.of(swaps.lighter(), swaps.same(), swaps.darker(), swaps.other()).stream()
+                            .noneMatch(group -> group.contains(Blocks.RED_WOOL)),
+                    "Red wool must not appear in an unfiltered stone brick swap group");
+            for (var group : List.of(swaps.lighter(), swaps.same(), swaps.darker())) {
+                double previous = Double.POSITIVE_INFINITY;
+                for (var block : group) {
+                    double lightness = measuredLightness(block, selection);
+                    test.assertTrue(!mix.blocks().contains(block) && lightness <= previous,
+                            "Each swap group must exclude the current mix and descend in measured lightness");
+                    previous = lightness;
+                }
+            }
+            double reference = measuredLightness(Blocks.STONE_BRICKS, selection);
+            test.assertTrue(measuredLightness(swaps.lighter().getLast(), selection) > reference
+                            && measuredLightness(swaps.darker().getFirst(), selection) < reference,
+                    "Lighter and darker candidates must fall on the corresponding side of the selected block");
+            test.assertTrue(swaps.equals(suggestions.swaps(mix.withBlocks(mix.blocks().reversed()), 1, false, "")),
+                    "Selecting the stone brick row must use its measured tones when it is the second material");
+
+            var lighter = swaps.lighter().getFirst();
+            var darker = swaps.darker().getFirst();
+            var stocked = new BrushSuggestions(level, selection, stone,
+                    Map.of(lighter.asItem(), 1, darker.asItem(), 1, Items.STONE_BRICKS, 1));
+            var stockedSwaps = stocked.swaps(mix, 0, true, "");
+            test.assertTrue(stockedSwaps.lighter().equals(List.of(lighter)) && stockedSwaps.same().isEmpty()
+                            && stockedSwaps.darker().equals(List.of(darker)) && stockedSwaps.other().isEmpty(),
+                    "Inventory mode must exclude the already used stone bricks and all unstocked materials");
+
+            var woolStock = new BrushSuggestions(level, selection, stone, Map.of(Items.RED_WOOL, 1));
+            var noRelatedStock = woolStock.swaps(mix, 0, true, "");
+            test.assertTrue(noRelatedStock.lighter().isEmpty() && noRelatedStock.same().isEmpty()
+                            && noRelatedStock.darker().isEmpty() && noRelatedStock.other().isEmpty(),
+                    "Inventory mode must leave the picker empty when all available stock is unrelated");
+            var searched = woolStock.swaps(mix, 0, true, "red wool");
+            test.assertTrue(searched.lighter().isEmpty() && searched.same().isEmpty()
+                            && searched.darker().isEmpty() && searched.other().equals(List.of(Blocks.RED_WOOL)),
+                    "Searching for red wool must return it in Other without treating it as a related tone");
+            test.succeed();
+        } finally {
+            level.setBlockAndUpdate(base, Blocks.AIR.defaultBlockState());
+        }
+    }
+
+    private static double measuredLightness(Block block, PaintSelection selection) {
+        return Pigments.appearance(block.withPropertiesOf(selection.anchorState()), selection.face()).l();
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
@@ -597,14 +664,17 @@ public class PaintbrushGameTests implements FabricGameTest {
         test.assertFalse(brush == Items.AIR, "Paintbrush should be registered");
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(brush));
         if (materials > 0) {
-            PaintService.saveMix(player, new BrushMix(Blocks.SPRUCE_PLANKS, Blocks.SPRUCE_PLANKS,
-                    Blocks.SPRUCE_PLANKS, 1, 1, 431, BrushMix.Pattern.RANDOM), 100);
             player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.SPRUCE_PLANKS, materials));
         }
         player.getInventory().setItem(3, new ItemStack(Items.IRON_AXE));
         PlayerWand.get(player).player_data.putIntArray("Tools", new int[]{3});
         player.giveExperiencePoints(100);
         return player;
+    }
+
+    private static void selectSpruce(ServerPlayer player) {
+        PaintService.saveMix(player, new BrushMix(Blocks.SPRUCE_PLANKS, Blocks.SPRUCE_PLANKS,
+                Blocks.SPRUCE_PLANKS, 1, 1, 431, BrushMix.Pattern.RANDOM), 100);
     }
 
     private static void panels(ServerLevel level, BlockPos base) {
