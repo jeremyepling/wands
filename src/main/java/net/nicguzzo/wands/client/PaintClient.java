@@ -8,6 +8,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
+import net.nicguzzo.wands.client.screens.PaintbrushScreen;
+import net.nicguzzo.wands.paint.BrushMix;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.nicguzzo.wands.WandsMod;
@@ -60,6 +63,10 @@ public final class PaintClient {
     private static BlockPos lastHit;
     private static Direction lastFace;
     private static boolean used, pending, suppressHover;
+    private static boolean openAfterSelection;
+    private static BlockState sample;
+    private static int stockRequest;
+    private static PaintbrushScreen sidebar;
     private static long refresh;
     private static final int TEXT = 0xFFF5E7CA;
     private static final int WARNING = 0xFFFFB597;
@@ -83,6 +90,52 @@ public final class PaintClient {
     public static boolean showingRemembered() { return !locked() && usingRemembered; }
     public static boolean locked() { return lock != null; }
     public static Map<BlockPos, BlockState> changes() { return changes; }
+
+    private static void openSidebar(Minecraft mc) {
+        if (sidebar != null) return;
+        if (pending) {
+            openAfterSelection = true;
+            return;
+        }
+        if (!locked()) {
+            if (PaintService.targetHit(mc.player, ChalkClient.targetingRange()) == null) {
+                Compat.displayClientMessage(mc.player, Compat.translatable("brush.wands.aim"), true);
+                return;
+            }
+            openAfterSelection = pending = true;
+            WandKeys select = sample != null ? WandKeys.PAINT_SAMPLE : corner == null ? WandKeys.PAINT_RECALL : WandKeys.PAINT_SELECT;
+            ChalkClient.sendAim(mc.player, select, false, false);
+            return;
+        }
+        if (!wallDraft.isEmpty()) {
+            Compat.displayClientMessage(mc.player, Compat.translatable("brush.wands.draft"), true);
+            return;
+        }
+        sidebar = new PaintbrushScreen(lock, slot, mc.player.getMainHandItem(), sample);
+        sample = null;
+        //?if >=26.2 {
+        /*mc.gui.setScreen(sidebar);
+        *///?}else{
+        mc.setScreen(sidebar);
+        //?}
+        ClientNetworking.requestBrushStock(slot, ++stockRequest);
+    }
+
+    public static void receiveBrushStock(int request, Map<Item, Integer> stock) {
+        if (sidebar != null && request == stockRequest) sidebar.stock(stock);
+    }
+
+    public static void preview(PaintbrushScreen screen, Map<BlockPos, BlockState> plan) {
+        if (sidebar != screen) return;
+        changes = plan;
+    }
+
+    public static void closeSidebar(PaintbrushScreen screen) {
+        if (sidebar != screen) return;
+        sidebar = null;
+        Minecraft mc = Minecraft.getInstance();
+        if (equipped(mc) && level == mc.level && slot == slot(mc)) update(mc, true);
+    }
 
     private static final class CachedFootprint {
         final PaintSelection selection;
@@ -131,10 +184,13 @@ public final class PaintClient {
             lastCreative = creative;
             requestMemory(mc, PaintService.targetHit(mc.player, ChalkClient.targetingRange()));
         }
-        update(mc, false);
+        if (sidebar == null) update(mc, false);
     }
 
     private static void reset() {
+        sidebar = null;
+        openAfterSelection = false;
+        sample = null;
         SELECTION_SYNC.reset();
         MEMORY_SYNC.reset();
         memoryCache.clear();
@@ -172,8 +228,8 @@ public final class PaintClient {
         BlockPos growthBacking = PaintService.growthBackingHit(mc.level, hit);
         for (int i = 0; i < memoryCache.size(); i++) {
             CachedFootprint entry = memoryCache.get(i);
-            if (entry.selection.face() != face) continue;
-            if (entry.contains(point) || (growthBacking != null && entry.contains(growthBacking))) {
+            if (entry.contains(point) && entry.selection.faceAt(point) == face
+                    || growthBacking != null && entry.contains(growthBacking) && entry.selection.faceAt(growthBacking) == face) {
                 return entry.selection;
             }
         }
@@ -185,6 +241,7 @@ public final class PaintClient {
         for (int i = 0; i < memoryCache.size(); i++) {
             CachedFootprint existing = memoryCache.get(i);
             if (existing.selection.face() == fp.face()
+                    && existing.selection.faces().equals(fp.faces())
                     && existing.cells.size() == entry.cells.size()
                     && existing.cells.equals(entry.cells)) {
                 cachedMemoryCells -= existing.cells.size();
@@ -242,7 +299,7 @@ public final class PaintClient {
         PaintSelection selected = selection();
         var surface = selected == null ? null : selected.anchorState();
         ItemStack currentPalette = draft.isEmpty() ? PaintMaterials.palette(mc.player, brush, surface) : draft;
-        PaintStyle nextStyle = PaintStyle.current(brush, currentPalette);
+        PaintStyle nextStyle = draft.isEmpty() && BrushMix.read(brush) != null ? PaintStyle.TEXTURE : PaintStyle.current(brush, currentPalette);
         boolean observesGeometry = locked() && nextStyle.usesGeometry(lock.face());
         boolean geometryCurrent = !observesGeometry
                 || geometry != null && geometry.matches(mc.level, lock, nextStyle, nextStyle.reach(brush));
@@ -318,6 +375,11 @@ public final class PaintClient {
                 .flatMap(tag -> Compat.ItemStack_read(tag, mc.level)).orElse(ItemStack.EMPTY);
         pending = false;
         update(mc, true);
+        if (openAfterSelection) {
+            openAfterSelection = false;
+            if (locked()) openSidebar(mc);
+            else if (corner != null) Compat.displayClientMessage(mc.player, Compat.translatable("paint.wands.opposite"), true);
+        }
     }
 
     public static boolean use(Minecraft mc) {
@@ -350,7 +412,8 @@ public final class PaintClient {
 
     public static boolean scroll(Minecraft mc, double amount) {
         if (!equipped(mc) || amount == 0) return false;
-        if (Compat.hasAltDown()) {
+        boolean mix = BrushMix.read(mc.player.getMainHandItem()) != null;
+        if (!mix && Compat.hasAltDown()) {
             if (Compat.hasShiftDown()) {
                 send(amount > 0 ? WandKeys.PAINT_ADVANCED_NEXT : WandKeys.PAINT_ADVANCED_PREVIOUS);
             } else {
@@ -361,7 +424,7 @@ public final class PaintClient {
         if (!locked()) return false;
         ItemStack brush = mc.player.getMainHandItem();
         PaintStyle current = style;
-        boolean shiftAction = !current.simple(brush) && current.hasStrength() && Compat.hasShiftDown();
+        boolean shiftAction = !mix && !current.simple(brush) && current.hasStrength() && Compat.hasShiftDown();
         WandKeys adjustment = shiftAction
                 ? (amount > 0 ? WandKeys.PAINT_STRENGTH_UP : WandKeys.PAINT_STRENGTH_DOWN)
                 : (amount > 0 ? WandKeys.PAINT_INTENSITY_UP : WandKeys.PAINT_INTENSITY_DOWN);
@@ -371,9 +434,18 @@ public final class PaintClient {
         return true;
     }
 
-    public static boolean openPalette(Minecraft mc) {
+    public static boolean sample(Minecraft mc) {
         if (!equipped(mc)) return false;
-        ChalkClient.sendAim(mc.player, WandKeys.PALETTE_MENU, true, false);
+        if (pending || sidebar != null) return true;
+        BlockHitResult hit = PaintService.targetHit(mc.player, ChalkClient.targetingRange());
+        if (hit == null) return true;
+        if (locked()) {
+            pending = true;
+            ChalkClient.sendAim(mc.player, WandKeys.PAINT_ADD, false, false);
+            return true;
+        }
+        sample = mc.level.getBlockState(hit.getBlockPos());
+        openSidebar(mc);
         return true;
     }
 
@@ -390,7 +462,13 @@ public final class PaintClient {
                 if (key == WandKeys.CLEAR) send(WandKeys.PAINT_CANCEL);
                 else send(Compat.hasShiftDown() ? WandKeys.PAINT_MATCH : WandKeys.PAINT_MODE);
             }
-            case PALETTE_MENU -> ChalkClient.sendAim(mc.player, key, Compat.hasShiftDown(), false);
+            case PALETTE_MENU -> {
+                if (Compat.hasShiftDown()) ChalkClient.sendAim(mc.player, key, true, false);
+                else {
+                    sample = null;
+                    openSidebar(mc);
+                }
+            }
             case UNDO -> ClientNetworking.SendKbPacket(key.ordinal(), Compat.hasShiftDown(), Compat.hasAltDown());
             case MENU, CYCLE_PALETTE, PALETTE_MODE -> send(key);
             default -> {}
@@ -401,8 +479,14 @@ public final class PaintClient {
     public static boolean hud(GuiGraphicsExtractor gui) {
         Minecraft mc = Minecraft.getInstance();
         if (!equipped(mc)) return false;
+        if (sidebar != null) return true;
         if (WandsMod.config.hud_mode == HudMode.OFF) return true;
         ItemStack brush = mc.player.getMainHandItem();
+        if (wallDraft.isEmpty() && BrushMix.read(brush) != null) {
+            controls(gui, mc, locked() ? "apply_mix" : corner != null ? "opposite" : "select");
+            if (shortage != null) draw(gui, mc, shortage, mc.getWindow().getGuiScaledHeight() - 71, WARNING);
+            return true;
+        }
         if (material == null) update(mc, true);
         if (material == null) return true;
         boolean rectangle = PaintService.rectangle(brush);
@@ -561,6 +645,11 @@ public final class PaintClient {
         List<WandsModClient.HudHint> rows = new ArrayList<>();
         if (action != null) {
             switch (action) {
+                case "apply_mix" -> {
+                    rows.add(control("intensity", Compat.translatable("paint.wands.controls.scroll").getString()
+                            + " " + PaintStyle.TEXTURE.amount(mc.player.getMainHandItem(), lock) + "%"));
+                    rows.add(mouseControl("paint", mc.options.keyUse, "", ""));
+                }
                 case "apply_amount", "apply_ground", "apply_blend", "apply_effect", "apply" -> {
                     boolean blend = action.equals("apply_blend");
                     boolean effect = action.equals("apply_effect");
@@ -583,8 +672,9 @@ public final class PaintClient {
                 default -> rows.add(mouseControl(action, mc.options.keyUse, "", ""));
             }
         }
-        String paletteShortcut = ", Shift+" + WandsModClient.getKeyName(WandKeys.PALETTE_MENU);
-        rows.add(mouseControl("palette", mc.options.keyPickItem, "", paletteShortcut));
+        rows.add(control("looks", WandsModClient.getKeyName(WandKeys.PALETTE_MENU)));
+        rows.add(mouseControl(locked() ? "add_surface" : "sample", mc.options.keyPickItem, "", ""));
+        rows.add(control("palette", "Shift+" + WandsModClient.getKeyName(WandKeys.PALETTE_MENU)));
         if (locked() || corner != null) rows.add(new WandsModClient.HudHint(Compat.translatable("wands.hud.clear").getString(),
                 WandsModClient.getKeyName(WandKeys.CLEAR), null, ""));
         return rows;

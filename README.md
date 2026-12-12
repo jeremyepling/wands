@@ -102,6 +102,14 @@ Each mode supports 4 actions. Cycle with **H**:
 
 ## Supporting Items
 
+### Paintbrush
+
+With the Paintbrush in your main hand, middle-click a block to sample it and open the brush sidebar. You can also right-click to select a surface first. While a selection is locked, middle-click adds another surface to it. Press **J** to see the combined selection with Clean, Worn or Rustic materials.
+
+Click a material to preview replacements. Scroll over the build to adjust Blobs intensity, hold **Space** to compare the original, or drag outside the sidebar to look around. **Inventory** filters suggestions to available blocks and starts enabled in Survival.
+
+**Use mix** saves the settings on the brush. Right-click to paint the selection. **Reset** clears a saved mix. The physical Palette is optional and its editor remains available with **Shift+J**.
+
 ### Palette
 
 Sample a block face or add your own swatches, then equip the Palette in your offhand while building. Automatic palettes keep the latest sample. Save a separate Palette to keep a material combination and its placement settings.

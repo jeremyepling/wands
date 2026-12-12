@@ -1,0 +1,167 @@
+package net.nicguzzo.wands.client.screens;
+
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.nicguzzo.wands.compat.Compat;
+import net.nicguzzo.wands.paint.BrushMix;
+import net.nicguzzo.wands.paint.PaintSelection;
+import net.nicguzzo.wands.paint.Pigments;
+import net.nicguzzo.wands.paint.Pigments.Face;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.StreamSupport;
+
+/** A searchable set of paint targets for a single surface and inventory snapshot. */
+public final class BrushSuggestions {
+    private static final class Catalog {
+        static final List<Block> BLOCKS = StreamSupport.stream(BuiltInRegistries.ITEM.spliterator(), false)
+                .filter(BlockItem.class::isInstance).map(Block::byItem).distinct()
+                .sorted(Comparator.comparing(Compat::getBlockId)).toList();
+    }
+
+    private final Direction normal;
+    private final BlockState sample;
+    private final Block main;
+    private final Map<Item, Integer> stock;
+    private final List<Block> catalog;
+    private final Map<Block, Face> faces = new HashMap<>();
+    private final Map<Face, List<Block>> textureVariants = new HashMap<>();
+    private final Map<Face, List<Block>> matches = new HashMap<>();
+
+    public BrushSuggestions(Level level, PaintSelection selection, BlockState sample, Map<Item, Integer> stock) {
+        this.normal = selection.face();
+        this.sample = sample;
+        this.main = sample.getBlock();
+        this.stock = Map.copyOf(stock);
+        var eligible = new ArrayList<Block>();
+        for (Block block : Catalog.BLOCKS) {
+            BlockState state = block.withPropertiesOf(selection.anchorState());
+            if (!eligible(level, selection, state)) continue;
+            eligible.add(block);
+            Face face = Pigments.appearance(state, normal);
+            if (face == null) continue;
+            faces.put(block, face);
+            Face representative = Pigments.pickerFace(face);
+            if (representative != null)
+                textureVariants.computeIfAbsent(representative, unused -> new ArrayList<>()).add(block);
+        }
+        this.catalog = List.copyOf(eligible);
+    }
+
+    private static boolean eligible(Level level, PaintSelection selection, BlockState state) {
+        // Texture aliases include buttons, slabs and furnace sides. Never propose those as wall filler.
+        if (selection.creative()) return PaintSelection.creativeBlock(state) && !state.hasBlockEntity()
+                && state.canOcclude() && state.getFluidState().isEmpty()
+                && state.isCollisionShapeFullBlock(level, selection.anchor())
+                && !(state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock);
+        return state.getLightEmission() == selection.anchorState().getLightEmission()
+                && PaintSelection.buildingBlock(level, selection.anchor(), state);
+    }
+
+    public BrushMix look(int look, int detail, int seed, boolean inventoryOnly) {
+        Face reference = Pigments.appearance(sample, normal);
+        Block variation;
+        Block accent;
+        if (reference == null) {
+            // For an unmeasured surface, keep the wall intact until a block is chosen by name.
+            variation = main;
+            accent = main;
+        } else {
+            List<Block> candidates = ranked(reference).stream()
+                    .filter(block -> block != main && (!inventoryOnly || count(block) > 0)).toList();
+            double variationTone = switch (look) {
+                case 1 -> -.055;
+                case 2 -> -.027;
+                default -> .023;
+            };
+            double accentTone = switch (look) {
+                case 1 -> -.100;
+                case 2 -> -.070;
+                default -> -.018;
+            };
+            variation = nearestTone(candidates, main, reference, variationTone);
+            Block moss = look == 2 ? mossAccent(candidates, variation) : null;
+            accent = moss == null ? nearestTone(candidates, variation, reference, accentTone) : moss;
+        }
+        return new BrushMix(main, variation, accent, look, detail, seed);
+    }
+
+    private int count(Block block) {
+        return stock.getOrDefault(block.asItem(), 0);
+    }
+
+    private Block nearestTone(List<Block> candidates, Block excluded, Face reference, double lightnessOffset) {
+        return candidates.stream().filter(block -> block != excluded)
+                .min(Comparator.comparingDouble(block -> {
+                    Face face = faces.get(block);
+                    double lightness = face.l() - reference.l() - lightnessOffset;
+                    double greenRed = face.a() - reference.a();
+                    double blueYellow = face.b() - reference.b();
+                    return lightness * lightness + greenRed * greenRed + blueYellow * blueYellow;
+                })).orElse(main);
+    }
+
+    private Block mossAccent(List<Block> candidates, Block variation) {
+        for (Block candidate : candidates) {
+            if (candidate != variation
+                    && (candidate == Blocks.MOSSY_COBBLESTONE || candidate == Blocks.MOSSY_STONE_BRICKS)) return candidate;
+        }
+        return null;
+    }
+
+    /** Keep the color matcher's ranking, including eligible inventory variants of the same texture. */
+    private List<Block> ranked(Face reference) {
+        if (reference == null) return List.of();
+        return matches.computeIfAbsent(reference, face -> {
+            var blocks = new LinkedHashSet<Block>();
+            for (Face similar : Pigments.similar(face, normal))
+                blocks.addAll(textureVariants.getOrDefault(similar, List.of()));
+            return List.copyOf(blocks);
+        });
+    }
+
+    private List<Block> similarSwaps(BrushMix mix, int role, boolean inventoryOnly) {
+        Block selected = switch (role) {
+            case 1 -> mix.variation();
+            case 2 -> mix.accent();
+            default -> mix.main();
+        };
+        Face reference = faces.get(selected);
+        if (reference == null && selected == main) reference = Pigments.appearance(sample, normal);
+        return availableSwaps(ranked(reference), mix, inventoryOnly);
+    }
+
+    private List<Block> availableSwaps(List<Block> candidates, BrushMix mix, boolean inventoryOnly) {
+        Set<Block> used = new HashSet<>(List.of(mix.main(), mix.variation(), mix.accent()));
+        return candidates.stream().filter(block -> !used.contains(block) && (!inventoryOnly || count(block) > 0)).toList();
+    }
+
+    public boolean hasSimilarSwaps(BrushMix mix, int role, boolean inventoryOnly) {
+        return !similarSwaps(mix, role, inventoryOnly).isEmpty();
+    }
+
+    public List<Block> swaps(BrushMix mix, int role, boolean inventoryOnly, String query) {
+        List<Block> candidates = similarSwaps(mix, role, inventoryOnly);
+        if (candidates.isEmpty()) candidates = availableSwaps(catalog, mix, inventoryOnly);
+        String needle = query.strip().toLowerCase(Locale.ROOT);
+        return candidates.stream()
+                .filter(block -> needle.isEmpty()
+                        || block.getName().getString().toLowerCase(Locale.ROOT).contains(needle)
+                        || Compat.getBlockId(block).contains(needle))
+                .toList();
+    }
+}

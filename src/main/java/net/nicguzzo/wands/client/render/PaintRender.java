@@ -42,12 +42,13 @@ final class PaintRender {
         if (drawBoundary && outlined != selection) {
             var cells = new HashSet<>(selection.cells());
             var border = new java.util.ArrayList<Edge>();
-            Direction face = selection.face();
-            Direction u = face.getAxis() == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
-            Direction v = face.getAxis() == Direction.Axis.Y ? Direction.SOUTH : Direction.UP;
             for (BlockPos cell : selection.cells()) {
+                Direction face = selection.faceAt(cell);
+                Direction u = face.getAxis() == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
+                Direction v = face.getAxis() == Direction.Axis.Y ? Direction.SOUTH : Direction.UP;
                 for (Direction outer : Direction.values()) {
-                    if (outer.getAxis() != face.getAxis() && !cells.contains(cell.relative(outer))) {
+                    BlockPos neighbor = cell.relative(outer);
+                    if (outer.getAxis() != face.getAxis() && (!cells.contains(neighbor) || selection.faceAt(neighbor) != face)) {
                         border.add(new Edge(cell, outer, outer.getAxis() == u.getAxis() ? v : u));
                     }
                 }
@@ -57,22 +58,20 @@ final class PaintRender {
         }
 
         var origin = selection.anchor();
-        var face = selection.face();
         var eye = Compat.getCameraPosition(camera);
         pose.pushPose();
-        pose.translate(origin.getX() - eye.x + face.getStepX() * .008,
-                origin.getY() - eye.y + face.getStepY() * .008,
-                origin.getZ() - eye.z + face.getStepZ() * .008);
+        pose.translate(origin.getX() - eye.x, origin.getY() - eye.y, origin.getZ() - eye.z);
         var changes = PaintClient.changes();
-        float shade = switch (face) {
-            case UP -> 1.0f;
-            case DOWN -> 0.5f;
-            case NORTH, SOUTH -> 0.8f;
-            case EAST, WEST -> 0.6f;
-        };
         if (!changes.isEmpty()) ClientRender.submitGeometry(pose, 1, (matrices, vertices) -> {
             for (var entry : changes.entrySet()) {
                 BlockPos cell = entry.getKey();
+                Direction face = selection.faceAt(cell);
+                float shade = switch (face) {
+                    case UP -> 1.0f;
+                    case DOWN -> 0.5f;
+                    case NORTH, SOUTH -> 0.8f;
+                    case EAST, WEST -> 0.6f;
+                };
                 RenderUtils.random.setSeed(cell.asLong());
                 boolean attachment = cell.get(face.getAxis()) != origin.get(face.getAxis());
                 BlockPos exterior = attachment ? cell : cell.relative(face);
@@ -80,8 +79,8 @@ final class PaintRender {
                 int block = client.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, exterior);
                 if (attachment) block = Math.max(block, entry.getValue().getLightEmission());
                 int light = sky << 20 | block << 4;
-                RenderUtils.renderFace(matrices, vertices, entry.getValue(), cell.getX() - origin.getX(),
-                        cell.getY() - origin.getY(), cell.getZ() - origin.getZ(), face, light, shade, cell);
+                RenderUtils.renderFace(matrices, vertices, entry.getValue(), cell.getX() - origin.getX() + face.getStepX() * .008,
+                        cell.getY() - origin.getY() + face.getStepY() * .008, cell.getZ() - origin.getZ() + face.getStepZ() * .008, face, light, shade, cell);
             }
         });
         Colorf color = PaintClient.locked() || PaintClient.showingRemembered() ? LOCKED : TARGET;
@@ -89,7 +88,7 @@ final class PaintRender {
         List<Edge> boundary = edges;
         if (drawBoundary) ClientRender.submitGeometry(pose, 0, (matrices, vertices) -> {
             if (rectangle) drawRectangle(matrices.last().pose(), vertices, selection, color);
-            for (var edge : boundary) drawEdge(matrices.last().pose(), vertices, origin, face, edge, color);
+            for (var edge : boundary) drawEdge(matrices.last().pose(), vertices, origin, selection.faceAt(edge.cell()), edge, color);
         });
         pose.popPose();
     }
