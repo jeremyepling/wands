@@ -99,6 +99,11 @@ public class ClientNetworking {
         }
     }
     static public void ReceivePlayerData(CompoundTag player_data) {
+        if (player_data != null && (player_data.contains(net.nicguzzo.wands.paint.PaintService.SYNC_KEY)
+                || player_data.contains(net.nicguzzo.wands.paint.PaintService.MEMORY_SYNC_KEY))) {
+            net.nicguzzo.wands.client.PaintClient.receive(player_data);
+            return;
+        }
         if (player_data != null && player_data.contains(net.nicguzzo.wands.extrude.ExtrudeService.SYNC_KEY)) {
             net.nicguzzo.wands.client.ExtrudeClient.receive(player_data);
             return;
@@ -167,21 +172,22 @@ public class ClientNetworking {
         *///?}
     }
     public static void SendPosPacket(Direction side, BlockPos p1, BlockPos p2, Vec3 hit, long seed) {
+        int faces = Networking.encodeFaces(side, net.nicguzzo.wands.client.render.ClientRender.wand.palette.firstFace);
         //? if >= 1.20.5 {
         if(p1==null) return;
             //? if fabric {
-            ClientPlayNetworking.send( new Networking.PosPacket(side.ordinal(),p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
+            ClientPlayNetworking.send( new Networking.PosPacket(faces,p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
             //?}
             //? if neoforge {
             /*//? if >= 1.21.11 {
-            net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(new Networking.PosPacket(side.ordinal(),p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
+            net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(new Networking.PosPacket(faces,p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
             //?} else {
-            /^net.neoforged.neoforge.network.PacketDistributor.sendToServer(new Networking.PosPacket(side.ordinal(),p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
+            /^net.neoforged.neoforge.network.PacketDistributor.sendToServer(new Networking.PosPacket(faces,p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
             ^///?}
             *///?}
         //?}else{
         /*FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
-        packet.writeInt(side.ordinal());
+        packet.writeInt(faces);
         packet.writeBoolean(p1!=null);
         packet.writeBoolean(p2!=null);
         if(p1!=null)
@@ -304,6 +310,33 @@ public class ClientNetworking {
         ^///?}
         *///?}
     }
+
+    public static void SendPaletteCatalogPick(int containerId, String itemId) {
+        if (!Networking.validCatalogItemId(itemId)) return;
+        //? if >= 1.20.5 {
+            //? if fabric {
+            ClientPlayNetworking.send(new Networking.PaletteCatalogPickPacket(containerId, itemId));
+            //?}
+            //? if neoforge {
+            /*//? if >= 1.21.11 {
+            net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(new Networking.PaletteCatalogPickPacket(containerId, itemId));
+            //?} else {
+            /^net.neoforged.neoforge.network.PacketDistributor.sendToServer(new Networking.PaletteCatalogPickPacket(containerId, itemId));
+            ^///?}
+            *///?}
+        //?}else{
+        /*FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+        packet.writeVarInt(containerId);
+        packet.writeUtf(itemId, Networking.MAX_ITEM_ID_LENGTH);
+        //? if fabric {
+        ClientPlayNetworking.send(Networking.PALETTE_CATALOG_PICK_PACKET.id(), packet);
+        //?}
+        //? if forge {
+        /^Networking.CHANNEL.sendToServer(new Networking.WandsPacket(Networking.PALETTE_CATALOG_PICK_PACKET.id(), packet));
+        ^///?}
+        *///?}
+    }
+
     public static void SendBlueprintAction(int action, String arg1, String arg2) {
         String a1 = arg1 != null ? arg1 : "";
         String a2 = arg2 != null ? arg2 : "";

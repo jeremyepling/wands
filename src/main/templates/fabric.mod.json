@@ -8,6 +8,8 @@
   "entrypoints": {
     "main": ["net.nicguzzo.wands.loaders.fabric.FabricEntrypoint"],
     "client": ["net.nicguzzo.wands.loaders.fabric.WandsModClientFabric"],
+    "jei_mod_plugin": ["net.nicguzzo.wands.compat.PaletteJeiPlugin"],
+    "rei_client": ["net.nicguzzo.wands.compat.PaletteReiPlugin"],
     "modmenu": ["net.nicguzzo.wands.loaders.fabric.ModMenu"]
   },
   "custom": {

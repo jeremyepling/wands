@@ -1,6 +1,8 @@
 //?if has_ae2 {
 /*package net.nicguzzo.wands.compat;
 
+import java.util.Map;
+import java.util.function.Consumer;
 import appeng.api.config.Actionable;
 import appeng.api.features.GridLinkables;
 import appeng.api.features.IGridLinkableHandler;
@@ -108,13 +110,22 @@ final class Ae2Wireless implements IGridLinkableHandler {
         return null;
     }
 
-    static MaterialSource open(ServerPlayer player, ItemStack wand) {
+    static void addStock(ServerPlayer player, ItemStack wand, Map<Object, LinkedMaterialStorage.Stock> networks) {
+        var grid = reachableGrid(player, linkedPosition(wand));
+        if (grid == null || networks.containsKey(grid)) return;
+        var energy = grid.getEnergyService();
+        var inventory = grid.getStorageService().getInventory();
+        var source = IActionSource.ofPlayer(player);
+        networks.put(grid, (material, limit) -> (int) StorageHelper.poweredExtraction(
+                energy, inventory, AEItemKey.of(material), limit, source, Actionable.SIMULATE));
+    }
+
+    static MaterialSource open(ServerPlayer player, ItemStack wand, Consumer<String> report) {
         var target = linkedPosition(wand);
         if (target == null) return MaterialSource.UNAVAILABLE;
-        var notice = new WirelessNotice(player);
         var grid = reachableGrid(player, target);
         if (grid == null) {
-            notice.report("wands.message.ae2_unavailable");
+            report.accept("wands.message.ae2_unavailable");
             return MaterialSource.UNAVAILABLE;
         }
         var source = IActionSource.ofPlayer(player);
@@ -124,7 +135,7 @@ final class Ae2Wireless implements IGridLinkableHandler {
             if (limit <= 0 || material.isEmpty() || player.getMainHandItem() != wand) return 0;
             // A world edit can remove wireless coverage or change the grid during this action.
             if (!target.equals(linkedPosition(wand)) || reachableGrid(player, target) != grid) {
-                notice.report("wands.message.ae2_unavailable");
+                report.accept("wands.message.ae2_unavailable");
                 return 0;
             }
             var key = AEItemKey.of(material);

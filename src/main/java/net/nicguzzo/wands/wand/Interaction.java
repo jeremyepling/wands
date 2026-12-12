@@ -36,6 +36,7 @@ public class Interaction {
         BlockState block_state = level.getBlockState(pos);
         boolean shouldOffset = modeSupportsIncSel && !inc_sel && !block_state.isAir() && !pinActive;
         if (ClientRender.wand.getP1() == null) {
+            ClientRender.wand.palette.firstFace = side;
             if (shouldOffset) {
                 ClientRender.wand.setP1(pos.relative(side, 1));
             } else {

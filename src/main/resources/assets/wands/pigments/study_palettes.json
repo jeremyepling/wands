@@ -1,0 +1,74 @@
+[
+  {
+    "id": "cast_concrete",
+    "name": "Cast concrete",
+    "entries": [
+      "cyan_terracotta",
+      "minecraft:gray_concrete_powder",
+      "stone",
+      "dead_fire_coral_block"
+    ],
+    "provenance": {
+      "kind": "original_study",
+      "reference": "Weathered Brutalist",
+      "creator": "cole00cole00",
+      "url": "https://palettinator.com/palette/81",
+      "adaptation": "Keeps a tighter band of tonal values. Adds gray concrete powder to fill out that band."
+    }
+  },
+  {
+    "id": "graphite_to_chalk",
+    "name": "Graphite to chalk",
+    "entries": [
+      "polished_deepslate",
+      "gray_concrete_powder",
+      "minecraft:tuff",
+      "minecraft:deepslate"
+    ],
+    "provenance": {
+      "kind": "original_study",
+      "reference": "Noir Walk",
+      "creator": "AilurusHush",
+      "url": "https://palettinator.com/palette/763",
+      "adaptation": "Keeps a tighter band of tonal values. Adds tuff, deepslate to fill out that band."
+    }
+  },
+  {
+    "id": "dust_and_shale",
+    "name": "Dust and shale",
+    "entries": [
+      "light_gray_terracotta",
+      "dripstone_block",
+      "dead_brain_coral_block",
+      "polished_andesite",
+      "smooth_stone"
+    ],
+    "provenance": {
+      "kind": "original_study",
+      "reference": "dripstone to stone gradient",
+      "creator": "obsesseddeer",
+      "url": "https://palettinator.com/palette/1554",
+      "adaptation": "Keeps a tighter band of tonal values."
+    }
+  },
+  {
+    "id": "umber_wash",
+    "name": "Umber wash",
+    "entries": [
+      "mud_bricks",
+      "packed_mud",
+      {
+        "id": "loom",
+        "texture": "minecraft:block/loom_side"
+      },
+      "brown_mushroom_block",
+      "jungle_planks"
+    ],
+    "provenance": {
+      "kind": "original_study",
+      "reference": "Lil’ Experiment working with mud bricks",
+      "url": "https://www.reddit.com/r/HermitCraft/comments/w9lqla/",
+      "adaptation": "Keeps a tighter band of tonal values."
+    }
+  }
+]

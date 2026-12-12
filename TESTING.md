@@ -6,6 +6,19 @@ This guide covers setting up test environments and verifying mod compatibility w
 
 With JDK 25, run `./gradlew :1.21.1-fabric:runGameTest` (on Windows, use `gradlew.bat`). The Fabric test server checks wand actions, inventory accounting, XP and Creative history. It writes its report to `versions/1.21.1-fabric/build/gametest/results.xml`.
 
+## Paintbrush palette mouse regression
+
+Run with JDK 25 and a graphical display. On Windows, use `gradlew.bat`.
+
+```sh
+./gradlew :26.1.2-fabric:runPaletteClientTest
+./gradlew :26.3-fabric:runPaletteClientTest
+```
+
+On Linux without a desktop, prefix the command with `xvfb-run -a -s '-screen 0 1600x1000x24'`. Both tests open a disposable integrated world and exit on their own. The fixture opens the shared Palette editor with the item and from the Paintbrush using Shift+J and Pick Block. It exercises the block catalogs, swatch clicks and drags, and saving at GUI scales 2 and 3. It checks the saved Palette after rejoining and verifies brush preview, painting, and undo on a locked surface. The fixture supplies its input events in Minecraft.
+
+Logs, framebuffers, disposable saves and the `result.txt` pass marker are under the selected target's `build/palette-client-test/`. For a reproduction with optional mouse or inventory mods, put the matching test JARs in that directory's `mods/` before running.
+
 ## Test environment setup
 
 The `makeTestEnv.sh` script creates isolated [PortableMC](https://github.com/mindstorm38/portablemc) instances for each of the 6 build targets. It downloads dependencies from Modrinth and CurseForge, copies your compiled mod JAR, and generates per-instance launch scripts.

@@ -16,6 +16,7 @@ import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
 //?if >= 26.4 {
 /^import net.neoforged.neoforge.client.event.RenderHudEvent.Post;
 import net.neoforged.neoforge.client.registries.DependentDeferredRegister;
@@ -33,6 +34,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.player.Player;
 import net.nicguzzo.wands.WandsMod;
+import net.nicguzzo.wands.client.PaletteClientTooltip;
 import net.nicguzzo.wands.client.WandsModClient;
 import net.nicguzzo.wands.client.screens.BlueprintScreen;
 import net.nicguzzo.wands.client.screens.MagicBagScreen;
@@ -43,6 +45,7 @@ import net.nicguzzo.wands.config.WandsConfig;
 import net.nicguzzo.wands.items.BlueprintItem;
 import net.nicguzzo.wands.items.MagicBagItem;
 import net.nicguzzo.wands.items.PaletteItem;
+import net.nicguzzo.wands.items.PaletteTooltip;
 import net.nicguzzo.wands.items.WandItem;
 import net.nicguzzo.wands.menues.BlueprintMenu;
 import net.nicguzzo.wands.menues.MagicBagMenu;
@@ -98,6 +101,7 @@ public class NeoforgeEntrypoint {
             MagicBagItem::create_tier_3);
 
     public static final Supplier<net.nicguzzo.wands.items.ChalkItem> CHALK_ITEM = ITEMS.register(WandsMod.chalk_str, net.nicguzzo.wands.items.ChalkItem::create);
+    public static final Supplier<net.nicguzzo.wands.items.PaintbrushItem> PAINTBRUSH_ITEM = ITEMS.register(WandsMod.paintbrush_str, net.nicguzzo.wands.items.PaintbrushItem::create);
 
     public static final Supplier<PaletteItem> PALETTE_ITEM = ITEMS.register(WandsMod.palette_str,
             PaletteItem::create
@@ -124,6 +128,7 @@ public class NeoforgeEntrypoint {
         output.accept(MAGIC_BAG_TIER3_ITEM.get());
         output.accept(PALETTE_ITEM.get());
         output.accept(CHALK_ITEM.get());
+        output.accept(PAINTBRUSH_ITEM.get());
         output.accept(BLUEPRINT_ITEM.get());
     })
     .build()
@@ -210,7 +215,12 @@ public class NeoforgeEntrypoint {
             modBus.addListener(ClientEvents::registerScreens);
             //?}
             modBus.addListener(ClientEvents::registerKeyMappings);
+            modBus.addListener(ClientEvents::registerTooltips);
             modBus.addListener(ClientEvents::onClientSetup);
+        }
+
+        private static void registerTooltips(RegisterClientTooltipComponentFactoriesEvent event) {
+            event.register(PaletteTooltip.class, PaletteClientTooltip::new);
         }
 
         private static void registerKeyMappings(net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent event) {

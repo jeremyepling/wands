@@ -1,6 +1,82 @@
 {
   "model": {
-    "type": "minecraft:model",
-    "model": "wands:item/palette"
+    "type": "minecraft:range_dispatch",
+    "property": "minecraft:custom_model_data",
+    "index": 0,
+    "fallback": {
+      "type": "minecraft:model",
+      "model": "wands:item/palette"
+    },
+    "entries": [
+      {
+        "threshold": 1,
+        "model": {
+          "type": "minecraft:model",
+          "model": "wands:item/palette_1",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -1
+            }
+          ]
+        }
+      },
+      {
+        "threshold": 2,
+        "model": {
+          "type": "minecraft:model",
+          "model": "wands:item/palette_2",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 1,
+              "default": -1
+            }
+          ]
+        }
+      },
+      {
+        "threshold": 3,
+        "model": {
+          "type": "minecraft:model",
+          "model": "wands:item/palette_3",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 1,
+              "default": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 2,
+              "default": -1
+            }
+          ]
+        }
+      }
+    ]
   }
 }

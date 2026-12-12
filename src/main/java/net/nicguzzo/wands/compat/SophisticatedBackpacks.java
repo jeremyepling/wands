@@ -1,9 +1,11 @@
 package net.nicguzzo.wands.compat;
 
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
+import java.util.Map;
 
 //? if has_sophisticated_backpacks {
 /*import net.minecraft.server.level.ServerPlayer;
@@ -23,8 +25,25 @@ public final class SophisticatedBackpacks {
     private SophisticatedBackpacks() {}
 
     public interface Source extends MaterialSource {
+        void countStock(Map<Item, Integer> counts, int limit);
+
         /** Returns the number of loot items accepted by the backpack. */
         int deposit(ItemStack material, int limit);
+    }
+
+    static boolean hasCarriedStorage(Player player) {
+        //? if has_sophisticated_backpacks {
+        /*if (ModList.get().isLoaded("sophisticatedbackpacks")) {
+            //? if forge {
+            /^return SophisticatedBackpacksForge.hasCarriedStorage(player);
+            ^///? } else if <1.21.11 {
+            /^return SophisticatedBackpacksItemHandler.hasCarriedStorage(player);
+            ^///? } else {
+            return SophisticatedBackpacksTransfer.hasCarriedStorage(player);
+            //? }
+        }
+        *///? }
+        return false;
     }
 
     /** @param magicBags also take materials from magic bags stored in the backpacks */

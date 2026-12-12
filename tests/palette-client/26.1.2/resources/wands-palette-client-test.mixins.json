@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "net.nicguzzo.wands.testclient.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["InputConstantsMixin", "KeyboardInput", "MouseInput"],
+  "injectors": {"defaultRequire": 1}
+}

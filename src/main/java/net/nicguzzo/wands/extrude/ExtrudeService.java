@@ -13,6 +13,7 @@ import net.nicguzzo.wands.chalk.ChalkTargeting;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.items.WandItem;
 import net.nicguzzo.wands.networking.Networking;
+import net.nicguzzo.wands.paint.PaintService;
 import net.nicguzzo.wands.utils.WandUtils;
 import net.nicguzzo.wands.wand.PlayerWand;
 import net.nicguzzo.wands.wand.Wand;
@@ -57,7 +58,7 @@ public final class ExtrudeService {
     }
 
     public static boolean canExtrude(ItemStack stack) {
-        return stack.getItem() instanceof WandItem
+        return stack.getItem() instanceof WandItem && !PaintService.isBrush(stack)
                 && (!isExtrude(stack) || WandProps.getAction(stack) == WandProps.Action.PLACE);
     }
 

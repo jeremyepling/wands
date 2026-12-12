@@ -1,10 +1,13 @@
 package net.nicguzzo.wands.wand;
 
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.*;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.compat.LinkedMaterialStorage;
 import net.nicguzzo.wands.compat.MaterialSource;
@@ -85,7 +88,7 @@ public class InventoryManager {
     boolean place_into(Wand wand, ItemStack item_to_place) {
         if (placeInExistingContainers(wand, item_to_place) || item_to_place.isEmpty()) return true;
         if (wand.stop) return false;
-        for (var backpack : backpacks(wand)) {
+        for (var backpack : backpacks(wand.player, wand.wand_stack)) {
             int inserted = backpack.deposit(item_to_place, item_to_place.getCount());
             item_to_place.shrink(inserted);
             blocks_sent_to_inv += inserted;
@@ -227,39 +230,126 @@ public class InventoryManager {
     // Counting and consuming walk the same slots, ending with the offhand: the offhand is spent
     // only after the inventory and external storage, so the selected block stays in hand.
     void accountMaterials(Wand wand, boolean consume) {
-        for (int i = 0; i < 36; i++) {
-            int slot = i;
-            visitStorage(wand, player_inv.getItem(slot), consume, false,
-                    replacement -> player_inv.setItem(slot, replacement));
-        }
-        visitStorage(wand, wand.player.getOffhandItem(), consume, true,
-                replacement -> wand.player.setItemInHand(InteractionHand.OFF_HAND, replacement));
+        accountMaterials(wand.player, wand.block_accounting, consume);
     }
 
-    private List<SophisticatedBackpacks.Source> backpacks(Wand wand) {
+    public static Component localShortage(Player player, Collection<BlockState> changes) {
+        Map<Item, BlockAccounting> counts = new LinkedHashMap<>();
+        for (BlockState state : changes) {
+            counts.computeIfAbsent(state.getBlock().asItem(), ignored -> new BlockAccounting()).needed++;
+        }
+        new InventoryManager(player.getInventory()).accountMaterials(player, counts, false);
+        for (var entry : counts.entrySet()) {
+            BlockAccounting count = entry.getValue();
+            if (count.needed > count.in_player) return Compat.translatable("extrude.wands.material_shortage",
+                    count.needed - count.in_player, Compat.translatable(entry.getKey().getDescriptionId()));
+        }
+        return null;
+    }
+
+    private void accountMaterials(Player player, Map<Item, BlockAccounting> counts, boolean consume) {
+        Level level = Compat.player_level(player);
+        for (int i = 0; i < 36; i++) {
+            int slot = i;
+            visitStorage(level, counts, player_inv.getItem(slot), consume, false,
+                    replacement -> player_inv.setItem(slot, replacement));
+        }
+        visitStorage(level, counts, player.getOffhandItem(), consume, true,
+                replacement -> player.setItemInHand(InteractionHand.OFF_HAND, replacement));
+    }
+
+    private List<SophisticatedBackpacks.Source> backpacks(Player player, ItemStack wand) {
         if (backpacks == null) {
-            backpacks = SophisticatedBackpacks.open(wand.player,
-                    WandProps.getFlag(wand.wand_stack, WandProps.Flag.BACKPACK_MAGIC_BAGS));
+            backpacks = SophisticatedBackpacks.open(player, searchBackpackBags(wand));
         }
         return backpacks;
     }
 
+    private static boolean searchBackpackBags(ItemStack wand) {
+        if (!WandUtils.is_wand(wand)) return false;
+        var flag = WandProps.Flag.BACKPACK_MAGIC_BAGS;
+        var tags = Compat.getExistingTags(wand);
+        return tags == null ? flag.get_default() : Compat.getBoolean(tags, flag.toString()).orElse(flag.get_default());
+    }
+
     void countExternalMaterials(Wand wand) {
+        countExternalMaterials(wand.player, wand.wand_stack, wand.block_accounting, true);
+    }
+
+    /** Simulate the same carried and linked withdrawals as placement without reserving any stock. */
+    public static Map<Item, Integer> availableMaterials(ServerPlayer player, ItemStack wand, Collection<Item> materials, int limit) {
+        Map<Item, BlockAccounting> counts = new LinkedHashMap<>();
+        for (Item item : materials) {
+            if (item != Items.AIR) counts.computeIfAbsent(item, ignored -> new BlockAccounting()).needed = limit;
+        }
+        var inventory = new InventoryManager(player.getInventory());
+        inventory.accountMaterials(player, counts, false);
+        inventory.countExternalMaterials(player, wand, counts, false);
+        Map<Item, Integer> available = new HashMap<>();
+        counts.forEach((item, count) -> available.put(item, (int) Math.min(limit, count.available())));
+        return available;
+    }
+
+    /** The Palette can inspect several carried wand links. Each network contributes its stock once. */
+    public static Map<Item, Integer> availablePaletteMaterials(ServerPlayer player, Collection<Item> items, int limit) {
+        Map<Item, Integer> counts = new HashMap<>();
+        for (Item item : items) {
+            if (item != Items.AIR) counts.put(item, 0);
+        }
+        if (counts.isEmpty() || limit <= 0) return counts;
+        Level level = Compat.player_level(player);
+        boolean searchBags = false;
+        for (int slot = -1; slot < 36; slot++) {
+            var stack = slot == -1 ? player.getOffhandItem() : player.getInventory().getItem(slot);
+            searchBags |= searchBackpackBags(stack);
+            if (WandUtils.is_shulker(stack)) {
+                for (var stored : Compat.get_shulker_contents(stack)) countPaletteStack(level, counts, stored, limit);
+            } else {
+                countPaletteStack(level, counts, stack, limit);
+            }
+        }
+        for (var backpack : SophisticatedBackpacks.open(player, searchBags)) backpack.countStock(counts, limit);
+        var networks = LinkedMaterialStorage.carriedNetworks(player);
+        if (!networks.isEmpty()) {
+            counts.replaceAll((item, count) -> {
+                if (count >= limit) return count;
+                var material = item.getDefaultInstance();
+                for (var network : networks) {
+                    count += network.count(material, limit - count);
+                    if (count == limit) break;
+                }
+                return count;
+            });
+        }
+        return counts;
+    }
+
+    private static void countPaletteStack(Level level, Map<Item, Integer> counts, ItemStack stack, int limit) {
+        if (stack.isEmpty()) return;
+        boolean bag = WandUtils.is_magicbag(stack);
+        Item item = accountedItem(level, stack, bag);
+        Integer count = counts.get(item);
+        if (count == null || count >= limit) return;
+        int amount = bag ? MagicBagItem.getTotal(stack) : stack.getCount();
+        if (amount > 0) counts.put(item, count + Math.min(amount, limit - count));
+    }
+
+    private void countExternalMaterials(Player player, ItemStack wand, Map<Item, BlockAccounting> counts, boolean reportFailures) {
         MaterialSource linkedStorage = null;
-        for (var entry : wand.block_accounting.entrySet()) {
+        for (var entry : counts.entrySet()) {
             var count = entry.getValue();
             // The offhand is spent last, so external storage covers what the rest of the inventory cannot.
             long inventory = count.in_player - count.in_offhand;
             if (count.needed <= inventory) continue;
             var material = entry.getKey().getDefaultInstance();
             int shortfall = (int) (count.needed - inventory);
-            for (var backpack : backpacks(wand)) {
+            for (var backpack : backpacks(player, wand)) {
                 shortfall -= countSource(count, backpack, material, shortfall);
                 if (shortfall == 0) break;
             }
             if (shortfall == 0) continue;
             if (linkedStorage == null) {
-                linkedStorage = LinkedMaterialStorage.open(wand.player, wand.wand_stack);
+                linkedStorage = LinkedMaterialStorage.open(player, wand, reportFailures);
             }
             countSource(count, linkedStorage, material, shortfall);
         }
@@ -311,13 +401,13 @@ public class InventoryManager {
         }
     }
 
-    private void visitStorage(Wand wand, ItemStack stack, boolean consume, boolean offhand,
+    private void visitStorage(Level level, Map<Item, BlockAccounting> counts, ItemStack stack, boolean consume, boolean offhand,
                               java.util.function.Consumer<ItemStack> replace) {
         if (WandUtils.is_shulker(stack)) {
             List<ItemStack> slots = Compat.get_shulker_contents(stack);
             boolean changed = false;
             for (int i = 0; i < slots.size(); i++) {
-                ItemStack result = accountStack(wand, slots.get(i), consume, offhand);
+                ItemStack result = accountStack(level, counts, slots.get(i), consume, offhand);
                 if (result != null) {
                     slots.set(i, result);
                     changed = true;
@@ -325,17 +415,22 @@ public class InventoryManager {
             }
             if (changed) Compat.set_shulker_contents(stack, slots);
         } else {
-            ItemStack result = accountStack(wand, stack, consume, offhand);
+            ItemStack result = accountStack(level, counts, stack, consume, offhand);
             if (result != null && result != stack) replace.accept(result);
         }
     }
 
-    private ItemStack accountStack(Wand wand, ItemStack stack, boolean consume, boolean offhand) {
+    private static Item accountedItem(Level level, ItemStack stack, boolean bag) {
+        if (bag) return Compat.getExistingTags(stack) == null ? Items.AIR : MagicBagItem.getItem(stack, level).getItem();
+        return Compat.has_no_custom_data(stack) ? stack.getItem() : Items.AIR;
+    }
+
+    private ItemStack accountStack(Level level, Map<Item, BlockAccounting> counts, ItemStack stack, boolean consume, boolean offhand) {
         if (stack.isEmpty()) return null;
         boolean bag = WandUtils.is_magicbag(stack);
-        if (!bag && !Compat.has_no_custom_data(stack)) return null;
-        Item item = bag ? MagicBagItem.getItem(stack, wand.level).getItem() : stack.getItem();
-        BlockAccounting count = wand.block_accounting.get(item);
+        Item item = accountedItem(level, stack, bag);
+        if (item == Items.AIR) return null;
+        BlockAccounting count = counts.get(item);
         if (count == null) return null;
         if (!consume) {
             long amount = bag ? MagicBagItem.getTotal(stack) : stack.getCount();

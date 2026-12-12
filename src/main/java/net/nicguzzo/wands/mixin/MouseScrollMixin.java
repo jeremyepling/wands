@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.nicguzzo.wands.client.ChalkClient;
 import net.nicguzzo.wands.client.ExtrudeClient;
+import net.nicguzzo.wands.client.PaintClient;
 import net.nicguzzo.wands.compat.Compat;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,6 +25,6 @@ public abstract class MouseScrollMixin {
         *///?}else{
         if (minecraft.screen != null || minecraft.getOverlay() != null) return;
         //?}
-        if (ExtrudeClient.scroll(minecraft, vertical) || ChalkClient.scroll(minecraft, vertical)) ci.cancel();
+        if (PaintClient.scroll(minecraft, vertical) || ExtrudeClient.scroll(minecraft, vertical) || ChalkClient.scroll(minecraft, vertical)) ci.cancel();
     }
 }

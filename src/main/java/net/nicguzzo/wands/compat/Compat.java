@@ -546,6 +546,17 @@ public class Compat {
             *///? }
         //? }
     }
+    public static void blitRegion(GuiGraphicsExtractor gui, RcId texture, int x, int y, int width, int height,
+            int u, int v, int regionWidth, int regionHeight, int textureWidth, int textureHeight) {
+        //? if >= 1.21.11 {
+        gui.blit(RenderPipelines.GUI_TEXTURED, texture.id(), x, y, u, v, width, height,
+                regionWidth, regionHeight, textureWidth, textureHeight);
+        //? } else {
+        /*gui.blit(texture.id(), x, y, width, height, (float)u, (float)v,
+                regionWidth, regionHeight, textureWidth, textureHeight);
+        *///? }
+    }
+
     static public void renderComponentTooltip(GuiGraphicsExtractor gui, Font font, List<Component> lines, int mouseX, int mouseY) {
         //? if >= 1.21.11 {
         gui.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
