@@ -121,23 +121,30 @@ final class SophisticatedBackpacksForge {
 
         @Override
         public void countStock(Map<Item, Integer> counts, int limit) {
-            if (contents == null) return;
+            if (contents == null || !isCurrent()) return;
             var wrapper = wrapper(backpack);
             if (wrapper == null) return;
+            var storage = openTopLevelStorage(wrapper);
             var inventory = wrapper.getInventoryHandler();
-            var seen = new HashSet<Item>();
             for (int index = 0; index < inventory.getSlots(); index++) {
                 var stack = inventory.getStackInSlot(index);
-                if (stack.isEmpty()) continue;
+                if (stack.isEmpty() || stack.getItem() instanceof BackpackItem) continue;
                 var item = stack.getItem();
-                if (level != null && item instanceof MagicBagItem && stack.getCount() == 1
-                        && Compat.getExistingTags(stack) != null) {
+                if (level != null && item instanceof MagicBagItem) {
+                    if (!isReadableBag(inventory, index, stack)) continue;
                     item = MagicBagItem.getItem(stack, level).getItem();
+                    Integer count = counts.get(item);
+                    if (count != null && count < limit) {
+                        counts.put(item, count + Math.min(limit - count, MagicBagItem.getTotal(stack)));
+                    }
+                    continue;
                 }
                 Integer count = counts.get(item);
-                if (count == null || count >= limit || !seen.add(item)) continue;
-                int available = extract(item.getDefaultInstance(), limit - count, true);
-                if (available > 0) counts.put(item, count + available);
+                if (count == null || count >= limit) continue;
+                var available = storage.getStackInSlot(index);
+                if (!ItemStack.isSameItemSameTags(item.getDefaultInstance(), available)) continue;
+                int extracted = countSlot(storage, inventory, index, available, limit - count);
+                if (extracted > 0) counts.put(item, count + extracted);
             }
         }
 
@@ -176,8 +183,11 @@ final class SophisticatedBackpacksForge {
         }
 
         private boolean canTransfer(ItemStack material, int limit) {
-            return limit > 0 && !material.isEmpty() && !(material.getItem() instanceof BackpackItem)
-                    && slot.get() == backpack && !backpack.isEmpty() && !isLinked(backpack)
+            return limit > 0 && !material.isEmpty() && !(material.getItem() instanceof BackpackItem) && isCurrent();
+        }
+
+        private boolean isCurrent() {
+            return slot.get() == backpack && !backpack.isEmpty() && !isLinked(backpack)
                     && Objects.equals(contents, contentsUuid(backpack));
         }
 
@@ -209,18 +219,21 @@ final class SophisticatedBackpacksForge {
             for (int index = 0; index < inventory.getSlots() && remaining > 0; index++) {
                 var available = storage.getStackInSlot(index);
                 if (!ItemStack.isSameItemSameTags(request, available)) continue;
-                var extracted = storage.extractItem(index, remaining, true);
-                int amount = extracted.getCount();
-                // Normal slots cap each extraction to one vanilla stack. Extrapolate only
-                // after the filtered handler confirmed that exact item can be extracted.
-                if (amount == request.getMaxStackSize()
-                        && inventory.getInventoryPartitioner().getPartBySlot(index).getClass()
-                                == IInventoryPartHandler.Default.class) {
-                    amount = Math.min(available.getCount(), remaining);
-                }
-                remaining -= amount;
+                remaining -= countSlot(storage, inventory, index, available, remaining);
             }
             return request.getCount() - remaining;
+        }
+
+        private static int countSlot(ITrackedContentsItemHandler storage, InventoryHandler inventory,
+                                     int index, ItemStack available, int limit) {
+            int amount = storage.extractItem(index, limit, true).getCount();
+            // Normal slots cap each extraction to one vanilla stack. Extrapolate only
+            // after the filtered handler confirmed that exact item can be extracted.
+            if (amount == available.getMaxStackSize()
+                    && inventory.getInventoryPartitioner().getPartBySlot(index).getClass() == IInventoryPartHandler.Default.class) {
+                return Math.min(available.getCount(), limit);
+            }
+            return amount;
         }
 
         private static int extractFromSlots(ITrackedContentsItemHandler storage, ItemStack request) {
@@ -235,15 +248,17 @@ final class SophisticatedBackpacksForge {
             return request.getCount() - remaining;
         }
 
+        private static boolean isReadableBag(InventoryHandler inventory, int index, ItemStack bag) {
+            return bag.getCount() == 1 && Compat.getExistingTags(bag) != null
+                    && inventory.getInventoryPartitioner().getPartBySlot(index).getClass() == IInventoryPartHandler.Default.class;
+        }
+
         // Magic bags in the backpack's own slots. Each bag keeps one count, so a stack of several bags is skipped.
         private int takeFromMagicBags(InventoryHandler inventory, Item item, int limit, boolean simulate) {
             int remaining = limit;
             for (int index = 0; index < inventory.getSlots() && remaining > 0; index++) {
                 var bag = inventory.getStackInSlot(index);
-                if (!(bag.getItem() instanceof MagicBagItem) || bag.getCount() != 1
-                        || Compat.getExistingTags(bag) == null
-                        || inventory.getInventoryPartitioner().getPartBySlot(index).getClass()
-                                != IInventoryPartHandler.Default.class) continue;
+                if (!(bag.getItem() instanceof MagicBagItem) || !isReadableBag(inventory, index, bag)) continue;
                 int total = MagicBagItem.getTotal(bag);
                 if (total <= 0 || MagicBagItem.getItem(bag, level).getItem() != item) continue;
                 int taken = Math.min(total, remaining);

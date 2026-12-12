@@ -1,7 +1,6 @@
 package net.nicguzzo.wands.paint;
 
 import net.minecraft.core.Direction;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.nicguzzo.wands.compat.Compat;
@@ -86,7 +85,7 @@ public enum PaintStyle {
 
     public int reach(ItemStack brush) {
         if (architectural() && simple(brush)) return defaultReach;
-        return Mth.clamp(Compat.getInt(Compat.getTags(brush), "PaintReach" + name()).orElse(defaultReach), 1, 8);
+        return clamp(Compat.getInt(Compat.getTags(brush), "PaintReach" + name()).orElse(defaultReach), 1, 8);
     }
 
     public int amount(ItemStack brush) {
@@ -94,7 +93,7 @@ public enum PaintStyle {
     }
 
     public int amount(ItemStack brush, PaintSelection selection) {
-        return Mth.clamp(Compat.getInt(Compat.getTags(brush), "PaintAmount" + name()).orElse(defaultAmount(selection)), 0, 100);
+        return clamp(Compat.getInt(Compat.getTags(brush), "PaintAmount" + name()).orElse(defaultAmount(selection)), 0, 100);
     }
 
     private int defaultAmount(PaintSelection selection) {
@@ -108,29 +107,33 @@ public enum PaintStyle {
 
     void adjustAmount(ItemStack brush, int step, PaintSelection selection) {
         var data = Compat.getTags(brush);
-        data.putInt("PaintAmount" + name(), Mth.clamp(amount(brush, selection) + step * 5, 0, 100));
+        data.putInt("PaintAmount" + name(), clamp(amount(brush, selection) + step * 5, 0, 100));
         Compat.saveCustomData(brush, data);
     }
 
     public int strength(ItemStack brush) {
-        return Mth.clamp(Compat.getInt(Compat.getTags(brush), "PaintStrength" + name()).orElse(75), 0, 100);
+        return clamp(Compat.getInt(Compat.getTags(brush), "PaintStrength" + name()).orElse(75), 0, 100);
     }
 
     public int patchSize(ItemStack brush) {
-        return Mth.clamp(Compat.getInt(Compat.getTags(brush), "PaintBlendPatchSize").orElse(9), 6, 18);
+        return clamp(Compat.getInt(Compat.getTags(brush), "PaintBlendPatchSize").orElse(9), 6, 18);
     }
 
     public int blendStrength(ItemStack brush) {
-        return Mth.clamp(Compat.getInt(Compat.getTags(brush), "PaintBlendStrength").orElse(35), 0, 100);
+        return clamp(Compat.getInt(Compat.getTags(brush), "PaintBlendStrength").orElse(35), 0, 100);
     }
 
     public void adjust(ItemStack brush, int step, boolean adjustStrength) {
         var data = Compat.getTags(brush);
         if (this == ORGANIC_BLEND) {
-            if (adjustStrength) data.putInt("PaintBlendStrength", Mth.clamp(blendStrength(brush) + step * 5, 0, 100));
-            else data.putInt("PaintBlendPatchSize", Mth.clamp(patchSize(brush) + step, 6, 18));
-        } else if (adjustStrength) data.putInt("PaintStrength" + name(), Mth.clamp(strength(brush) + step * 5, 0, 100));
-        else data.putInt("PaintReach" + name(), Mth.clamp(reach(brush) + step, 1, 8));
+            if (adjustStrength) data.putInt("PaintBlendStrength", clamp(blendStrength(brush) + step * 5, 0, 100));
+            else data.putInt("PaintBlendPatchSize", clamp(patchSize(brush) + step, 6, 18));
+        } else if (adjustStrength) data.putInt("PaintStrength" + name(), clamp(strength(brush) + step * 5, 0, 100));
+        else data.putInt("PaintReach" + name(), clamp(reach(brush) + step, 1, 8));
         Compat.saveCustomData(brush, data);
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
     }
 }

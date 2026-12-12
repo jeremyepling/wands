@@ -103,7 +103,9 @@ def check(version, rows, picker, summary, palettes, exclusions):
             version, normal
         )
         if normal in sides:
-            assert group_for("jukebox_side") == group_for("note_block"), (version, normal)
+            # The two vanilla textures first diverged in 26.4.
+            same_texture = group_for("jukebox_side") == group_for("note_block")
+            assert same_texture == (tuple(map(int, version.split("."))) < (26, 4)), (version, normal)
             furnace = group_for("furnace_side")
             assert rows[furnace[0]]["id"] == "minecraft:furnace", (version, normal)
             assert rows[furnace[0]]["properties"] == {"facing": sides[normal]}, (version, normal)

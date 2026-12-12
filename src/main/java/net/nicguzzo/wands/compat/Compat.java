@@ -548,7 +548,10 @@ public class Compat {
     }
     public static void blitRegion(GuiGraphicsExtractor gui, RcId texture, int x, int y, int width, int height,
             int u, int v, int regionWidth, int regionHeight, int textureWidth, int textureHeight) {
-        //? if >= 1.21.11 {
+        //? if >= 26.4 {
+        /*gui.blit(GuiPipeline.TEXTURED, texture.id(), x, y, u, v, width, height,
+                regionWidth, regionHeight, textureWidth, textureHeight);
+        *///? } else if >= 1.21.11 {
         gui.blit(RenderPipelines.GUI_TEXTURED, texture.id(), x, y, u, v, width, height,
                 regionWidth, regionHeight, textureWidth, textureHeight);
         //? } else {

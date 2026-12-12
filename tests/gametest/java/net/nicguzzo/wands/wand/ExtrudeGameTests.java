@@ -362,7 +362,6 @@ public class ExtrudeGameTests implements FabricGameTest {
         player.setItemInHand(InteractionHand.MAIN_HAND, wand);
         player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.OAK_PLANKS, 15));
         int spareSlot = 20;
-        player.getInventory().setItem(spareSlot, new ItemStack(Items.OAK_PLANKS, 16));
         BlockPos junction = test.absolutePos(new BlockPos(3, 35, 3));
         try {
             for (int x = -4; x <= 4; x++) {
@@ -395,6 +394,7 @@ public class ExtrudeGameTests implements FabricGameTest {
                             && level.getBlockState(junction.south()).isAir() && player.getOffhandItem().isEmpty(),
                     "The first confirm should build only one wall from the selected oak planks");
 
+            player.getInventory().setItem(spareSlot, new ItemStack(Items.OAK_PLANKS, 16));
             player.setPos(junction.getX() + 3.5, junction.getY(), junction.getZ() + 1.5);
             aim(player, junction.south());
             press(player, WandsMod.WandKeys.EXTRUDE_LOCK);

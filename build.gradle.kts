@@ -28,9 +28,15 @@ if (project.name in setOf("1.21.11-fabric", "26.4-fabric")) {
 sourceSets {
     main {
         resources {
-            val recipesVersion = if (minecraft == "26.4") "26.3" else minecraft
-            srcDir(rootProject.file("src/resources_per_version/$recipesVersion/resources"))
+            srcDir(rootProject.file("src/resources_per_version/$minecraft/resources"))
         }
+    }
+}
+
+// 26.4 shares recipes with 26.3 but has its own texture atlas.
+if (minecraft == "26.4") {
+    tasks.named<ProcessResources>("processResources") {
+        from(rootProject.file("src/resources_per_version/26.3/resources")) { include("data/**") }
     }
 }
 

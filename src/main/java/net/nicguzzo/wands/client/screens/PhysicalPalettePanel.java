@@ -482,7 +482,9 @@ final class PhysicalPalettePanel {
     private void widget(GuiGraphicsExtractor gui, int px, int py, int width, boolean hovered, boolean enabled) {
         //? if >= 1.21 {
         var sprite = !enabled ? BUTTON_DISABLED : hovered ? BUTTON_HOVERED : BUTTON;
-        //? if >= 1.21.11 {
+        //? if >= 26.4 {
+        /*gui.blitSprite(net.minecraft.client.gui.GuiPipeline.TEXTURED, sprite.id(), x + px, y + py, width, BUTTON_HEIGHT);
+        *///? } else if >= 1.21.11 {
         gui.blitSprite(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, sprite.id(), x + px, y + py, width, BUTTON_HEIGHT);
         //? } else {
         /*gui.blitSprite(sprite.id(), x + px, y + py, width, BUTTON_HEIGHT);

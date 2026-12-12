@@ -165,7 +165,7 @@ public class WandsModClient {
 
     }
 
-    public record HudHint(String label, String key) {
+    public record ExtrudeHint(String label, String key) {
         public String formatted() {
             return (key == null || key.isEmpty()) ? label : label + " [" + key + "]";
         }
@@ -551,7 +551,7 @@ public class WandsModClient {
                         : Compat.translatable("wands.hud.rotate").getString() + (rot.isEmpty() ? "" : " " + rot);
 
                     // Extrude scope hint (manual or contextual Extrude preview / locked state)
-                    HudHint extrudeScope = ExtrudeClient.scopeHint(client);
+                    ExtrudeHint extrudeScope = ExtrudeClient.scopeHint(client);
                     boolean extrudeInterceptsOrientation = extrudeScope != null && extrudeScope.key() != null && !extrudeScope.key().isEmpty();
 
                     // FULL-only: orientation/plane

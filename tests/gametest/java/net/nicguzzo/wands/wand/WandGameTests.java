@@ -417,8 +417,8 @@ public class WandGameTests implements FabricGameTest {
         test.assertBlockPresent(Blocks.STONE, target);
         var actual = Compat.get_shulker_contents(shulker);
         test.assertTrue(actual.get(0).isEmpty() && actual.get(5).is(Items.GOLD_INGOT)
-                && actual.get(26).getCount() == 1 && actual.get(26).is(Items.STONE), "Wrong shulker slot");
-        test.assertTrue(player.getInventory().getItem(2).getCount() == 7, "Loose stone was consumed first");
+                && actual.get(26).getCount() == 2 && actual.get(26).is(Items.STONE), "Placement changed the offhand shulker");
+        test.assertTrue(player.getInventory().getItem(2).getCount() == 6, "Placement should spend one loose stone first");
         var count = wand.block_accounting.get(Items.STONE);
         test.assertTrue(count.needed == 1 && count.in_player == 9, "Incorrect material availability");
         test.succeed();
@@ -524,15 +524,17 @@ public class WandGameTests implements FabricGameTest {
         player.setItemInHand(InteractionHand.OFF_HAND, shulker);
         Networking.ReceivePosPacket(player, Direction.UP, true, false, pos, null, Vec3.atCenterOf(pos), 0);
         test.assertBlockPresent(Blocks.AIR, blastTarget);
-        test.assertTrue(Compat.get_shulker_contents(shulker).get(0).isEmpty()
-                && player.getInventory().getItem(2).getCount() == 1,
-                "Radius five should spend two TNT from the offhand shulker first");
+        var remainingTnt = Compat.get_shulker_contents(shulker).get(0);
+        test.assertTrue(remainingTnt.is(Items.TNT) && remainingTnt.getCount() == 1
+                && player.getInventory().getItem(2).isEmpty(),
+                "Radius five should spend the loose TNT and one TNT from the offhand shulker");
 
         WandProps.setVal(stack, WandProps.Value.BLASTRAD, 4);
         test.setBlock(blastTarget, Blocks.DIRT);
         Networking.ReceivePosPacket(player, Direction.UP, true, false, pos, null, Vec3.atCenterOf(pos), 0);
         test.assertBlockPresent(Blocks.AIR, blastTarget);
-        test.assertTrue(player.getInventory().getItem(2).isEmpty(), "Radius four should spend one TNT");
+        test.assertTrue(Compat.get_shulker_contents(shulker).get(0).isEmpty(),
+                "Radius four should spend the remaining TNT in the offhand shulker");
         test.succeed();
     }
 

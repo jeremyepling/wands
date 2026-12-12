@@ -119,7 +119,7 @@ public final class ExtrudeClient {
                 && hover != null;
     }
 
-    public static WandsModClient.HudHint scopeHint(Minecraft client) {
+    public static WandsModClient.ExtrudeHint scopeHint(Minecraft client) {
         if (!holdingWand(client) || client.options.getCameraType() != CameraType.FIRST_PERSON) return null;
         boolean manual = ExtrudeService.isExtrude(client.player.getMainHandItem());
         ExtrudeSelection selected = selection();
@@ -130,7 +130,7 @@ public final class ExtrudeClient {
                 : (connected ? "extrude.wands.scope.contextual_connected" : "extrude.wands.scope.contextual_single");
         String label = Compat.translatable(labelKey).getString();
         String keyHint = canToggleScope(client) ? WandsModClient.getKeyName(WandKeys.ORIENTATION) : null;
-        return new WandsModClient.HudHint(label, keyHint);
+        return new WandsModClient.ExtrudeHint(label, keyHint);
     }
 
     public static void tick(Minecraft client) {
