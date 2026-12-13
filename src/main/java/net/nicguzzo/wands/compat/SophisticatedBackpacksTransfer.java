@@ -6,7 +6,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -38,11 +37,10 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Predicate;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 // Sophisticated Backpacks adapter for NeoForge versions that expose storage through the transfer API (1.21.11 and later).
@@ -58,37 +56,25 @@ final class SophisticatedBackpacksTransfer {
         var sources = new ArrayList<SophisticatedBackpacks.Source>();
         Set<ItemStack> seenStacks = Collections.newSetFromMap(new IdentityHashMap<>());
         var seenContents = new HashSet<UUID>();
-        findSlots(player, slot -> {
+        Consumer<Supplier<ItemStack>> discover = slot -> {
             var backpack = slot.get();
             if (!(backpack.getItem() instanceof BackpackItem) || !seenStacks.add(backpack)
-                    || isLinked(backpack, linkedType)) return false;
+                    || isLinked(backpack, linkedType)) return;
             var contents = backpack.get(ModCoreDataComponents.STORAGE_UUID);
             if (contents == null || seenContents.add(contents)) {
                 sources.add(new BackpackSource(slot, backpack, contents, linkedType, level));
             }
-            return false;
-        });
-        return sources;
-    }
+        };
 
-    static boolean hasCarriedStorage(Player player) {
-        var linkedType = BuiltInRegistries.DATA_COMPONENT_TYPE.getValue(LINKED_STORAGE_ENDPOINT);
-        return findSlots(player, slot -> {
-            var stack = slot.get();
-            return stack.getItem() instanceof BackpackItem && !isLinked(stack, linkedType)
-                    && stack.get(ModCoreDataComponents.STORAGE_UUID) != null;
-        });
-    }
-
-    private static boolean findSlots(Player player, Predicate<Supplier<ItemStack>> found) {
-        if (found.test(player::getOffhandItem)) return true;
+        discover.accept(player::getOffhandItem);
         var inventory = player.getInventory();
         for (int index = 0; index < Inventory.INVENTORY_SIZE; index++) {
             int slot = index;
-            if (found.test(() -> inventory.getItem(slot))) return true;
+            discover.accept(() -> inventory.getItem(slot));
         }
-        return found.test(() -> player.getItemBySlot(EquipmentSlot.CHEST))
-                || (ModList.get().isLoaded("curios") && CuriosBackpacks.find(player, found));
+        discover.accept(() -> player.getItemBySlot(EquipmentSlot.CHEST));
+        if (ModList.get().isLoaded("curios")) CuriosBackpacks.discover(player, discover);
+        return sources;
     }
 
     private static boolean isLinked(ItemStack stack, DataComponentType<?> linkedType) {
@@ -132,35 +118,6 @@ final class SophisticatedBackpacksTransfer {
         }
 
         @Override
-        public void countStock(Map<Item, Integer> counts, int limit) {
-            if (contents == null || !isCurrent()) return;
-            var wrapper = BackpackWrapper.fromStack(backpack);
-            var storage = openTopLevelStorage(wrapper);
-            var inventory = wrapper.getInventoryHandler();
-            for (int index = 0; index < inventory.size(); index++) {
-                var stack = inventory.getStackInSlot(index);
-                if (stack.isEmpty() || stack.getItem() instanceof BackpackItem) continue;
-                var item = stack.getItem();
-                if (level != null && item instanceof MagicBagItem) {
-                    if (!isReadableBag(inventory, index, stack)) continue;
-                    item = MagicBagItem.getItem(stack, level).getItem();
-                    Integer count = counts.get(item);
-                    if (count != null && count < limit) {
-                        counts.put(item, count + Math.min(limit - count, MagicBagItem.getTotal(stack)));
-                    }
-                    continue;
-                }
-                Integer count = counts.get(item);
-                if (count == null || count >= limit) continue;
-                var resource = ItemResource.of(item.getDefaultInstance());
-                try (var transaction = Transaction.openRoot()) {
-                    int available = extractSlot(storage, index, resource, limit - count, transaction);
-                    if (available > 0) counts.put(item, count + available);
-                }
-            }
-        }
-
-        @Override
         public int deposit(ItemStack material, int limit) {
             if (!canTransfer(material, limit)) return 0;
 
@@ -192,11 +149,8 @@ final class SophisticatedBackpacksTransfer {
         }
 
         private boolean canTransfer(ItemStack material, int limit) {
-            return limit > 0 && !material.isEmpty() && !(material.getItem() instanceof BackpackItem) && isCurrent();
-        }
-
-        private boolean isCurrent() {
-            return slot.get() == backpack && !backpack.isEmpty() && !isLinked(backpack, linkedType)
+            return limit > 0 && !material.isEmpty() && !(material.getItem() instanceof BackpackItem)
+                    && slot.get() == backpack && !backpack.isEmpty() && !isLinked(backpack, linkedType)
                     && Objects.equals(contents, backpack.get(ModCoreDataComponents.STORAGE_UUID));
         }
 
@@ -227,18 +181,11 @@ final class SophisticatedBackpacksTransfer {
                                             TransactionContext transaction) {
             int remaining = limit;
             for (int index = 0; index < storage.size() && remaining > 0; index++) {
-                remaining -= extractSlot(storage, index, resource, remaining, transaction);
-            }
-            return limit - remaining;
-        }
-
-        private static int extractSlot(ResourceHandler<ItemResource> storage, int index, ItemResource resource,
-                                       int limit, TransactionContext transaction) {
-            int remaining = limit;
-            while (remaining > 0 && resource.equals(storage.getResource(index))) {
-                int extracted = storage.extract(index, resource, remaining, transaction);
-                if (extracted <= 0) break;
-                remaining -= extracted;
+                while (remaining > 0 && resource.equals(storage.getResource(index))) {
+                    int extracted = storage.extract(index, resource, remaining, transaction);
+                    if (extracted <= 0) break;
+                    remaining -= extracted;
+                }
             }
             return limit - remaining;
         }
@@ -251,17 +198,14 @@ final class SophisticatedBackpacksTransfer {
             }
         }
 
-        private static boolean isReadableBag(InventoryHandler inventory, int index, ItemStack bag) {
-            return bag.getCount() == 1 && Compat.getExistingTags(bag) != null
-                    && inventory.getInventoryPartitioner().getPartBySlot(index).getClass() == IInventoryPartHandler.Default.class;
-        }
-
         // Magic bags in the backpack's own slots. Each bag keeps one count, so a stack of several bags is skipped.
         private int takeFromMagicBags(InventoryHandler inventory, Item item, int limit, boolean simulate) {
             int remaining = limit;
             for (int index = 0; index < inventory.size() && remaining > 0; index++) {
                 var bag = inventory.getStackInSlot(index);
-                if (!(bag.getItem() instanceof MagicBagItem) || !isReadableBag(inventory, index, bag)) continue;
+                if (!(bag.getItem() instanceof MagicBagItem) || bag.getCount() != 1
+                        || inventory.getInventoryPartitioner().getPartBySlot(index).getClass()
+                                != IInventoryPartHandler.Default.class) continue;
                 int total = MagicBagItem.getTotal(bag);
                 if (total <= 0 || MagicBagItem.getItem(bag, level).getItem() != item) continue;
                 int taken = Math.min(total, remaining);
@@ -284,21 +228,20 @@ final class SophisticatedBackpacksTransfer {
     }
 
     private static final class CuriosBackpacks {
-        static boolean find(Player player, Predicate<Supplier<ItemStack>> found) {
-            return CuriosApi.getCuriosInventory(player).map(inventory -> {
+        static void discover(ServerPlayer player, Consumer<Supplier<ItemStack>> discover) {
+            CuriosApi.getCuriosInventory(player).ifPresent(inventory -> {
                 for (var identifier : inventory.getCurios().keySet().stream().sorted().toList()) {
                     var stacks = inventory.getCurios().get(identifier).getStacks();
                     for (int index = 0; index < stacks.getSlots(); index++) {
                         int slot = index;
-                        if (found.test(() -> inventory.getStacksHandler(identifier)
+                        discover.accept(() -> inventory.getStacksHandler(identifier)
                                 .map(handler -> handler.getStacks())
                                 .filter(current -> slot < current.getSlots() && inventory.isSlotActive(identifier, slot))
                                 .map(current -> current.getStackInSlot(slot))
-                                .orElse(ItemStack.EMPTY))) return true;
+                                .orElse(ItemStack.EMPTY));
                     }
                 }
-                return false;
-            }).orElse(false);
+            });
         }
     }
 }

@@ -11,8 +11,6 @@ fun prop(name: String, consumer: (prop: String) -> Unit) {
 }
 
 val minecraft = property("deps.minecraft") as String
-tasks.named("processResources") { dependsOn(":pigmentAtlas-$minecraft") }
-
 val modVersionStr = property("mod_version").toString()
 val releaseChannel = project.findProperty("release_channel") as? String ?: "release"
 val withCreate = providers.gradleProperty("with_create")
@@ -28,21 +26,16 @@ if (project.name in setOf("1.21.11-fabric", "26.4-fabric")) {
 sourceSets {
     main {
         resources {
-            srcDir(rootProject.file("src/resources_per_version/$minecraft/resources"))
+            val recipesVersion = if (minecraft == "26.4") "26.3" else minecraft
+            srcDir(rootProject.file("src/resources_per_version/$recipesVersion/resources"))
         }
-    }
-}
-
-// 26.4 shares recipes with 26.3 but has its own texture atlas.
-if (minecraft == "26.4") {
-    tasks.named<ProcessResources>("processResources") {
-        from(rootProject.file("src/resources_per_version/26.3/resources")) { include("data/**") }
     }
 }
 
 if (minecraft == "26.1.2") {
     val cameraMixins = listOf("ArchitectsCameraMixin", "ArchitectsCameraGuiMixin", "ArchitectsCameraKeyboardMixin",
-        "ArchitectsCameraPlayerInputMixin", "ArchitectsCameraRendererMixin", "ArchitectsCameraHandMixin", "ArchitectsCameraActionMixin")
+        "ArchitectsCameraPlayerInputMixin", "ArchitectsCameraRendererMixin", "ArchitectsCameraHandMixin", "ArchitectsCameraActionMixin",
+        "ArchitectsCameraInputMixin", "ArchitectsCameraMouseMixin")
     tasks.named<ProcessResources>("processResources") {
         inputs.property("cameraMixins", cameraMixins)
         filesMatching("wands.mixins.json") {
@@ -81,8 +74,6 @@ repositories {
     maven("https://api.modrinth.com/maven") {
         content {
             includeModule("maven.modrinth", "ae2")
-            includeModule("maven.modrinth", "jei")
-            includeModule("maven.modrinth", "rei")
             includeModule("maven.modrinth", "refined-storage")
             includeModule("maven.modrinth", "yawp")
             includeModule("maven.modrinth", "factions")
@@ -150,9 +141,6 @@ dependencies {
     testImplementation("com.google.code.gson:gson:2.11.0")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 
-    // REI's drag API exposes the geometry library bundled by Cloth Config.
-    compileOnly("me.shedaniel.cloth:basic-math:0.6.1")
-
     modstitch.loom {
         modstitchModImplementation("net.fabricmc.fabric-api:fabric-api:${property("deps.fabric-api")}")
         modstitchModImplementation("com.terraformersmc:modmenu:${property("modmenu_version")}")
@@ -175,15 +163,6 @@ dependencies {
     val flan=property("flan")
     val ftbChunks=property("ftb_chunks")
     val ftbLibrary=property("ftb_library")
-    for (viewer in listOf("jei", "rei")) {
-        val dependency = property(viewer).toString()
-        if (stonecutter.eval(minecraft, ">=26.1")) {
-            // Minecraft ships official names from 26.1 onward, so viewer JARs need no remapping.
-            compileOnly(dependency) { isTransitive = false }
-        } else {
-            modstitchModCompileOnly(dependency) { isTransitive = false }
-        }
-    }
     for (provider in listOf("yawp", "cadmus", "factions", "ae2", "refined_storage",
             "sophisticated_backpacks", "sophisticated_core", "curios")) {
         prop(provider) { dependency ->
@@ -356,45 +335,6 @@ modstitch {
                     property("fabric-api.gametest.report-file", project.layout.buildDirectory.file("gametest/results.xml").get().asFile.absolutePath)
                     source(testMod)
                     runDir("build/gametest")
-                }
-            }
-            if (project.name == "26.1.2-fabric" || project.name == "26.3-fabric") {
-                val directory = rootProject.file("tests/palette-client")
-                val testMod = sourceSets.create("paletteClientTest") {
-                    java.srcDir(directory.resolve("java"))
-                    java.srcDir(directory.resolve("$minecraft/java"))
-                    resources.srcDir(directory.resolve("resources"))
-                    resources.srcDir(directory.resolve("$minecraft/resources"))
-                    compileClasspath += sourceSets.main.get().output + sourceSets.main.get().compileClasspath
-                    runtimeClasspath += sourceSets.main.get().runtimeClasspath
-                }
-                mods.create("wands-palette-client-test") { sourceSet(testMod) }
-                runs.register("paletteClientTest") {
-                    client()
-                    source(testMod)
-                    runDir("build/palette-client-test")
-                    programArgs("--width", "1440", "--height", "900", "--username", "PaletteTest")
-                    if (minecraft == "26.3") {
-                        programArgs("--graphicsBackend", "opengl")
-                    }
-                }
-                val report = layout.buildDirectory.file("palette-client-test/result.txt")
-                tasks.matching { it.name == "runPaletteClientTest" }.configureEach {
-                    doFirst {
-                        val result = report.get().asFile
-                        check(!result.exists() || result.delete()) { "Could not clear the previous palette client result" }
-                        result.parentFile.mkdirs()
-                        result.parentFile.resolve("options.txt").writeText(
-                            "onboardAccessibility:false\ntutorialStep:none\npauseOnLostFocus:false\n" +
-                                "renderDistance:5\nsimulationDistance:5\nmaxFps:60\nfullscreen:false\n"
-                        )
-                    }
-                    doLast {
-                        val result = report.get().asFile
-                        if (!result.isFile || result.readText().trim() != "PASS") {
-                            throw GradleException("Palette client regression did not pass. See ${result.parentFile}/logs/latest.log")
-                        }
-                    }
                 }
             }
             runs {

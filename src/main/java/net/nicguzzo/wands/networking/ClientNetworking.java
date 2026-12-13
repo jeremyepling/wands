@@ -14,22 +14,16 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
 import net.nicguzzo.wands.client.WandsModClient;
-import net.nicguzzo.wands.client.PaintClient;
-import net.nicguzzo.wands.paint.BrushMix;
-import net.nicguzzo.wands.paint.BrushDepth;
-import java.util.List;
 import net.nicguzzo.wands.client.render.ClientRender;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.config.WandsConfig;
@@ -112,26 +106,6 @@ public class ClientNetworking {
             return;
         }
         //?}
-        if (player_data != null && player_data.contains(Networking.BRUSH_STOCK_KEY)) {
-            int[] entries = Compat.getIntArray(player_data, Networking.BRUSH_STOCK_KEY).orElseGet(() -> new int[0]);
-            var stock = new java.util.HashMap<Item, Integer>();
-            for (int i = 0; i + 1 < entries.length; i += 2) stock.put(Item.byId(entries[i]), entries[i + 1]);
-            PaintClient.receiveBrushStock(Compat.getInt(player_data, "Request").orElse(0), stock);
-            return;
-        }
-        if (player_data != null && (player_data.contains(net.nicguzzo.wands.paint.PaintService.SYNC_KEY)
-                || player_data.contains(net.nicguzzo.wands.paint.PaintService.MEMORY_SYNC_KEY))) {
-            net.nicguzzo.wands.client.PaintClient.receive(player_data);
-            return;
-        }
-        if (player_data != null && player_data.contains(net.nicguzzo.wands.extrude.ExtrudeService.SYNC_KEY)) {
-            net.nicguzzo.wands.client.ExtrudeClient.receive(player_data);
-            return;
-        }
-        if (player_data != null && player_data.contains(net.nicguzzo.wands.chalk.ChalkService.SYNC_KEY)) {
-            net.nicguzzo.wands.client.ChalkClient.receive(player_data);
-            return;
-        }
         if (ClientRender.wand != null) {
             ClientRender.wand.player_data = player_data;
         }
@@ -192,22 +166,21 @@ public class ClientNetworking {
         *///?}
     }
     public static void SendPosPacket(Direction side, BlockPos p1, BlockPos p2, Vec3 hit, long seed) {
-        int faces = Networking.encodeFaces(side, net.nicguzzo.wands.client.render.ClientRender.wand.palette.firstFace);
         //? if >= 1.20.5 {
         if(p1==null) return;
             //? if fabric {
-            ClientPlayNetworking.send( new Networking.PosPacket(faces,p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
+            ClientPlayNetworking.send( new Networking.PosPacket(side.ordinal(),p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
             //?}
             //? if neoforge {
             /*//? if >= 1.21.11 {
-            net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(new Networking.PosPacket(faces,p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
+            net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(new Networking.PosPacket(side.ordinal(),p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
             //?} else {
-            /^net.neoforged.neoforge.network.PacketDistributor.sendToServer(new Networking.PosPacket(faces,p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
+            /^net.neoforged.neoforge.network.PacketDistributor.sendToServer(new Networking.PosPacket(side.ordinal(),p2!=null,p1,(p2!=null?p2:new BlockPos(0,0,0)),new Networking.Vec3d(hit.x, hit.y, hit.z),seed));
             ^///?}
             *///?}
         //?}else{
         /*FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
-        packet.writeInt(faces);
+        packet.writeInt(side.ordinal());
         packet.writeBoolean(p1!=null);
         packet.writeBoolean(p2!=null);
         if(p1!=null)
@@ -330,92 +303,6 @@ public class ClientNetworking {
         ^///?}
         *///?}
     }
-
-    public static void saveBrushScroll(int slot, int steps, boolean darker, BrushDepth depth) {
-        sendBrushSettings(slot, Networking.SAVE_BRUSH_SCROLL, steps, List.of(darker ? 1 : 0), depth);
-    }
-
-    public static void requestBrushStock(int slot, int requestId) {
-        sendBrushSettings(slot, Networking.REQUEST_BRUSH_STOCK, requestId, List.of(), BrushDepth.FLAT);
-    }
-
-    public static void sendBrushMix(int slot, BrushMix mix) {
-        sendBrushMix(slot, mix, -1);
-    }
-
-    public static void sendBrushMix(int slot, BrushMix mix, int intensity) {
-        sendBrushMix(slot, mix, intensity, false);
-    }
-
-    public static void sendBrushMix(int slot, BrushMix mix, int intensity, boolean darker) {
-        sendBrushMix(slot, mix, intensity, darker, BrushDepth.FLAT);
-    }
-
-    public static void sendBrushMix(int slot, BrushMix mix, int intensity, boolean darker, BrushDepth depth) {
-        if (mix == null) {
-            sendBrushSettings(slot, Networking.CLEAR_BRUSH_MIX, 0, List.of(), BrushDepth.FLAT);
-        } else if (mix.valid() && intensity >= -1 && intensity <= 100) {
-            int choice = (darker ? Networking.CHOICES_PER_TONE : 0) + mix.pattern().ordinal() * Networking.CHOICES_PER_PATTERN
-                    + (intensity + 1) * Networking.MIX_CHOICES + mix.look() * 3 + mix.detail();
-            sendBrushSettings(slot, choice, mix.seed(), mix.blocks().stream().map(BuiltInRegistries.BLOCK::getId).toList(), depth);
-        }
-    }
-
-    private static void sendBrushSettings(int slot, int choice, int seed, List<Integer> materials, BrushDepth depth) {
-        //? if >= 1.20.5 {
-        var packet = new Networking.BrushSettingsPacket(slot, choice, seed, materials, depth.encode());
-        //? if fabric {
-        ClientPlayNetworking.send(packet);
-        //?}
-        //? if neoforge {
-        /*//? if >= 1.21.11 {
-        net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(packet);
-        //?} else {
-        /^net.neoforged.neoforge.network.PacketDistributor.sendToServer(packet);
-        ^///?}
-        *///?}
-        //?}else{
-        /*FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
-        packet.writeVarInt(slot);
-        packet.writeVarInt(choice);
-        packet.writeVarInt(seed);
-        packet.writeVarIntArray(materials.stream().mapToInt(Integer::intValue).toArray());
-        packet.writeVarIntArray(depth.encode().stream().mapToInt(Integer::intValue).toArray());
-        //? if fabric {
-        ClientPlayNetworking.send(Networking.BRUSH_SETTINGS_PACKET.id(), packet);
-        //?}
-        //? if forge {
-        /^Networking.CHANNEL.sendToServer(new Networking.WandsPacket(Networking.BRUSH_SETTINGS_PACKET.id(), packet));
-        ^///?}
-        *///?}
-    }
-
-    public static void SendPaletteCatalogPick(int containerId, String itemId) {
-        if (!Networking.validCatalogItemId(itemId)) return;
-        //? if >= 1.20.5 {
-            //? if fabric {
-            ClientPlayNetworking.send(new Networking.PaletteCatalogPickPacket(containerId, itemId));
-            //?}
-            //? if neoforge {
-            /*//? if >= 1.21.11 {
-            net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(new Networking.PaletteCatalogPickPacket(containerId, itemId));
-            //?} else {
-            /^net.neoforged.neoforge.network.PacketDistributor.sendToServer(new Networking.PaletteCatalogPickPacket(containerId, itemId));
-            ^///?}
-            *///?}
-        //?}else{
-        /*FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
-        packet.writeVarInt(containerId);
-        packet.writeUtf(itemId, Networking.MAX_ITEM_ID_LENGTH);
-        //? if fabric {
-        ClientPlayNetworking.send(Networking.PALETTE_CATALOG_PICK_PACKET.id(), packet);
-        //?}
-        //? if forge {
-        /^Networking.CHANNEL.sendToServer(new Networking.WandsPacket(Networking.PALETTE_CATALOG_PICK_PACKET.id(), packet));
-        ^///?}
-        *///?}
-    }
-
     public static void SendBlueprintAction(int action, String arg1, String arg2) {
         String a1 = arg1 != null ? arg1 : "";
         String a2 = arg2 != null ? arg2 : "";

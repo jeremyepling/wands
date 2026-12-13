@@ -546,20 +546,6 @@ public class Compat {
             *///? }
         //? }
     }
-    public static void blitRegion(GuiGraphicsExtractor gui, RcId texture, int x, int y, int width, int height,
-            int u, int v, int regionWidth, int regionHeight, int textureWidth, int textureHeight) {
-        //? if >= 26.4 {
-        /*gui.blit(GuiPipeline.TEXTURED, texture.id(), x, y, u, v, width, height,
-                regionWidth, regionHeight, textureWidth, textureHeight);
-        *///? } else if >= 1.21.11 {
-        gui.blit(RenderPipelines.GUI_TEXTURED, texture.id(), x, y, u, v, width, height,
-                regionWidth, regionHeight, textureWidth, textureHeight);
-        //? } else {
-        /*gui.blit(texture.id(), x, y, width, height, (float)u, (float)v,
-                regionWidth, regionHeight, textureWidth, textureHeight);
-        *///? }
-    }
-
     static public void renderComponentTooltip(GuiGraphicsExtractor gui, Font font, List<Component> lines, int mouseX, int mouseY) {
         //? if >= 1.21.11 {
         gui.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
@@ -844,14 +830,9 @@ public class Compat {
         *///? }
     }
     static public void consumerAddVertexColor(VertexConsumer consumer, Matrix4f matrix, float x,float y,float z,Colorf c) {
-        //? if >= 26.1 {
-        // Use a mapped world shader pipeline for these quads. Iris does not override the debug-quads pipeline.
-        consumer.addVertex(matrix, x, y, z).setColor(c.r, c.g, c.b, c.a).setUv(0.5f, 0.5f)
-                .setOverlay(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY)
-                .setLight(0xF000F0).setNormal(0, 1, 0);
-        //? } else if >= 1.21 {
-        /*consumer.addVertex(matrix, x, y, z).setColor(c.r, c.g, c.b, c.a);
-        *///? } else {
+        //? if >= 1.21 {
+        consumer.addVertex(matrix, x, y, z).setColor(c.r, c.g, c.b, c.a);
+        //? } else {
 
         /*consumer.vertex(matrix, x, y, z).color(c.r, c.g, c.b, c.a).endVertex();
 

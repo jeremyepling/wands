@@ -3,7 +3,6 @@
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -31,11 +30,10 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Predicate;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 // Sophisticated Backpacks adapter for Forge 1.20.1: NBT-backed storage IDs and Forge capabilities.
@@ -47,34 +45,24 @@ final class SophisticatedBackpacksForge {
         var sources = new ArrayList<SophisticatedBackpacks.Source>();
         Set<ItemStack> seenStacks = Collections.newSetFromMap(new IdentityHashMap<>());
         var seenContents = new HashSet<UUID>();
-        findSlots(player, slot -> {
+        Consumer<Supplier<ItemStack>> discover = slot -> {
             var backpack = slot.get();
-            if (!(backpack.getItem() instanceof BackpackItem) || !seenStacks.add(backpack) || isLinked(backpack)) return false;
+            if (!(backpack.getItem() instanceof BackpackItem) || !seenStacks.add(backpack) || isLinked(backpack)) return;
             var contents = contentsUuid(backpack);
             if (contents == null || seenContents.add(contents)) {
                 sources.add(new BackpackSource(slot, backpack, contents, level));
             }
-            return false;
-        });
-        return sources;
-    }
+        };
 
-    static boolean hasCarriedStorage(Player player) {
-        return findSlots(player, slot -> {
-            var stack = slot.get();
-            return stack.getItem() instanceof BackpackItem && !isLinked(stack) && contentsUuid(stack) != null;
-        });
-    }
-
-    private static boolean findSlots(Player player, Predicate<Supplier<ItemStack>> found) {
-        if (found.test(player::getOffhandItem)) return true;
+        discover.accept(player::getOffhandItem);
         var inventory = player.getInventory();
         for (int index = 0; index < inventory.items.size(); index++) {
             int slot = index;
-            if (found.test(() -> inventory.getItem(slot))) return true;
+            discover.accept(() -> inventory.getItem(slot));
         }
-        return found.test(() -> player.getItemBySlot(EquipmentSlot.CHEST))
-                || (ModList.get().isLoaded("curios") && CuriosBackpacks.find(player, found));
+        discover.accept(() -> player.getItemBySlot(EquipmentSlot.CHEST));
+        if (ModList.get().isLoaded("curios")) CuriosBackpacks.discover(player, discover);
+        return sources;
     }
 
     private static boolean isLinked(ItemStack stack) {
@@ -120,35 +108,6 @@ final class SophisticatedBackpacksForge {
         }
 
         @Override
-        public void countStock(Map<Item, Integer> counts, int limit) {
-            if (contents == null || !isCurrent()) return;
-            var wrapper = wrapper(backpack);
-            if (wrapper == null) return;
-            var storage = openTopLevelStorage(wrapper);
-            var inventory = wrapper.getInventoryHandler();
-            for (int index = 0; index < inventory.getSlots(); index++) {
-                var stack = inventory.getStackInSlot(index);
-                if (stack.isEmpty() || stack.getItem() instanceof BackpackItem) continue;
-                var item = stack.getItem();
-                if (level != null && item instanceof MagicBagItem) {
-                    if (!isReadableBag(inventory, index, stack)) continue;
-                    item = MagicBagItem.getItem(stack, level).getItem();
-                    Integer count = counts.get(item);
-                    if (count != null && count < limit) {
-                        counts.put(item, count + Math.min(limit - count, MagicBagItem.getTotal(stack)));
-                    }
-                    continue;
-                }
-                Integer count = counts.get(item);
-                if (count == null || count >= limit) continue;
-                var available = storage.getStackInSlot(index);
-                if (!ItemStack.isSameItemSameTags(item.getDefaultInstance(), available)) continue;
-                int extracted = countSlot(storage, inventory, index, available, limit - count);
-                if (extracted > 0) counts.put(item, count + extracted);
-            }
-        }
-
-        @Override
         public int deposit(ItemStack material, int limit) {
             if (!canTransfer(material, limit)) return 0;
             var wrapper = wrapper(backpack);
@@ -183,11 +142,8 @@ final class SophisticatedBackpacksForge {
         }
 
         private boolean canTransfer(ItemStack material, int limit) {
-            return limit > 0 && !material.isEmpty() && !(material.getItem() instanceof BackpackItem) && isCurrent();
-        }
-
-        private boolean isCurrent() {
-            return slot.get() == backpack && !backpack.isEmpty() && !isLinked(backpack)
+            return limit > 0 && !material.isEmpty() && !(material.getItem() instanceof BackpackItem)
+                    && slot.get() == backpack && !backpack.isEmpty() && !isLinked(backpack)
                     && Objects.equals(contents, contentsUuid(backpack));
         }
 
@@ -219,21 +175,18 @@ final class SophisticatedBackpacksForge {
             for (int index = 0; index < inventory.getSlots() && remaining > 0; index++) {
                 var available = storage.getStackInSlot(index);
                 if (!ItemStack.isSameItemSameTags(request, available)) continue;
-                remaining -= countSlot(storage, inventory, index, available, remaining);
+                var extracted = storage.extractItem(index, remaining, true);
+                int amount = extracted.getCount();
+                // Normal slots cap each extraction to one vanilla stack. Extrapolate only
+                // after the filtered handler confirmed that exact item can be extracted.
+                if (amount == request.getMaxStackSize()
+                        && inventory.getInventoryPartitioner().getPartBySlot(index).getClass()
+                                == IInventoryPartHandler.Default.class) {
+                    amount = Math.min(available.getCount(), remaining);
+                }
+                remaining -= amount;
             }
             return request.getCount() - remaining;
-        }
-
-        private static int countSlot(ITrackedContentsItemHandler storage, InventoryHandler inventory,
-                                     int index, ItemStack available, int limit) {
-            int amount = storage.extractItem(index, limit, true).getCount();
-            // Normal slots cap each extraction to one vanilla stack. Extrapolate only
-            // after the filtered handler confirmed that exact item can be extracted.
-            if (amount == available.getMaxStackSize()
-                    && inventory.getInventoryPartitioner().getPartBySlot(index).getClass() == IInventoryPartHandler.Default.class) {
-                return Math.min(available.getCount(), limit);
-            }
-            return amount;
         }
 
         private static int extractFromSlots(ITrackedContentsItemHandler storage, ItemStack request) {
@@ -248,17 +201,14 @@ final class SophisticatedBackpacksForge {
             return request.getCount() - remaining;
         }
 
-        private static boolean isReadableBag(InventoryHandler inventory, int index, ItemStack bag) {
-            return bag.getCount() == 1 && Compat.getExistingTags(bag) != null
-                    && inventory.getInventoryPartitioner().getPartBySlot(index).getClass() == IInventoryPartHandler.Default.class;
-        }
-
         // Magic bags in the backpack's own slots. Each bag keeps one count, so a stack of several bags is skipped.
         private int takeFromMagicBags(InventoryHandler inventory, Item item, int limit, boolean simulate) {
             int remaining = limit;
             for (int index = 0; index < inventory.getSlots() && remaining > 0; index++) {
                 var bag = inventory.getStackInSlot(index);
-                if (!(bag.getItem() instanceof MagicBagItem) || !isReadableBag(inventory, index, bag)) continue;
+                if (!(bag.getItem() instanceof MagicBagItem) || bag.getCount() != 1
+                        || inventory.getInventoryPartitioner().getPartBySlot(index).getClass()
+                                != IInventoryPartHandler.Default.class) continue;
                 int total = MagicBagItem.getTotal(bag);
                 if (total <= 0 || MagicBagItem.getItem(bag, level).getItem() != item) continue;
                 int taken = Math.min(total, remaining);
@@ -282,21 +232,20 @@ final class SophisticatedBackpacksForge {
     }
 
     private static final class CuriosBackpacks {
-        static boolean find(Player player, Predicate<Supplier<ItemStack>> found) {
-            return CuriosApi.getCuriosInventory(player).map(inventory -> {
+        static void discover(ServerPlayer player, Consumer<Supplier<ItemStack>> discover) {
+            CuriosApi.getCuriosInventory(player).ifPresent(inventory -> {
                 for (var identifier : inventory.getCurios().keySet().stream().sorted().toList()) {
                     var stacks = inventory.getCurios().get(identifier).getStacks();
                     for (int index = 0; index < stacks.getSlots(); index++) {
                         int slot = index;
-                        if (found.test(() -> inventory.getStacksHandler(identifier)
+                        discover.accept(() -> inventory.getStacksHandler(identifier)
                                 .map(handler -> handler.getStacks())
                                 .filter(current -> slot < current.getSlots())
                                 .map(current -> current.getStackInSlot(slot))
-                                .orElse(ItemStack.EMPTY))) return true;
+                                .orElse(ItemStack.EMPTY));
                     }
                 }
-                return false;
-            }).orElse(false);
+            });
         }
     }
 }

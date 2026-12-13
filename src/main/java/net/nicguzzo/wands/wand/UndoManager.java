@@ -1,11 +1,8 @@
 package net.nicguzzo.wands.wand;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
@@ -16,14 +13,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.compat.claims.ClaimDispatch;
 import net.nicguzzo.wands.config.WandsConfig;
-import net.nicguzzo.wands.paint.PaintService;
 
 public class UndoManager {
-    record Edit(BlockPos pos, BlockSnapshot before, BlockSnapshot after, Direction requiredAttachment) {
-        Edit(BlockPos pos, BlockSnapshot before, BlockSnapshot after) {
-            this(pos, before, after, null);
-        }
-
+    record Edit(BlockPos pos, BlockSnapshot before, BlockSnapshot after) {
         Edit {
             pos = pos.immutable();
         }
@@ -40,8 +32,7 @@ public class UndoManager {
             BlockState targetState = target(forward).state();
             ClaimDispatch.Action action = targetState.isAir() ? ClaimDispatch.Action.BREAK
                     : existing.isAir() ? ClaimDispatch.Action.PLACE : ClaimDispatch.Action.REPLACE;
-            return ClaimDispatch.canChange(level, pos, player, existing, action, targetState.isAir() ? null : targetState)
-                    && (!forward || requiredAttachment == null || PaintService.supportsGrowth(level, pos, targetState, requiredAttachment));
+            return ClaimDispatch.canChange(level, pos, player, existing, action, targetState.isAir() ? null : targetState);
         }
 
         boolean replay(ServerLevel level, boolean forward, int flags) {
@@ -92,25 +83,20 @@ public class UndoManager {
         }
     }
 
-    void finishAction(Level level, boolean keepOversized) {
-        history.add(level.dimension(), pending, keepOversized);
+    void finishAction(Level level) {
+        history.add(level.dimension(), pending);
         pending.clear();
     }
 
-    public Map<BlockPos, BlockState> replay(int count, Level level, Player player, boolean forward) {
-        if (!(level instanceof ServerLevel server)) return Map.of();
+    public void replay(int count, Level level, Player player, boolean forward) {
+        if (!(level instanceof ServerLevel server)) return;
         Change[] first = new Change[1];
-        Map<BlockPos, BlockState> changed = new HashMap<>();
         var result = history.replay(level.dimension(), count, forward, change -> {
             if (!change.replay(server, player, forward)) return false;
             if (first[0] == null) first[0] = change;
-            changed.put(change.block.pos, server.getBlockState(change.block.pos));
-            if (change.doorPartner != null) {
-                changed.put(change.doorPartner.pos, server.getBlockState(change.doorPartner.pos));
-            }
             return true;
         });
-        if (result.applied() + result.skipped() == 0 && !result.otherWorld()) return Map.of();
+        if (result.applied() + result.skipped() == 0 && !result.otherWorld()) return;
         var msg = Compat.translatable(forward ? "wands.hud.redo" : "wands.hud.undo");
         if (first[0] != null) {
             Change change = first[0];
@@ -123,6 +109,5 @@ public class UndoManager {
         if (result.skipped() > 0) msg.append(Compat.translatable("wands.history.skipped", result.skipped()));
         if (result.otherWorld()) msg.append(Compat.translatable("wands.history.other_world"));
         Compat.displayClientMessage(player, msg, true);
-        return changed;
     }
 }

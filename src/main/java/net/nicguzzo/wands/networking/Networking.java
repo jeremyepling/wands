@@ -5,7 +5,6 @@ package net.nicguzzo.wands.networking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
 
 import net.minecraft.nbt.CompoundTag;
 
@@ -34,13 +33,7 @@ import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.compat.RcId;
 import net.nicguzzo.wands.items.BlueprintItem;
 import net.nicguzzo.wands.items.WandItem;
-import net.nicguzzo.wands.paint.PaintService;
-import net.nicguzzo.wands.paint.BrushMix;
-import net.nicguzzo.wands.paint.BrushDepth;
-import java.util.List;
-import net.nicguzzo.wands.paint.BlockCatalog;
 import net.nicguzzo.wands.menues.BlueprintMenu;
-import net.nicguzzo.wands.menues.PaletteMenu;
 import net.nicguzzo.wands.utils.WandUtils;
 import net.nicguzzo.wands.wand.InventoryManager;
 import net.nicguzzo.wands.wand.PlayerWand;
@@ -60,16 +53,6 @@ public class Networking {
     //C2S
     static public RcId KB_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "key_packet");
     static public RcId PALETTE_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "palette_packet");
-    static final RcId PALETTE_CATALOG_PICK_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "palette_catalog_pick");
-    static final RcId BRUSH_SETTINGS_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "brush_settings");
-    static final int SAVE_BRUSH_SCROLL = -3, REQUEST_BRUSH_STOCK = -2, CLEAR_BRUSH_MIX = -1;
-    // Nine look/detail combinations per intensity. The first nine retain the brush's current intensity.
-    static final int MIX_CHOICES = 9;
-    // Preserve the original Patches packet values, including the unchanged-intensity sentinel.
-    static final int CHOICES_PER_PATTERN = MIX_CHOICES * 102;
-    static final int CHOICES_PER_TONE = CHOICES_PER_PATTERN * BrushMix.Pattern.values().length;
-    static final String BRUSH_STOCK_KEY = "BrushMaterialStock";
-    static final int MAX_ITEM_ID_LENGTH = 32767;
     static public RcId WAND_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "wand_packet");
     static public RcId POS_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "pos_packet");
     static public RcId SYNC_ROCK_PACKET = RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "sync_rock_packet");
@@ -334,35 +317,6 @@ public class Networking {
         }
     }
 
-    public record BrushSettingsPacket(int slot, int choice, int seed, List<Integer> materials, List<Integer> shapeSettings) implements CustomPacketPayload {
-        public static final Type<BrushSettingsPacket> TYPE = new Type<>(BRUSH_SETTINGS_PACKET.id());
-        public static final StreamCodec<ByteBuf, BrushSettingsPacket> STREAM_CODEC = StreamCodec.composite(
-                ByteBufCodecs.VAR_INT, BrushSettingsPacket::slot, ByteBufCodecs.VAR_INT, BrushSettingsPacket::choice,
-                ByteBufCodecs.VAR_INT, BrushSettingsPacket::seed,
-                ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(BrushMix.MAX_BLOCKS)), BrushSettingsPacket::materials,
-                ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(5)), BrushSettingsPacket::shapeSettings,
-                BrushSettingsPacket::new);
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() { return TYPE; }
-
-        void receive(ServerPlayer player) { receiveBrushSettings(player, slot, choice, seed, materials, shapeSettings); }
-    }
-
-    public record PaletteCatalogPickPacket(int containerId, String itemId) implements CustomPacketPayload {
-        public static final Type<PaletteCatalogPickPacket> TYPE = new Type<>(PALETTE_CATALOG_PICK_PACKET.id());
-        public static final StreamCodec<ByteBuf, PaletteCatalogPickPacket> STREAM_CODEC = StreamCodec.composite(
-                ByteBufCodecs.VAR_INT, PaletteCatalogPickPacket::containerId,
-                ByteBufCodecs.stringUtf8(MAX_ITEM_ID_LENGTH), PaletteCatalogPickPacket::itemId,
-                PaletteCatalogPickPacket::new
-        );
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
-    }
-
     public record BlueprintActionPacket(int action, String arg1, String arg2) implements CustomPacketPayload {
         public static final CustomPacketPayload.Type<BlueprintActionPacket> TYPE = new CustomPacketPayload.Type<>(BLUEPRINT_ACTION_PACKET.id());
         public static final StreamCodec<ByteBuf, BlueprintActionPacket> STREAM_CODEC = StreamCodec.composite(
@@ -430,12 +384,6 @@ public class Networking {
     }
 
     static public void SendPlayerData(ServerPlayer player,CompoundTag player_data) {
-        if (player_data != null && (player_data.contains(PaintService.MEMORY_DATA_KEY)
-                || player_data.contains(PaintService.MEMORY_HISTORY_KEY))) {
-            player_data = player_data.copy();
-            player_data.remove(PaintService.MEMORY_DATA_KEY);
-            player_data.remove(PaintService.MEMORY_HISTORY_KEY);
-        }
         //? if >= 1.20.5 {
             //?if fabric {
             ServerPlayNetworking.send(player,new Networking.PlayerDataPacket(player_data));
@@ -509,35 +457,16 @@ public class Networking {
             return;
         }
         ItemStack wand_stack = player.getMainHandItem();
-        if (PaintService.isBrush(wand_stack) || !WandUtils.is_wand(wand_stack) || !WandUtils.is_wand(clientStack)) {
+        if (!WandUtils.is_wand(wand_stack) || !WandUtils.is_wand(clientStack)) {
             return;
         }
         if (wand_stack.getItem() != clientStack.getItem()) {
             return;
         }
         WandProps.copyProps(clientStack, wand_stack);
-        if (player instanceof ServerPlayer serverPlayer) net.nicguzzo.wands.extrude.ExtrudeService.cancelIfChanged(serverPlayer);
     }
 
     public static void ReceivePosPacket(ServerPlayer player, Direction side,boolean has_p1,boolean has_p2,BlockPos p1, BlockPos p2, Vec3 hit, long seed) {
-        receivePosition(player, side, side, has_p1, has_p2, p1, p2, hit, seed);
-    }
-
-    // The original six values specify just the placement face. Extra values pair it with the first click's face.
-    static int encodeFaces(Direction side, Direction first) {
-        return first == null || first == side ? side.ordinal() : side.ordinal() + 6 * (1 + first.ordinal());
-    }
-
-    private static void receivePosition(ServerPlayer player, int faces, boolean hasFirst, boolean hasSecond,
-                                        BlockPos p1, BlockPos p2, Vec3 hit, long seed) {
-        if (faces < 0 || faces >= 42) return;
-        Direction side = Direction.values()[faces % 6];
-        Direction first = faces < 6 ? side : Direction.values()[faces / 6 - 1];
-        receivePosition(player, side, first, hasFirst, hasSecond, p1, p2, hit, seed);
-    }
-
-    private static void receivePosition(ServerPlayer player, Direction side, Direction first, boolean has_p1, boolean has_p2,
-                                        BlockPos p1, BlockPos p2, Vec3 hit, long seed) {
 
         if (player == null) {
             WandsMod.LOGGER.error("player is null");
@@ -555,7 +484,6 @@ public class Networking {
             return;
         }
 
-        if (PaintService.isBrush(stack) || WandProps.getMode(stack) == WandProps.Mode.EXTRUDE) return;
         if (!has_p1 || p1 == null || side == null || hit == null) {
             //WandsMod.LOGGER.info("needs at least 1 position");
             return;
@@ -591,7 +519,6 @@ public class Networking {
             }
         }
         wand.setP1(p1);
-        wand.palette.firstFace = first;
         if(has_p2){
             wand.setP2(p2);
         }else{
@@ -614,7 +541,6 @@ public class Networking {
             return;
         }
         ItemStack stack = player.getMainHandItem();
-        if (PaintService.isBrush(stack)) return;
         if (!WandUtils.is_wand(stack)) {
             WandsMod.LOGGER.error("player doesn't have a wand in main hand");
             return;
@@ -629,48 +555,6 @@ public class Networking {
             if( m instanceof RockMode){
                 ((RockMode)m).set_random_pos(x, y, z);
             }
-        }
-    }
-
-    static boolean validCatalogItemId(String itemId) {
-        return itemId != null && !itemId.isEmpty() && itemId.length() <= MAX_ITEM_ID_LENGTH;
-    }
-
-    public static void receiveBrushSettings(ServerPlayer player, int slot, int choice, int seed, List<Integer> materials, List<Integer> shapeSettings) {
-        ItemStack brush = player.getMainHandItem();
-        if (slot < 0 || slot >= 9 || player.getInventory().getItem(slot) != brush || !PaintService.isBrush(brush)
-                || !player.isAlive() || player.isSpectator() || player.containerMenu != player.inventoryMenu) return;
-        BrushDepth depth = BrushDepth.decode(shapeSettings);
-        if (depth == null) return;
-        if (choice == REQUEST_BRUSH_STOCK) {
-            var stock = InventoryManager.availableMaterials(player, brush, BlockCatalog.ITEMS, Integer.MAX_VALUE);
-            CompoundTag response = new CompoundTag();
-            response.putInt("Request", seed);
-            response.putIntArray(BRUSH_STOCK_KEY, stock.entrySet().stream().filter(entry -> entry.getValue() > 0)
-                    .flatMapToInt(entry -> java.util.stream.IntStream.of(BuiltInRegistries.ITEM.getId(entry.getKey()), entry.getValue()))
-                    .toArray());
-            SendPlayerData(player, response);
-        } else if (choice == SAVE_BRUSH_SCROLL) {
-            if (materials.size() == 1) PaintService.saveScroll(player, seed, materials.get(0) == 1, depth);
-        } else if (choice == CLEAR_BRUSH_MIX) {
-            PaintService.saveMix(player, null);
-        } else if (choice >= 0 && choice < 2 * CHOICES_PER_TONE) {
-            boolean darker = choice >= CHOICES_PER_TONE;
-            choice %= CHOICES_PER_TONE;
-            BrushMix.Pattern pattern = BrushMix.Pattern.values()[choice / CHOICES_PER_PATTERN];
-            choice %= CHOICES_PER_PATTERN;
-            int mixChoice = choice % MIX_CHOICES;
-            if (materials.isEmpty() || materials.size() > BrushMix.MAX_BLOCKS) return;
-            var blocks = materials.stream().map(BuiltInRegistries.BLOCK::byId).toList();
-            if (blocks.contains(null)) return;
-            BrushMix mix = new BrushMix(blocks, mixChoice / 3, mixChoice % 3, seed, pattern);
-            PaintService.saveMix(player, mix, choice / MIX_CHOICES - 1, darker, depth);
-        }
-    }
-
-    public static void ReceivePaletteCatalogPick(ServerPlayer player, int containerId, String itemId) {
-        if (player.containerMenu instanceof PaletteMenu menu && menu.containerId == containerId && validCatalogItemId(itemId)) {
-            menu.pickCatalogItem(player, itemId);
         }
     }
 
@@ -817,8 +701,6 @@ public class Networking {
                 PayloadTypeRegistry.serverboundPlay().register(Networking.PosPacket.TYPE, Networking.PosPacket.STREAM_CODEC);
                 PayloadTypeRegistry.serverboundPlay().register(Networking.KbPacket.TYPE, Networking.KbPacket.STREAM_CODEC);
                 PayloadTypeRegistry.serverboundPlay().register(Networking.WandPacket.TYPE, Networking.WandPacket.STREAM_CODEC);
-                PayloadTypeRegistry.serverboundPlay().register(Networking.PaletteCatalogPickPacket.TYPE, Networking.PaletteCatalogPickPacket.STREAM_CODEC);
-                PayloadTypeRegistry.serverboundPlay().register(BrushSettingsPacket.TYPE, BrushSettingsPacket.STREAM_CODEC);
                 PayloadTypeRegistry.serverboundPlay().register(Networking.BlueprintActionPacket.TYPE, Networking.BlueprintActionPacket.STREAM_CODEC);
 
                 ServerPlayNetworking.registerGlobalReceiver(Networking.SyncRockPacket.TYPE,(payload, context) -> {
@@ -833,9 +715,12 @@ public class Networking {
                 });
                 ServerPlayNetworking.registerGlobalReceiver(Networking.PosPacket.TYPE,(payload, context) -> {
                     context.server().execute(()->{
+                        Direction[] dirs = Direction.values();
+                        if (payload.dir() < 0 || payload.dir() >= dirs.length) return;
+                        Direction side = dirs[payload.dir()];
                         Vec3 hit = new Vec3(payload.hit().x, payload.hit().y, payload.hit().z);
 
-                        Networking.receivePosition(context.player(), payload.dir(),payload.p1()!=null,payload.has_p2(),payload.p1(),payload.p2(),hit,payload.seed());
+                        Networking.ReceivePosPacket(context.player(), side,payload.p1()!=null,payload.has_p2(),payload.p1(),payload.p2(),hit,payload.seed());
                     });
                 });
                 ServerPlayNetworking.registerGlobalReceiver(Networking.KbPacket.TYPE,(payload, context) -> {
@@ -848,11 +733,6 @@ public class Networking {
                         Networking.ReceiveWandPacket(context.player(), payload.item_stack());
                     });
                 });
-                ServerPlayNetworking.registerGlobalReceiver(BrushSettingsPacket.TYPE, (payload, context) ->
-                        context.server().execute(() -> payload.receive(context.player())));
-                ServerPlayNetworking.registerGlobalReceiver(Networking.PaletteCatalogPickPacket.TYPE, (payload, context) -> {
-                    context.server().execute(() -> ReceivePaletteCatalogPick(context.player(), payload.containerId(), payload.itemId()));
-                });
                 ServerPlayNetworking.registerGlobalReceiver(Networking.BlueprintActionPacket.TYPE,(payload, context) -> {
                     context.server().execute(()->{
                         Networking.ReceiveBlueprintAction(context.player(), payload.action(), payload.arg1(), payload.arg2());
@@ -864,17 +744,6 @@ public class Networking {
         //? if >= 1.20.5 {
         //?}else{
             /*//?if fabric {
-            ServerPlayNetworking.registerGlobalReceiver(BRUSH_SETTINGS_PACKET.id(), (server, player, handler, buf, responseSender) -> {
-                int slot = buf.readVarInt(), choice = buf.readVarInt(), seed = buf.readVarInt();
-                var materials = java.util.Arrays.stream(buf.readVarIntArray(BrushMix.MAX_BLOCKS)).boxed().toList();
-                var shapeSettings = java.util.Arrays.stream(buf.readVarIntArray(5)).boxed().toList();
-                server.execute(() -> receiveBrushSettings(player, slot, choice, seed, materials, shapeSettings));
-            });
-            ServerPlayNetworking.registerGlobalReceiver(Networking.PALETTE_CATALOG_PICK_PACKET.id(), (server, player, handler, buf, responseSender) -> {
-                int containerId = buf.readVarInt();
-                String itemId = buf.readUtf(MAX_ITEM_ID_LENGTH);
-                server.execute(() -> ReceivePaletteCatalogPick(player, containerId, itemId));
-            });
             ServerPlayNetworking.registerGlobalReceiver(Networking.BLUEPRINT_ACTION_PACKET.id(), (server, player, handler, buf, responseSender) -> {
                 int action = buf.readInt();
                 String arg1 = buf.readUtf();
@@ -911,6 +780,11 @@ public class Networking {
                 double hit_y = buf.readDouble();
                 double hit_z = buf.readDouble();
                 Vec3 hit = new Vec3(hit_x, hit_y, hit_z);
+                Direction[] dirs = Direction.values();
+                if (d < 0 || d >= dirs.length) {
+                    return;
+                }
+                Direction side = dirs[d];
                 long seed = buf.readLong();
 
                 if (!has_p1) {
@@ -918,7 +792,7 @@ public class Networking {
                     return;
                 }
                 server.execute(() -> {
-                    Networking.receivePosition(player,d,has_p1,has_p2,p1,p2,hit,seed);
+                    Networking.ReceivePosPacket(player,side,has_p1,has_p2,p1,p2,hit,seed);
                 });
             });
             ServerPlayNetworking.registerGlobalReceiver(Networking.KB_PACKET.id(), (server,player, handler, buf, responseSender) -> {
@@ -953,8 +827,11 @@ public class Networking {
             });
             registrar.playToServer(Networking.PosPacket.TYPE, Networking.PosPacket.STREAM_CODEC, (payload, context) -> {
                 context.enqueueWork(()->{
+                    Direction[] dirs = Direction.values();
+                    if (payload.dir() < 0 || payload.dir() >= dirs.length) return;
+                    Direction side = dirs[payload.dir()];
                     Vec3 hit = new Vec3(payload.hit().x, payload.hit().y, payload.hit().z);
-                    Networking.receivePosition((net.minecraft.server.level.ServerPlayer)context.player(), payload.dir(),payload.p1()!=null,payload.has_p2(),payload.p1(),payload.p2(),hit,payload.seed());
+                    Networking.ReceivePosPacket((net.minecraft.server.level.ServerPlayer)context.player(), side,payload.p1()!=null,payload.has_p2(),payload.p1(),payload.p2(),hit,payload.seed());
                 });
             });
             registrar.playToServer(Networking.KbPacket.TYPE, Networking.KbPacket.STREAM_CODEC, (payload, context) -> {
@@ -966,11 +843,6 @@ public class Networking {
                 context.enqueueWork(()->{
                     Networking.ReceiveWandPacket(context.player(), payload.item_stack());
                 });
-            });
-            registrar.playToServer(BrushSettingsPacket.TYPE, BrushSettingsPacket.STREAM_CODEC, (payload, context) ->
-                    context.enqueueWork(() -> payload.receive((ServerPlayer) context.player())));
-            registrar.playToServer(Networking.PaletteCatalogPickPacket.TYPE, Networking.PaletteCatalogPickPacket.STREAM_CODEC, (payload, context) -> {
-                context.enqueueWork(() -> ReceivePaletteCatalogPick((ServerPlayer) context.player(), payload.containerId(), payload.itemId()));
             });
             registrar.playToServer(Networking.BlueprintActionPacket.TYPE, Networking.BlueprintActionPacket.STREAM_CODEC, (payload, context) -> {
                 context.enqueueWork(()->{
@@ -1080,8 +952,11 @@ public class Networking {
                         double hit_y = buf.readDouble();
                         double hit_z = buf.readDouble();
                         Vec3 hit = new Vec3(hit_x, hit_y, hit_z);
+                        Direction[] dirs = Direction.values();
+                        if (d < 0 || d >= dirs.length) return;
+                        Direction side = dirs[d];
                         long seed = buf.readLong();
-                        Networking.receivePosition(player, d, has_p1, has_p2, p1, p2, hit, seed);
+                        Networking.ReceivePosPacket(player, side, has_p1, has_p2, p1, p2, hit, seed);
                     } else if (pid.equals(Networking.KB_PACKET.id())) {
                         int key = buf.readInt();
                         boolean shift = buf.readBoolean();
@@ -1090,12 +965,6 @@ public class Networking {
                     } else if (pid.equals(Networking.WAND_PACKET.id())) {
                         ItemStack item = buf.readItem();
                         Networking.ReceiveWandPacket(player, item);
-                    } else if (pid.equals(BRUSH_SETTINGS_PACKET.id())) {
-                        receiveBrushSettings(player, buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
-                                java.util.Arrays.stream(buf.readVarIntArray(BrushMix.MAX_BLOCKS)).boxed().toList(),
-                                java.util.Arrays.stream(buf.readVarIntArray(5)).boxed().toList());
-                    } else if (pid.equals(Networking.PALETTE_CATALOG_PICK_PACKET.id())) {
-                        Networking.ReceivePaletteCatalogPick(player, buf.readVarInt(), buf.readUtf(MAX_ITEM_ID_LENGTH));
                     } else if (pid.equals(Networking.BLUEPRINT_ACTION_PACKET.id())) {
                         int action = buf.readInt();
                         String arg1 = buf.readUtf();

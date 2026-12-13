@@ -6,23 +6,6 @@ This guide covers setting up test environments and verifying mod compatibility w
 
 With JDK 25, run `./gradlew :1.21.1-fabric:runGameTest` (on Windows, use `gradlew.bat`). The Fabric test server checks wand actions, inventory accounting, XP and Creative history. It writes its report to `versions/1.21.1-fabric/build/gametest/results.xml`.
 
-## Paintbrush palette mouse regression
-
-Run with JDK 25 and a graphical display. On Windows, use `gradlew.bat`.
-
-```sh
-./gradlew :26.1.2-fabric:runPaletteClientTest
-./gradlew :26.3-fabric:runPaletteClientTest
-```
-
-On Linux without a desktop, prefix the command with `xvfb-run -a -s '-screen 0 1600x1000x24'`. Both tests open a disposable integrated world and exit on their own. The fixture opens the Palette editor with the held Palette and checks that Shift+J on the Paintbrush leaves it closed. It exercises the block catalogs, swatch clicks and drags, and saving at GUI scales 2 and 3. It checks the saved Palette after rejoining and verifies brush preview, painting, and undo on a locked surface. The fixture supplies its input events in Minecraft.
-
-Logs, framebuffers, disposable saves and the `result.txt` pass marker are under the selected target's `build/palette-client-test/`. For a reproduction with optional mouse or inventory mods, put the matching test JARs in that directory's `mods/` before running.
-
-The Paintbrush sidebar case also captures `paintbrush-sidebar-depth-worn.png`. On a thin facade it verifies that Worn uses stairs, disabling stairs restores the flat mix, Escape discards the draft, Shift-scroll adjusts depth independently, and the accepted preview survives a world reload. The server tests cover stair orientation, connected walls, undo and a Survival shortage with a named reserve.
-
-The same runner covers the Paintbrush sidebar. Set `WANDS_PALETTE_CLIENT_CASE=paintbrush-sidebar` to run only that case. It checks that opening J preserves the right-click preview, that Darker shades the same cells, and that Original restores their colors. On a large wall it verifies that five distinct block rows appear immediately, then removes, adds and swaps blocks and checks the saved mix after reopening. The `paintbrush-sidebar-swap.png` capture shows a continuous light-to-dark grid with the selected block outlined and other hues below. The `paintbrush-sidebar-swap-checked.png` capture verifies the checkmark on a material already in the mix. Clicking it must leave the picker, mix and preview unchanged. The runner compares scroll adjustments in both views and verifies that Escape discards unsaved changes. Pick Block adds another surface when a selection is locked and samples a new main material when no selection is locked. Accepting the mix keeps both surfaces intact until normal paint confirmation. The runner switches from that combined Darker mix at 95% to a fresh automatic wall at 20%, closes the world, reopens it and checks both previews against their original plans. The `paintbrush-sidebar-01-live-look.png`, `paintbrush-sidebar-02-original.png`, and `paintbrush-sidebar-03-preview-restored.png` framebuffers show the same in-world view as the player holds and releases Space.
-
 ## Test environment setup
 
 The `makeTestEnv.sh` script creates isolated [PortableMC](https://github.com/mindstorm38/portablemc) instances for each of the 6 build targets. It downloads dependencies from Modrinth and CurseForge, copies your compiled mod JAR, and generates per-instance launch scripts.

@@ -4,7 +4,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
 import net.minecraft.util.RandomSource;
@@ -184,17 +183,8 @@ public class RenderUtils {
         Compat.consumerAddVertexColor(consumer,matrix,lx2-nx, ly2-ny, lz2-nz,c);
 
     }
-    static void render_shape(PoseStack pose, VertexConsumer vertices, BlockState state, double x, double y, double z) {
-        renderModel(pose, vertices, state, x, y, z, null, 15728880, 1.0f, null, true);
-    }
-    static void renderFace(PoseStack pose, VertexConsumer vertices, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position, boolean includeUnculled) {
-        pose.pushPose();
-        pose.translate(x, y, z);
-        renderModel(pose, vertices, state, 0, 0, 0, face, faceLight, shade, position, includeUnculled);
-        pose.popPose();
-    }
     //? if>=26.1 {
-    static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position, boolean includeUnculled) {
+    static void render_shape(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z) {
         net.minecraft.client.renderer.block.dispatch.BlockStateModel bakedModel;
         try {
             Minecraft client=Minecraft.getInstance();
@@ -204,7 +194,7 @@ public class RenderUtils {
 
             if (!parts_list.isEmpty() ) {
                 matrixStack.pushPose();
-                if (face == null && wand.mode != Mode.COPY){
+                if(wand.mode!= WandProps.Mode.COPY ){
                     Vec3i n=wand.getSide().getUnitVec3i();
                     if(wand.replace) {
                         matrixStack.translate(
@@ -222,15 +212,13 @@ public class RenderUtils {
                 }
                 for (net.minecraft.client.renderer.block.dispatch.BlockStateModelPart part: parts_list) {
                     for(Direction dir: dirs) {
-                        if (face != null && dir != face && (dir != null || !includeUnculled)) continue;
                         List<BakedQuad> bake_list = part.getQuads(dir);
                         for (net.minecraft.client.resources.model.geometry.BakedQuad quad : bake_list) {
                             int kk = -1;
                             if (quad.materialInfo().isTinted()) {
                                 net.minecraft.client.color.block.BlockTintSource tintSource = client.getBlockColors().getTintSource(state, quad.materialInfo().tintIndex());
                                 if (tintSource != null) {
-                                    kk = position == null ? tintSource.color(state) : tintSource.colorInWorld(state,
-                                            (net.minecraft.client.renderer.block.BlockAndTintGetter) client.level, position);
+                                    kk = tintSource.color(state);
                                 }
                             }
                             float ff = (float) (kk >> 16 & 0xFF) / 255.0F;
@@ -245,13 +233,13 @@ public class RenderUtils {
                                 m = hh;
                             }
                             com.mojang.blaze3d.vertex.QuadInstance qinst = new com.mojang.blaze3d.vertex.QuadInstance();
-                            int a = face == null ? (int)(opacity * 255.0F) : 255;
-                            int r = (int)(k * shade * 255.0F);
-                            int g = (int)(l * shade * 255.0F);
-                            int b = (int)(m * shade * 255.0F);
+                            int a = (int)(opacity * 255.0F);
+                            int r = (int)(k * 255.0F);
+                            int g = (int)(l * 255.0F);
+                            int b = (int)(m * 255.0F);
                             int color = (a << 24) | (r << 16) | (g << 8) | b;
                             qinst.setColor(color);
-                            qinst.setLightCoords(faceLight);
+                            qinst.setLightCoords(15728880);
                             qinst.setOverlayCoords(OverlayTexture.NO_OVERLAY);
                             consumer.putBakedQuad(matrixStack.last(), quad, qinst);
                         }
@@ -266,7 +254,7 @@ public class RenderUtils {
 //?}
 
 //? if>=1.21.11 <26.1{
-    /*static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position, boolean includeUnculled){
+    /*static void render_shape(PoseStack matrixStack,VertexConsumer consumer,BlockState state,double x, double y,double z){
         net.minecraft.client.renderer.block.model.BlockStateModel bakedModel;
         BlockRenderDispatcher blockRenderer = Minecraft.getInstance().getBlockRenderer();
         Minecraft client = Minecraft.getInstance();
@@ -277,7 +265,7 @@ public class RenderUtils {
             if (!parts_list.isEmpty() ) {
                 matrixStack.pushPose();
                 //Compat.set_identity(matrixStack2);
-                if (face == null && wand.mode != Mode.COPY){
+                if(wand.mode!=Mode.COPY ){
                     Vec3i n=wand.getSide().getUnitVec3i();
                     if(wand.replace) {
                         matrixStack.translate(
@@ -295,7 +283,6 @@ public class RenderUtils {
                 }
                 for (net.minecraft.client.renderer.block.model.BlockModelPart part: parts_list) {
                     for(Direction dir: dirs) {
-                        if (face != null && dir != face && (dir != null || !includeUnculled)) continue;
                         List<BakedQuad> bake_list = part.getQuads(dir);
                         for (BakedQuad quad : bake_list) {
                             //if(wand.replace ||
@@ -309,7 +296,7 @@ public class RenderUtils {
                                 //RenderSystem.setShaderTexture(0, abstractTexture.getTextureView());
 
                                 //float f = wand.level.getShade(quad.direction(), quad.shade());
-                                int kk = client.getBlockColors().getColor(state, position == null ? null : client.level, position, 0);
+                                int kk = client.getBlockColors().getColor(state, null, null, 0);
                                 float ff = (float) (kk >> 16 & 0xFF) / 255.0F;
                                 float gg = (float) (kk >> 8 & 0xFF) / 255.0F;
                                 float hh = (float) (kk & 0xFF) / 255.0F;
@@ -322,7 +309,7 @@ public class RenderUtils {
                                     m = hh;
                                 }
                                 //WandsMod.log("consumer.putBulkData",false);
-                                consumer.putBulkData(matrixStack.last(), quad, k * shade, l * shade, m * shade, face == null ? opacity : 1.0f, faceLight, OverlayTexture.NO_OVERLAY);
+                                consumer.putBulkData(matrixStack.last(), quad, k, l, m, opacity, 15728880, OverlayTexture.NO_OVERLAY);
                             }
                         }
                     }
@@ -336,7 +323,7 @@ public class RenderUtils {
     }
 *///?}
 //?if >=1.21.1 <1.21.11{
-    /*static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position, boolean includeUnculled){
+    /*static void render_shape(PoseStack matrixStack,VertexConsumer consumer,BlockState state,double x, double y,double z){
             BakedModel bakedModel;
             BlockRenderDispatcher blockRenderer = Minecraft.getInstance().getBlockRenderer();
             Minecraft client = Minecraft.getInstance();
@@ -344,7 +331,7 @@ public class RenderUtils {
             try {
                 bakedModel = blockRenderer.getBlockModel(state);
                 matrixStack.pushPose();
-                if (face == null && wand.mode != Mode.COPY) {
+                if (wand.mode != Mode.COPY) {
                     Vec3i n = wand.getSide().getNormal();
                     if (wand.replace) {
                         matrixStack.translate(
@@ -361,12 +348,11 @@ public class RenderUtils {
                     }
                 }
                 for (Direction dir : dirs) {
-                    if (face != null && dir != face && (dir != null || !includeUnculled)) continue;
                     List<BakedQuad> bake_list = bakedModel.getQuads(state, dir, random);
                     if (!bake_list.isEmpty()) {
                         for (BakedQuad quad : bake_list) {
                             RenderSystem.setShaderTexture(0, quad.getSprite().atlasLocation());
-                            int kk = client.getBlockColors().getColor(state, position == null ? null : client.level, position, 0);
+                            int kk = client.getBlockColors().getColor(state, null, null, 0);
                             float ff = (float) (kk >> 16 & 0xFF) / 255.0F;
                             float gg = (float) (kk >> 8 & 0xFF) / 255.0F;
                             float hh = (float) (kk & 0xFF) / 255.0F;
@@ -383,7 +369,7 @@ public class RenderUtils {
                                 m = 1.0F;
                             }
                             //WandsMod.log("consumer.putBulkData",false);
-                            consumer.putBulkData(matrixStack.last(), quad, k * shade, l * shade, m * shade, face == null ? opacity : 1.0f, faceLight, OverlayTexture.NO_OVERLAY);
+                            consumer.putBulkData(matrixStack.last(), quad, k, l, m, opacity, 15728880, OverlayTexture.NO_OVERLAY);
                         }
                     }
                 }
@@ -396,14 +382,14 @@ public class RenderUtils {
 
 *///?}
 //?if <1.21.1{
-    /*static void renderModel(PoseStack matrixStack, VertexConsumer consumer, BlockState state, double x, double y, double z, Direction face, int faceLight, float shade, BlockPos position, boolean includeUnculled){
+    /*static void render_shape(PoseStack matrixStack,VertexConsumer consumer,BlockState state,double x, double y,double z){
         BakedModel bakedModel;
         BlockRenderDispatcher blockRenderer = Minecraft.getInstance().getBlockRenderer();
         //RenderSystem.setShaderColor(1.0f,1.0f,1.0f,1.0f);
         try {
             bakedModel = blockRenderer.getBlockModel(state);
             matrixStack.pushPose();
-            if (face == null && wand.mode != Mode.COPY) {
+            if (wand.mode != Mode.COPY) {
                 Vec3i n = wand.getSide().getNormal();
                 if (wand.replace) {
                     matrixStack.translate(
@@ -421,12 +407,11 @@ public class RenderUtils {
             }
             Minecraft client=Minecraft.getInstance();
             for (Direction dir : dirs) {
-                if (face != null && dir != face && (dir != null || !includeUnculled)) continue;
                 List<BakedQuad> bake_list = bakedModel.getQuads(state, dir, random);
                 if (!bake_list.isEmpty()) {
                     for (BakedQuad quad : bake_list) {
                         RenderSystem.setShaderTexture(0, quad.getSprite().atlasLocation());
-                        int kk = client.getBlockColors().getColor(state, position == null ? null : client.level, position, 0);
+                        int kk = client.getBlockColors().getColor(state, null, null, 0);
                         float ff = (float) (kk >> 16 & 0xFF) / 255.0F;
                         float gg = (float) (kk >> 8 & 0xFF) / 255.0F;
                         float hh = (float) (kk & 0xFF) / 255.0F;
@@ -443,7 +428,7 @@ public class RenderUtils {
                             b = 1.0F;
                         }
 
-                        consumer.putBulkData(matrixStack.last(), quad, brightness, r * shade, g * shade, b * shade, face == null ? lightmap : new int[]{faceLight, faceLight, faceLight, faceLight},  OverlayTexture.NO_OVERLAY, true);
+                        consumer.putBulkData(matrixStack.last(), quad, brightness, r, g, b, lightmap,  OverlayTexture.NO_OVERLAY, true);
                     }
                 }
             }

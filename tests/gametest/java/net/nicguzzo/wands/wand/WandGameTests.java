@@ -47,7 +47,6 @@ import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.config.WandsConfig;
 import net.nicguzzo.wands.config.WandsConfig.ExtraTool_def;
 import net.nicguzzo.wands.items.MagicBagItem;
-import net.nicguzzo.wands.items.PaletteItem;
 import net.nicguzzo.wands.items.WandItem;
 import net.nicguzzo.wands.menues.MagicBagMenu;
 import net.nicguzzo.wands.menues.MagicBagMenuData;
@@ -83,83 +82,6 @@ public class WandGameTests implements FabricGameTest {
         wand.setP2(test.absolutePos(end));
         wand.do_or_preview(player, test.getLevel(), test.getLevel().getBlockState(pos), pos, Direction.UP,
                 Vec3.atCenterOf(pos), stack, (WandItem) stack.getItem(), false);
-    }
-
-    @GameTest(template = EMPTY_STRUCTURE)
-    public void legacyPaletteRetainsSixRowsOnWandReplace(GameTestHelper test) {
-        var player = player(test, GameType.CREATIVE);
-        var palette = new ItemStack(Compat.getItemById("wands:palette"));
-        var colors = List.of(Blocks.TUFF, Blocks.BRICKS, Blocks.GLASS,
-                Blocks.CALCITE, Blocks.GOLD_BLOCK, Blocks.OAK_PLANKS);
-        var slots = new net.minecraft.world.SimpleContainer(54);
-        for (int row = 0; row < colors.size(); row++) {
-            // Different occupied columns distinguish the six rows from a flat list of six entries.
-            slots.setItem(row * 9 + (row + 2) % 9, new ItemStack(colors.get(row), row + 1));
-            test.setBlock(target.above(row), Blocks.STONE);
-        }
-        PaletteItem.setInventory(palette, slots, test.getLevel());
-        var legacyData = Compat.getTags(palette);
-        legacyData.putInt("mode", 2);
-        legacyData.putBoolean("rotate", true);
-        Compat.saveCustomData(palette, legacyData);
-        player.setItemInHand(InteractionHand.OFF_HAND, palette);
-        fill(test, player, new Wand(), WandProps.Action.REPLACE, target.above(5));
-        for (int row = 0; row < colors.size(); row++) {
-            test.assertBlockPresent(colors.get(5 - row), target.above(row));
-            test.assertTrue(PaletteItem.getInventory(palette, test.getLevel())
-                    .getItem(row * 9 + (row + 2) % 9).getCount() == row + 1, "Legacy row weight changed");
-        }
-        test.assertTrue(PaletteItem.getRotate(palette), "Using the legacy palette cleared its rotation");
-        PaletteItem.openPaletteMenu(player);
-        var menu = (net.nicguzzo.wands.menues.PaletteMenu) player.containerMenu;
-        test.assertTrue(PaletteItem.getMode(menu.physical.draft) == PaletteItem.PaletteMode.GRADIENT,
-                "Opening a saved six-row Palette must retain its row placement");
-        menu.clickMenuButton(player, net.nicguzzo.wands.menues.PhysicalPaletteEditor.CONVERT);
-        test.assertTrue(PaletteItem.getMode(menu.physical.draft) == PaletteItem.PaletteMode.VERTICAL_GRADIENT
-                        && PaletteItem.getMode(palette) == PaletteItem.PaletteMode.GRADIENT,
-                "Conversion should change the visible draft while preserving the owned item until saved");
-        for (int i = 0; i < colors.size(); i++) {
-            var entry = menu.physical.swatches().get(i);
-            test.assertTrue(entry.is(colors.get(5 - i).asItem()) && entry.getCount() == 6 - i,
-                    "Converting six rows should preserve lower-to-upper color order and weights");
-        }
-        test.succeed();
-    }
-
-    @GameTest(template = EMPTY_STRUCTURE)
-    public void horizontalPaletteGradientReversesAcrossAFlatWandFill(GameTestHelper test) {
-        var player = player(test, GameType.CREATIVE);
-        player.setYRot(0);
-        var palette = new ItemStack(Compat.getItemById("wands:palette"));
-        var slots = new net.minecraft.world.SimpleContainer(54);
-        slots.setItem(0, new ItemStack(Items.BRICKS));
-        slots.setItem(1, new ItemStack(Items.CALCITE));
-        PaletteItem.setInventory(palette, slots, test.getLevel());
-        PaletteItem.setMode(palette, PaletteItem.PaletteMode.VERTICAL_GRADIENT);
-        PaletteItem.setHorizontal(palette, true);
-        player.setItemInHand(InteractionHand.OFF_HAND, palette);
-        var first = new ArrayList<BlockState>();
-        for (boolean reverse : List.of(false, true)) {
-            PaletteItem.setReverse(palette, reverse);
-            for (int x = 0; x < 7; x++) for (int z = 0; z < 3; z++)
-                test.setBlock(target.offset(x, 0, z), Blocks.STONE);
-            fill(test, player, new Wand(), WandProps.Action.REPLACE, target.offset(6, 0, 2));
-            for (int z = 0; z < 3; z++) {
-                var left = test.getLevel().getBlockState(test.absolutePos(target.south(z)));
-                var right = test.getLevel().getBlockState(test.absolutePos(target.offset(6, 0, z)));
-                test.assertTrue((left.is(Blocks.BRICKS) && right.is(Blocks.CALCITE))
-                                || (left.is(Blocks.CALCITE) && right.is(Blocks.BRICKS)),
-                        "A horizontal Gradient should span both ends of the flat fill, got " + left + " and " + right);
-                if (reverse) test.assertTrue(right.equals(first.get(z)), "Reversing the Palette must exchange the endpoints");
-                else first.add(left);
-                for (int x = 1; x < 6; x++) {
-                    var placed = test.getLevel().getBlockState(test.absolutePos(target.offset(x, 0, z)));
-                    test.assertTrue(placed.is(Blocks.BRICKS) || placed.is(Blocks.CALCITE),
-                            "Flat Gradient skipped an interior floor cell at x=" + x + ", z=" + z);
-                }
-            }
-        }
-        test.succeed();
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
@@ -417,8 +339,8 @@ public class WandGameTests implements FabricGameTest {
         test.assertBlockPresent(Blocks.STONE, target);
         var actual = Compat.get_shulker_contents(shulker);
         test.assertTrue(actual.get(0).isEmpty() && actual.get(5).is(Items.GOLD_INGOT)
-                && actual.get(26).getCount() == 2 && actual.get(26).is(Items.STONE), "Placement changed the offhand shulker");
-        test.assertTrue(player.getInventory().getItem(2).getCount() == 6, "Placement should spend one loose stone first");
+                && actual.get(26).getCount() == 1 && actual.get(26).is(Items.STONE), "Wrong shulker slot");
+        test.assertTrue(player.getInventory().getItem(2).getCount() == 7, "Loose stone was consumed first");
         var count = wand.block_accounting.get(Items.STONE);
         test.assertTrue(count.needed == 1 && count.in_player == 9, "Incorrect material availability");
         test.succeed();
@@ -524,17 +446,15 @@ public class WandGameTests implements FabricGameTest {
         player.setItemInHand(InteractionHand.OFF_HAND, shulker);
         Networking.ReceivePosPacket(player, Direction.UP, true, false, pos, null, Vec3.atCenterOf(pos), 0);
         test.assertBlockPresent(Blocks.AIR, blastTarget);
-        var remainingTnt = Compat.get_shulker_contents(shulker).get(0);
-        test.assertTrue(remainingTnt.is(Items.TNT) && remainingTnt.getCount() == 1
-                && player.getInventory().getItem(2).isEmpty(),
-                "Radius five should spend the loose TNT and one TNT from the offhand shulker");
+        test.assertTrue(Compat.get_shulker_contents(shulker).get(0).isEmpty()
+                && player.getInventory().getItem(2).getCount() == 1,
+                "Radius five should spend two TNT from the offhand shulker first");
 
         WandProps.setVal(stack, WandProps.Value.BLASTRAD, 4);
         test.setBlock(blastTarget, Blocks.DIRT);
         Networking.ReceivePosPacket(player, Direction.UP, true, false, pos, null, Vec3.atCenterOf(pos), 0);
         test.assertBlockPresent(Blocks.AIR, blastTarget);
-        test.assertTrue(Compat.get_shulker_contents(shulker).get(0).isEmpty(),
-                "Radius four should spend the remaining TNT in the offhand shulker");
+        test.assertTrue(player.getInventory().getItem(2).isEmpty(), "Radius four should spend one TNT");
         test.succeed();
     }
 

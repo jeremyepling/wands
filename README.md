@@ -8,7 +8,7 @@ Powerful building, mining, and terraforming tools for Minecraft.
 
 **Supported platforms:** Forge (1.20.1) · Fabric (1.20.1, 1.21.1, 1.21.11, 26.1.2, 26.2, 26.3, 26.4) · NeoForge (1.21.1, 1.21.11, 26.1.2, 26.2, 26.3, 26.4) · Quilt (via Fabric)
 
-**Minecraft 26.4:** Build the Fabric and NeoForge targets with `./gradlew :26.4-fabric:build :26.4-neoforge:build`. Fabric uses Loader 0.20.1 and Fabric API 0.169.3+26.4. NeoForge uses 26.4.0.16-beta. Both targets use Cloth Config 26.4.162.
+**Minecraft 26.4:** Build the Fabric and NeoForge targets with `./gradlew :26.4-fabric:build :26.4-neoforge:build`. Fabric uses Loader 0.20.1 and Fabric API 0.169.4+26.4. NeoForge uses 26.4.0.25-beta. Both targets use Cloth Config 26.4.162.
 
 ## Shader Note
 
@@ -105,25 +105,11 @@ Each mode supports 4 actions. Cycle with **H**:
 
 ## Supporting Items
 
-### Paintbrush
-
-With the Paintbrush in your main hand, middle-click a block to sample it and open the brush sidebar. You can also right-click to select a surface first. While a selection is locked, middle-click adds another surface to it. Press **J** to open the sidebar on your current preview.
-
-**Original** follows right-click and scroll. **Darker** brings in the darker swatches sooner on the same patch shapes. The Paintbrush chooses colors from the surface or its saved mix. In Survival, blocks in your offhand can supply a stroke without choosing its colors.
-
-Click a material to preview replacements. Open **Patches** to choose Random, Vertical Gradient, Horizontal Gradient or Ground Weathering. Ground Weathering concentrates the variation and accent near outdoor terrain. **Shuffle** rearranges the current pattern while keeping your materials and intensity.
-
-Scroll over the build to adjust intensity, hold **Space** to compare the original, or drag outside the sidebar to look around. **Inventory** filters suggestions to available blocks and starts enabled in Survival.
-
-**Use mix** saves the settings on the brush. Right-click to paint the selection. **Reset** clears a saved mix. Hold the Palette itself to open its separate editor.
-
 ### Palette
 
-Sample a block face or add your own swatches, then equip the Palette in your offhand while building. Automatic palettes keep the latest sample. Save a separate Palette to keep a material combination and its placement settings.
+Store multiple block types and cycle through them while building.
 
-- **Placement patterns:** Random, Sequential, Organic Patches, and Gradient
-- **Gradient direction:** Vertical or Horizontal
-- **Swatch order:** Move individual swatches or reverse the entire list
+- **3 palette modes:** Random, Sequential (round robin), Gradient
 - **Recipe:** 8 Item Frames + 1 Chest
 - Press **J** to open the palette menu, **P** to cycle palette mode
 
@@ -230,7 +216,6 @@ Building Wands respects claimed/protected chunks. Players cannot use wands to bu
 ### Server config (`wands.json`)
 
 - Per-wand block limits and durability
-- `paintbrush_surface_limit` caps connected Paintbrush selections at 1,000 blocks by default, including surfaces added with middle-click. Increase it for larger builds. Survival also respects the wand limits. Manually drawn rectangles keep their own limits.
 - `blocks_per_xp` — XP cost per block (0 = disabled, 2 = 2 blocks per XP point, 0.5 = 2 XP per block)
 - Block denylists (`str_denied`)
 - Extra tool definitions (`extra_pickaxes`, `extra_axes`, `extra_shovels`, `extra_hoes`, `extra_shears`)
