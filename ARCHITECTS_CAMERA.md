@@ -38,13 +38,13 @@ Camera Mode leaves the player at the original viewpoint with neutral movement in
 
 Clear optics use the active Minecraft renderer. When Iris is running a shader pack, Grayscale falls back to Clear on both sides of the comparison. Shader pack effects such as depth of field, animated illumination, temporal jitter, or changing weather can still alter the comparison. At a different window aspect ratio, Split uses the plate’s original perspective for both halves and stretches them together to preserve alignment. Camera availability depends on which chunks the server is sending around the player.
 
-See the [lodge fixture](tests/architects-camera/README.md) for a repeatable build and Paintbrush comparison and the [Survival fixture](tests/architects-camera/SURVIVAL.md) for crafting, input and wall collision checks.
+See the [lodge fixture](tests/architects-camera/README.md) for a repeatable build and window comparison and the [Survival fixture](tests/architects-camera/SURVIVAL.md) for crafting, input and wall collision checks.
 
 ## Verification
 
 The Survival fixture crafted all three items at a real table and verified that switching lenses keeps the grayscale lens in inventory. It also checked action suppression, Escape recovery, and both collision settings. A dedicated Fabric Survival server confirmed opt-in, overrode the client's opposing collision setting, and returned the player to normal view on damage or loss of the camera.
 
-The 26.1.2 Fabric client completed the lodge workflow using the camera and Paintbrush controls. The before-and-after frames aligned across the split divider. A second launch reopened the last camera and its plate. A saved-view rotation and zoom check confirmed that updating the view leaves the plate's original framing available for comparison. A loopback Fabric server denied detached flight by default and allowed it after opt-in, with the camera stored on the client.
+The 26.1.2 Fabric client completed the lodge workflow using the camera controls. The before-and-after frames aligned across the split divider. A second launch reopened the last camera and its plate. A saved-view rotation and zoom check confirmed that updating the view leaves the plate's original framing available for comparison. A loopback Fabric server denied detached flight by default and allowed it after opt-in, with the camera stored on the client.
 
 The workflow also completed on Sodium 0.9.2 and Iris 1.11.4 with Complementary Reimagined r5.10. With the shader pack disabled, grayscale worked with both mods present. The five-sample FPS checks covered a single lodge viewpoint at 1,440 × 900. The full library size and additional shader packs were outside those checks.
 

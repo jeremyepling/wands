@@ -27,7 +27,6 @@ Use this lodge in a disposable Minecraft 26.1.2 Fabric world with Building Wands
    /tp @s 0.5 -60 28.5
    /function architects_camera:build
    /give @s wands:architects_camera
-   /give @s wands:paintbrush
    /give @s minecraft:smooth_red_sandstone 64
    ```
 
@@ -45,10 +44,10 @@ Start each view function from the player, then enter the Architect’s Camera an
 
 Save all three views. Use the camera quick-switch and hold-to-select controls to visit each again and check that it returns to the same framing. Try the Grayscale lens on a second view, then switch back to the Clear Windows view for the comparison. Capture the unpainted Windows view as its reference, and leave the saved pose, lens, and window size in place.
 
-## Paint comparison
+## Window comparison
 
-1. Return to the player, use the Windows view function again, and equip the fresh Paintbrush in the main hand and smooth red sandstone in the offhand.
-2. In Texture mode, right-click the targeted sandstone to lock its connected surface. Scroll to increase Amount to 100%, then right-click to apply. The beige stone around the right window should gain warm red sandstone while the glazing, timber and copper stay in place.
+1. Return to the player and run the Windows view function.
+2. Replace the surround block with `/setblock 4 -57 15 minecraft:smooth_red_sandstone`.
 3. Reopen the saved Windows view and open comparison. The reference still shows the unpainted beige surround. The live scene shows the painted surround, with the window mullion and copper sill aligned. For evidence, capture the unpainted view as `windows-before.png`, the painted live view as `windows-after.png`, and the comparison as `windows-comparison.png`.
 
 Check the surround and glass separately with `/execute if block 4 -57 15 minecraft:smooth_red_sandstone` and `/execute if block 5 -57 15 minecraft:light_blue_stained_glass_pane`.

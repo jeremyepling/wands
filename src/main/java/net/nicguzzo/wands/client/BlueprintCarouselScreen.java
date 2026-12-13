@@ -154,7 +154,7 @@ public class BlueprintCarouselScreen extends Screen {
         }
 
         ItemStack mainHand = client.player.getMainHandItem();
-        boolean holdingWand = mainHand != null && !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem && !(mainHand.getItem() instanceof net.nicguzzo.wands.items.PaintbrushItem);
+        boolean holdingWand = mainHand != null && !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem;
         if (!holdingWand) {
             resetHold();
             return;
@@ -269,7 +269,7 @@ public class BlueprintCarouselScreen extends Screen {
             return;
         }
         ItemStack mainHand = client.player.getMainHandItem();
-        boolean holdingWand = mainHand != null && !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem && !(mainHand.getItem() instanceof net.nicguzzo.wands.items.PaintbrushItem);
+        boolean holdingWand = mainHand != null && !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem;
         if (!holdingWand) {
             onClose();
             return;
@@ -359,7 +359,13 @@ public class BlueprintCarouselScreen extends Screen {
 
     @Override
     //?if >= 26.1 {
+    //?if >= 26.4-pre-2 {
+    /*public void extractBackground(GuiGraphicsExtractor gui) {
+        int mouseX = gui.mouseX();
+        int mouseY = gui.mouseY();
+    *///?} else {
     public void extractBackground(GuiGraphicsExtractor gui, int mouseX, int mouseY, float delta) {
+    //?}
     //?} else {
     /*public void render(GuiGraphicsExtractor gui, int mouseX, int mouseY, float delta) {
     *///?}

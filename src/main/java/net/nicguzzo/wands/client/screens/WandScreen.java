@@ -108,6 +108,9 @@ public class WandScreen extends Screen {
     Btn handbookButton;
     Btn modeHelpButton;
     Btn configButton;
+    Btn backpackButton;
+    CycleToggle<Boolean> backpackMagicBagsToggle;
+    boolean backpackExpanded = false;
 
     // Mode Options Section
     CycleToggle<WandProps.Action> actionCycle;
@@ -158,10 +161,17 @@ public class WandScreen extends Screen {
     //?if < 26.3 {
     private static long handCursor = 0;
     //?}
+    //?if < 26.4-pre-2 {
     private boolean isHandCursor = false;
+    //?}
 
-    private void updateCursor(int mouseX, int mouseY) {
+    private void updateCursor(GuiGraphicsExtractor gui, int mouseX, int mouseY) {
         boolean shouldBeHand = isOverClickable(mouseX, mouseY);
+        //?if >= 26.4-pre-2 {
+        /*if (shouldBeHand) {
+            gui.requestCursor(com.mojang.blaze3d.platform.cursor.CursorTypes.POINTING_HAND);
+        }
+        *///?} else {
         if (shouldBeHand != isHandCursor) {
             isHandCursor = shouldBeHand;
             //?if < 26.3 {
@@ -182,6 +192,7 @@ public class WandScreen extends Screen {
             }
             *///?}
         }
+        //?}
     }
 
     private boolean isOverClickable(int mx, int my) {
@@ -433,9 +444,6 @@ public class WandScreen extends Screen {
         btn = modeTextBtn(WandProps.Mode.PASTE, "wands.modes.paste", "tooltip.wands.mode.paste");
         tabs.add(btn); textButtons.add(btn); modesList.add(WandProps.Mode.PASTE);
 
-        btn = modeTextBtn(WandProps.Mode.EXTRUDE, "wands.modes.extrude", "tooltip.wands.mode.extrude");
-        tabs.add(btn); textButtons.add(btn); modesList.add(WandProps.Mode.EXTRUDE);
-
         // Tools tab at the end (text button for consistency with flat_text layout)
         Btn toolsTabBtn = modeTextBtn(null, "screen.wands.tools", "tooltip.wands.tools_tab");
         // Override the click handler for tools tab
@@ -494,6 +502,28 @@ public class WandScreen extends Screen {
         handbookButton.withTooltip(Compat.translatable("screen.wands.handbook"), Compat.translatable("tooltip.wands.handbook"));
         section.add(handbookButton);
 
+        // Backpack entry (Sophisticated Backpacks): expands to show its settings
+        if (WandsMod.has_sophisticated_backpacks) {
+            backpackButton = new Btn(0, 0, CONTENT_WIDTH, 14, backpackLabel(), (mouseX, mouseY) -> {
+                backpackExpanded = !backpackExpanded;
+                updateBackpackWidgets();
+            });
+            backpackButton.withTooltip(Compat.translatable("screen.wands.backpack"), Compat.translatable("tooltip.wands.backpack"));
+            section.add(backpackButton);
+
+            backpackMagicBagsToggle = CycleToggle.ofBoolean(Compat.translatable("screen.wands.access_magic_bags"),
+                () -> WandProps.getFlag(getPlayerHeldWand(), WandProps.Flag.BACKPACK_MAGIC_BAGS),
+                value -> {
+                    ItemStack actualWand = getPlayerHeldWand();
+                    WandProps.setFlag(actualWand, WandProps.Flag.BACKPACK_MAGIC_BAGS, value);
+                    syncWand(actualWand);
+                });
+            backpackMagicBagsToggle.width = CONTENT_WIDTH;
+            backpackMagicBagsToggle.withTooltip(Compat.translatable("screen.wands.access_magic_bags"), Compat.translatable("tooltip.wands.access_magic_bags"));
+            section.add(backpackMagicBagsToggle);
+            updateBackpackWidgets();
+        }
+
         // Config button - text button with "..."
         if (WandsMod.platform != 2) {
             Screen parent = this;
@@ -509,6 +539,16 @@ public class WandScreen extends Screen {
         }
 
         return section;
+    }
+
+    private Component backpackLabel() {
+        return Compat.translatable("screen.wands.backpack").copy().append(backpackExpanded ? " ▾" : " ▸");
+    }
+
+    private void updateBackpackWidgets() {
+        backpackButton.labelText = backpackLabel();
+        backpackButton.selected = backpackExpanded;
+        backpackMagicBagsToggle.visible = backpackExpanded;
     }
 
     private Section createModeOptionsSection(int layoutColWidth, int spinnerHeight) {
@@ -1107,8 +1147,15 @@ public class WandScreen extends Screen {
 
     @Override
     //?if >=26.1 {
+    //?if >= 26.4-pre-2 {
+    /*public void extractBackground(GuiGraphicsExtractor gui) {
+        super.extractBackground(gui);
+        int mouseX = gui.mouseX();
+        int mouseY = gui.mouseY();
+    *///?} else {
     public void extractBackground(GuiGraphicsExtractor gui, int mouseX, int mouseY, float delta){
         super.extractBackground(gui, mouseX, mouseY, delta);
+    //?}
     //?}else{
     /*public void render(GuiGraphicsExtractor gui, int mouseX, int mouseY, float delta){
         super.render(gui, mouseX, mouseY, delta);
@@ -1155,7 +1202,7 @@ public class WandScreen extends Screen {
         }
 
         // Update cursor based on hover
-        updateCursor(mouseX, mouseY);
+        updateCursor(gui, mouseX, mouseY);
     }
 
     @Override
@@ -1170,7 +1217,7 @@ public class WandScreen extends Screen {
             GLFW.glfwDestroyCursor(handCursor);
             handCursor = 0;
         }
-        //?} else {
+        //?} else if < 26.4-pre-2 {
         /*if (isHandCursor) {
             com.mojang.blaze3d.platform.cursor.CursorTypes.ARROW.select();
             isHandCursor = false;

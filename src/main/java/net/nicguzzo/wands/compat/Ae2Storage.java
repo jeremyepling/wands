@@ -22,16 +22,11 @@ public final class Ae2Storage {
     }
 
     public static void addTooltip(ItemStack wand, Consumer<Component> tooltip) {
-        if (isBound(wand)) {
+        //?if has_ae2 {
+        /*if (enabled && Ae2Wireless.linkedPosition(wand) != null) {
             tooltip.accept(Compat.translatable("wands.tooltip.ae2_linked").withStyle(ChatFormatting.GRAY));
         }
-    }
-
-    static boolean isBound(ItemStack wand) {
-        //?if has_ae2 {
-        /*if (enabled) return Ae2Wireless.linkedPosition(wand) != null;
         *///?}
-        return false;
     }
 
     static MaterialSource open(ServerPlayer player, ItemStack wand) {

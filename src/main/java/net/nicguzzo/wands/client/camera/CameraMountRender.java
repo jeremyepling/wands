@@ -11,7 +11,6 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
-import net.nicguzzo.wands.chalk.ConstructionGuideTool;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -29,7 +28,7 @@ public final class CameraMountRender {
     public static void render(PoseStack matrices, MultiBufferSource.BufferSource buffers, Vec3 eye) {
         if (book == null || book.visibility == Visibility.HIDDEN || CameraPlates.capturing()
                 || comparison != Comparison.LIVE || (book.visibility == Visibility.TOOLS && !active()
-                && !ConstructionGuideTool.showsGuides(game().player))) return;
+                && (game().player == null || !(game().player.getMainHandItem().getItem() instanceof net.nicguzzo.wands.items.ArchitectsCameraItem)))) return;
 
         var layer = RenderTypes.entityCutout(CameraPlates.id("textures/entity/architects_camera.png"));
         boolean submitted = false;

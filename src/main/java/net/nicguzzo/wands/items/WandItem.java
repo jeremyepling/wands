@@ -25,7 +25,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.nicguzzo.wands.WandsMod;
-import net.nicguzzo.wands.chalk.ConstructionGuideTool;
 import net.nicguzzo.wands.client.render.ClientRender;
 import net.nicguzzo.wands.networking.Networking;
 import net.nicguzzo.wands.compat.Compat;
@@ -40,7 +39,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 
-public class WandItem extends Item implements ConstructionGuideTool {
+public class WandItem extends Item {
     public enum WandTier{
         WOODEN_WAND,
         STONE_WAND,
@@ -393,10 +392,6 @@ public class WandItem extends Item implements ConstructionGuideTool {
         /*net.nicguzzo.wands.compat.RefinedStorage.addTooltip(stack, addLine);
         *///?}
 
-        if (this instanceof PaintbrushItem) {
-            addLine.accept(Compat.translatable("paint.wands.tooltip").withStyle(ChatFormatting.GRAY));
-            return;
-        }
         WandProps.Mode mode = WandProps.getMode(stack);
         WandProps.Action action = WandProps.getAction(stack);
 

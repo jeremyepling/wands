@@ -52,7 +52,7 @@ public class ModeSelectorScreen extends Screen {
         WandProps.Mode.DIRECTION, WandProps.Mode.ROW_COL, WandProps.Mode.FILL,   WandProps.Mode.AREA,
         WandProps.Mode.GRID,      WandProps.Mode.LINE,    WandProps.Mode.CIRCLE,  WandProps.Mode.BOX,
         WandProps.Mode.SPHERE,    WandProps.Mode.ROCK,    WandProps.Mode.VEIN,    WandProps.Mode.BLAST,
-        WandProps.Mode.COPY,      WandProps.Mode.PASTE,   WandProps.Mode.EXTRUDE, null
+        WandProps.Mode.COPY,      WandProps.Mode.PASTE,   null,                   null
     };
 
     private static final Map<WandProps.Mode, RcId> ICON_TEXTURES = new HashMap<>();
@@ -72,7 +72,6 @@ public class ModeSelectorScreen extends Screen {
         ICON_TEXTURES.put(WandProps.Mode.BLAST,     RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/gui/blast.png"));
         ICON_TEXTURES.put(WandProps.Mode.COPY,      RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/gui/copy.png"));
         ICON_TEXTURES.put(WandProps.Mode.PASTE,     RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/gui/paste.png"));
-        ICON_TEXTURES.put(WandProps.Mode.EXTRUDE,   RcId.fromNamespaceAndPath(WandsMod.MOD_ID, "textures/gui/extrude.png"));
     }
 
     // --- Static state (persists across screen instances) ---
@@ -144,7 +143,7 @@ public class ModeSelectorScreen extends Screen {
         }
 
         ItemStack mainHand = client.player.getMainHandItem();
-        boolean holdingWand = mainHand != null && !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem && !(mainHand.getItem() instanceof net.nicguzzo.wands.items.PaintbrushItem);
+        boolean holdingWand = mainHand != null && !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem;
         if (!holdingWand) {
             resetHold();
             return;
@@ -214,7 +213,7 @@ public class ModeSelectorScreen extends Screen {
         }
 
         ItemStack mainHand = client.player.getMainHandItem();
-        boolean holdingWand = mainHand != null && !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem && !(mainHand.getItem() instanceof net.nicguzzo.wands.items.PaintbrushItem);
+        boolean holdingWand = mainHand != null && !mainHand.isEmpty() && mainHand.getItem() instanceof WandItem;
         if (!holdingWand) {
             onClose();
             return;
@@ -247,7 +246,13 @@ public class ModeSelectorScreen extends Screen {
 
     @Override
     //?if >=26.1{
+    //?if >= 26.4-pre-2 {
+    /*public void extractBackground(GuiGraphicsExtractor gui) {
+        int mouseX = gui.mouseX();
+        int mouseY = gui.mouseY();
+    *///?} else {
     public void extractBackground(GuiGraphicsExtractor gui, int mouseX, int mouseY, float delta) {
+    //?}
     //?}else{
     /*public void render(GuiGraphicsExtractor gui, int mouseX, int mouseY, float delta) {
     *///?}
@@ -342,7 +347,11 @@ public class ModeSelectorScreen extends Screen {
         gui.text(font, hint, panelX + (panelW - hintW) / 2, hintY, COLOR_HINT_TEXT);
 
         // Finger cursor only over enabled tiles
-        //?if < 26.3 {
+        //?if >= 26.4-pre-2 {
+        /*if (highlightedSlot >= 0) {
+            gui.requestCursor(com.mojang.blaze3d.platform.cursor.CursorTypes.POINTING_HAND);
+        }
+        *///?} else if < 26.3 {
         GLFW.glfwSetCursor(Compat.getWindow(), highlightedSlot >= 0 ? pointingHandCursor : 0);
         //?} else {
         /*if (highlightedSlot >= 0) {
@@ -364,7 +373,7 @@ public class ModeSelectorScreen extends Screen {
     public void onClose() {
         //?if < 26.3 {
         GLFW.glfwSetCursor(Compat.getWindow(), 0);
-        //?} else {
+        //?} else if < 26.4-pre-2 {
         /*com.mojang.blaze3d.platform.cursor.CursorTypes.ARROW.select();
         *///?}
         resetHold();
@@ -453,7 +462,6 @@ public class ModeSelectorScreen extends Screen {
                 case BLAST:     return "Blast";
                 case COPY:      return "Copy";
                 case PASTE:     return "Paste";
-                case EXTRUDE:   return "Extrude";
                 default:        return mode.name();
             }
         }

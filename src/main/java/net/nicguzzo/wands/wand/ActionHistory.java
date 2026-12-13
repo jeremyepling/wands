@@ -21,16 +21,12 @@ final class ActionHistory<K, T> {
     }
 
     void add(K world, List<T> changes) {
-        add(world, changes, false);
-    }
-
-    void add(K world, List<T> changes, boolean keepOversized) {
         if (changes.isEmpty()) return;
         redo.clear();
-        while (!undo.isEmpty() && (long) undoSize + changes.size() > capacity) {
+        while (!undo.isEmpty() && undoSize + changes.size() > capacity) {
             undoSize -= undo.removeFirst().changes.size();
         }
-        if (keepOversized || changes.size() <= capacity) {
+        if (changes.size() <= capacity) {
             undo.addLast(new Action<>(world, List.copyOf(changes)));
             undoSize += changes.size();
         }

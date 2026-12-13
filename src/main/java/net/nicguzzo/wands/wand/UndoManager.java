@@ -3,10 +3,8 @@ package net.nicguzzo.wands.wand;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -15,14 +13,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.nicguzzo.wands.compat.Compat;
 import net.nicguzzo.wands.compat.claims.ClaimDispatch;
 import net.nicguzzo.wands.config.WandsConfig;
-import net.nicguzzo.wands.paint.PaintService;
 
 public class UndoManager {
-    record Edit(BlockPos pos, BlockSnapshot before, BlockSnapshot after, Direction requiredAttachment) {
-        Edit(BlockPos pos, BlockSnapshot before, BlockSnapshot after) {
-            this(pos, before, after, null);
-        }
-
+    record Edit(BlockPos pos, BlockSnapshot before, BlockSnapshot after) {
         Edit {
             pos = pos.immutable();
         }
@@ -39,8 +32,7 @@ public class UndoManager {
             BlockState targetState = target(forward).state();
             ClaimDispatch.Action action = targetState.isAir() ? ClaimDispatch.Action.BREAK
                     : existing.isAir() ? ClaimDispatch.Action.PLACE : ClaimDispatch.Action.REPLACE;
-            return ClaimDispatch.canChange(level, pos, player, existing, action, targetState.isAir() ? null : targetState)
-                    && (!forward || requiredAttachment == null || PaintService.supportsGrowth(level, pos, targetState, requiredAttachment));
+            return ClaimDispatch.canChange(level, pos, player, existing, action, targetState.isAir() ? null : targetState);
         }
 
         boolean replay(ServerLevel level, boolean forward, int flags) {
@@ -91,8 +83,8 @@ public class UndoManager {
         }
     }
 
-    void finishAction(Level level, boolean keepOversized) {
-        history.add(level.dimension(), pending, keepOversized);
+    void finishAction(Level level) {
+        history.add(level.dimension(), pending);
         pending.clear();
     }
 
@@ -112,9 +104,7 @@ public class UndoManager {
                     .append(Compat.translatable(change.mode))
                     .append(Compat.translatable("wands.history.blocks", result.applied()));
             boolean removing = change.block.target(forward).state().isAir();
-            var sound = Blocks.STONE.defaultBlockState().getSoundType();
-            level.playSound(null, player.blockPosition(), removing ? sound.getBreakSound() : sound.getPlaceSound(),
-                    SoundSource.BLOCKS, 1.0f, 1.0f);
+            Compat.playBlockSound(level, null, player.blockPosition(), Blocks.STONE.defaultBlockState(), removing);
         }
         if (result.skipped() > 0) msg.append(Compat.translatable("wands.history.skipped", result.skipped()));
         if (result.otherWorld()) msg.append(Compat.translatable("wands.history.other_world"));
