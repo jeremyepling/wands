@@ -11,6 +11,7 @@ fun prop(name: String, consumer: (prop: String) -> Unit) {
 }
 
 val minecraft = property("deps.minecraft") as String
+val isMinecraft26_4 = minecraft in setOf("26.4", "26.4.1")
 val modVersionStr = property("mod_version").toString()
 val releaseChannel = project.findProperty("release_channel") as? String ?: "release"
 val withCreate = providers.gradleProperty("with_create")
@@ -19,14 +20,14 @@ val withCreate = providers.gradleProperty("with_create")
     .get()
 
 // Fabric supplies separate resource and data pack metadata for these targets.
-if (project.name in setOf("1.21.11-fabric", "26.4-fabric")) {
+if (modstitch.isLoom && (minecraft == "1.21.11" || isMinecraft26_4)) {
     tasks.named<ProcessResources>("processResources") { exclude("pack.mcmeta") }
 }
 
 sourceSets {
     main {
         resources {
-            val recipesVersion = if (minecraft == "26.4") "26.3" else minecraft
+            val recipesVersion = if (isMinecraft26_4) "26.3" else minecraft
             srcDir(rootProject.file("src/resources_per_version/$recipesVersion/resources"))
         }
     }
@@ -46,7 +47,7 @@ if (modstitch.isModDevGradleLegacy) {
 // If you want to create proxy configurations for more source sets, such as client source sets,
 // use the modstitch.createProxyConfigurations(sourceSets["client"]) function.
 repositories {
-    if (minecraft == "26.4") {
+    if (isMinecraft26_4) {
         maven("https://libraries.minecraft.net/") {
             content { includeVersionByRegex("org\\.lwjgl", "lwjgl.*", ".*-mojang") }
             metadataSources {
@@ -234,17 +235,19 @@ modstitch {
             put("mod_issue_tracker", "https://github.com/nicguzzo/wands/issues")
             val clothVersion = findProperty("cloth_config_version") as? String
             put("cloth_config_version", clothVersion.orEmpty())
-            put("fabric_dependencies", if (minecraft == "26.4") {
-                """{"minecraft":"~26.4","fabric-api":"*","fabricloader":">=0.20.1","cloth-config":">=$clothVersion"}"""
+            put("fabric_dependencies", if (isMinecraft26_4) {
+                val gameRange = if (minecraft == "26.4") "~26.4" else "=$minecraft"
+                """{"minecraft":"$gameRange","fabric-api":"*","fabricloader":">=0.20.1","cloth-config":">=$clothVersion"}"""
             } else {
                 """{"cloth-config":">=$clothVersion"}"""
             })
-            val isNeoForge26_4 = project.name == "26.4-neoforge"
+            val isNeoForge26_4 = modstitch.isModDevGradleRegular && isMinecraft26_4
             put("neoforge_version_constraint", if (isNeoForge26_4) {
                 "versionRange = \"[${property("deps.neoforge")},)\""
             } else "")
             put("neoforge_minecraft_constraint", if (isNeoForge26_4) {
-                "versionRange = \"[26.4,26.5)\""
+                val gameRange = if (minecraft == "26.4") "[26.4,26.5)" else "[$minecraft]"
+                "versionRange = \"$gameRange\""
             } else "")
             val claimApiVersions = listOf("yawp", "cadmus", "factions").mapNotNull { id ->
                 (findProperty("${id}_min") as? String)?.let { id to it }
@@ -271,6 +274,7 @@ modstitch {
                 "26.2" -> "[26.2,)"
                 "26.3" -> "[26.3,)"
                 "26.4" -> "[26.4,)"
+                "26.4.1" -> "[26.4.1]"
                 else -> throw IllegalArgumentException("Please set mc range version for ${property("deps.minecraft")} in build.gradle.kts")
             })
             put("forge_version_range", when (property("deps.minecraft")) {
@@ -279,7 +283,7 @@ modstitch {
                 "1.21.11" -> ""
                 "26.1.2" -> ""
                 "26.2" -> ""
-                "26.3", "26.4" -> ""
+                "26.3", "26.4", "26.4.1" -> ""
                 else -> throw IllegalArgumentException("Please set forge version for ${property("deps.minecraft")} in build.gradle.kts")
             })
 
@@ -290,7 +294,7 @@ modstitch {
                 "26.1.2" -> 84
                 "26.2" -> 88
                 "26.3" -> 97
-                "26.4" -> 104
+                "26.4", "26.4.1" -> 104
                 else -> throw IllegalArgumentException("Please store the resource pack version for ${property("deps.minecraft")} in build.gradle.kts! https://minecraft.wiki/w/Pack_format")
             }.toString())
         }
@@ -300,7 +304,7 @@ modstitch {
     loom {
         // It's not recommended to store the Fabric Loader version in properties.
         // Make sure its up to date.
-        fabricLoaderVersion = if (minecraft == "26.4") "0.20.1" else "0.19.2"
+        fabricLoaderVersion = if (isMinecraft26_4) "0.20.1" else "0.19.2"
 
         // Configure loom like normal in this block.
         configureLoom {

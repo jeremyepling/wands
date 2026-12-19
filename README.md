@@ -6,9 +6,9 @@ Powerful building, mining, and terraforming tools for Minecraft.
 [![Discord](https://i.imgur.com/NyP9y98.jpg)](https://discord.gg/T9VbYBNYCR "Join the Discord")
 [![CurseForge](https://img.shields.io/badge/Download-CurseForge-orange)](https://www.curseforge.com/minecraft/mc-mods/building-wands)
 
-**Supported platforms:** Forge (1.20.1) · Fabric (1.20.1, 1.21.1, 1.21.11, 26.1.2, 26.2, 26.3, 26.4) · NeoForge (1.21.1, 1.21.11, 26.1.2, 26.2, 26.3, 26.4) · Quilt (via Fabric)
+**Supported platforms:** Forge (1.20.1) · Fabric (1.20.1, 1.21.1, 1.21.11, 26.1.2, 26.2, 26.3, 26.4, 26.4.1) · NeoForge (1.21.1, 1.21.11, 26.1.2, 26.2, 26.3, 26.4, 26.4.1) · Quilt (via Fabric)
 
-**Minecraft 26.4:** Build the Fabric and NeoForge targets with `./gradlew :26.4-fabric:build :26.4-neoforge:build`. Fabric uses Loader 0.20.1 and Fabric API 0.169.4+26.4. NeoForge uses 26.4.0.33-beta. Both targets use Cloth Config 26.4.162.
+**Minecraft 26.4 and 26.4.1** each have Fabric and NeoForge targets. Both use Fabric Loader 0.20.1, Fabric API 0.170.0+26.4.1 and Cloth Config 26.4.162. The NeoForge builds use 26.4.0.34-beta for Minecraft 26.4 and 26.4.1.3-beta for Minecraft 26.4.1.
 
 ## Shader Note
 

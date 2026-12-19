@@ -52,7 +52,7 @@ stonecutter {
 }
 
 gradle.beforeProject {
-    if (name == "26.4-fabric") {
+    if (name in setOf("26.4-fabric", "26.4.1-fabric")) {
         // The Loom bundled with Modstitch cannot parse Mojang's patched LWJGL version.
         buildscript.configurations.named("classpath") {
             resolutionStrategy.force(
